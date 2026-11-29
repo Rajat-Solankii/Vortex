@@ -11,6 +11,7 @@ import androidx.compose.foundation.layout.size
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.CheckCircle
 import androidx.compose.material.icons.filled.DeleteOutline
+import androidx.compose.material.icons.filled.Download
 import androidx.compose.material.icons.filled.Info
 import androidx.compose.material.icons.filled.PlayArrow
 import androidx.compose.material.icons.filled.Replay
@@ -52,6 +53,7 @@ fun NuvioContinueWatchingActionSheet(
     onPlayManually: (() -> Unit)? = null,
     onMarkWatched: (() -> Unit)? = null,
     onRemove: () -> Unit,
+    onDownload: (() -> Unit)? = null,
 ) {
     if (item == null) return
     val tokens = MaterialTheme.nuvio
@@ -106,6 +108,13 @@ fun NuvioContinueWatchingActionSheet(
                     icon = Icons.Default.CheckCircle,
                     title = stringResource(Res.string.hero_mark_watched),
                     onClick = { dismissAfter(onMarkWatched) },
+                )
+            }
+            if (onDownload != null) {
+                NuvioBottomSheetActionRow(
+                    icon = Icons.Default.Download,
+                    title = "Download",
+                    onClick = { dismissAfter(onDownload) },
                 )
             }
             NuvioBottomSheetActionRow(

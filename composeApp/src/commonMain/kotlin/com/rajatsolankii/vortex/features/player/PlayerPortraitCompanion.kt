@@ -30,7 +30,7 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.rounded.List
 import androidx.compose.material.icons.rounded.Check
-import androidx.compose.material.icons.rounded.Fullscreen
+import androidx.compose.material.icons.rounded.Download
 import androidx.compose.material.icons.rounded.PlayArrow
 import androidx.compose.material.icons.rounded.Refresh
 import androidx.compose.material.icons.rounded.Share
@@ -193,12 +193,9 @@ internal fun PlayerPortraitCompanion(
     onEpisodeSelected: (MetaVideo) -> Unit,
     onOpenAllEpisodes: () -> Unit,
     onRecommendationClick: (MetaPreview) -> Unit,
-    onOpenFullscreen: () -> Unit,
     onShare: (() -> Unit)? = null,
+    onDownload: (() -> Unit)? = null,
     onOpenSourcesPanel: () -> Unit,
-    onOpenSubtitles: () -> Unit,
-    onOpenAudio: () -> Unit,
-    onOpenResize: () -> Unit,
     modifier: Modifier = Modifier,
 ) {
     val tokens = MaterialTheme.nuvio
@@ -372,12 +369,12 @@ internal fun PlayerPortraitCompanion(
                     contentPadding = PaddingValues(horizontal = 16.dp),
                     horizontalArrangement = Arrangement.spacedBy(8.dp),
                 ) {
-                    item("fullscreen") {
+                    item("servers") {
                         QuickActionPill(
-                            label = "Fullscreen",
-                            icon = Icons.Rounded.Fullscreen,
+                            label = "Servers (${allServers.size})",
+                            painter = appIconPainter(AppIconResource.PlayerSource),
                             hazeState = glassHazeState,
-                            onClick = onOpenFullscreen,
+                            onClick = onOpenSourcesPanel,
                         )
                     }
                     if (onShare != null) {
@@ -390,47 +387,15 @@ internal fun PlayerPortraitCompanion(
                             )
                         }
                     }
-                    item("servers") {
-                        QuickActionPill(
-                            label = "Servers (${allServers.size})",
-                            painter = appIconPainter(AppIconResource.PlayerSource),
-                            hazeState = glassHazeState,
-                            onClick = onOpenSourcesPanel,
-                        )
-                    }
-                    if (isSeries || episodes.isNotEmpty()) {
-                        item("episodes") {
+                    if (onDownload != null) {
+                        item("download") {
                             QuickActionPill(
-                                label = "All Episodes",
-                                painter = appIconPainter(AppIconResource.PlayerEpisodes),
+                                label = "Download",
+                                icon = Icons.Rounded.Download,
                                 hazeState = glassHazeState,
-                                onClick = onOpenAllEpisodes,
+                                onClick = onDownload,
                             )
                         }
-                    }
-                    item("subtitles") {
-                        QuickActionPill(
-                            label = "Subtitles",
-                            painter = appIconPainter(AppIconResource.PlayerSubtitles),
-                            hazeState = glassHazeState,
-                            onClick = onOpenSubtitles,
-                        )
-                    }
-                    item("audio") {
-                        QuickActionPill(
-                            label = "Audio",
-                            painter = appIconPainter(AppIconResource.PlayerAudioFilled),
-                            hazeState = glassHazeState,
-                            onClick = onOpenAudio,
-                        )
-                    }
-                    item("resize") {
-                        QuickActionPill(
-                            label = "Zoom / Fit",
-                            painter = appIconPainter(AppIconResource.PlayerAspectRatio),
-                            hazeState = glassHazeState,
-                            onClick = onOpenResize,
-                        )
                     }
                 }
                 Spacer(Modifier.height(16.dp))

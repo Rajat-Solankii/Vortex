@@ -37,6 +37,7 @@ import androidx.compose.material.icons.filled.Add
 import androidx.compose.material.icons.filled.CheckCircle
 import androidx.compose.material.icons.filled.CheckCircleOutline
 import androidx.compose.material.icons.filled.DeleteOutline
+import androidx.compose.material.icons.filled.Download
 import androidx.compose.material.icons.filled.Info
 import androidx.compose.material.icons.filled.PlayArrow
 import androidx.compose.material.icons.filled.Replay
@@ -196,6 +197,10 @@ import com.rajatsolankii.vortex.features.watching.application.WatchingActions
 import com.rajatsolankii.vortex.features.watching.application.WatchingState
 import com.rajatsolankii.vortex.features.watching.application.canMarkWatched
 import com.rajatsolankii.vortex.features.watchprogress.ContinueWatchingItem
+import com.rajatsolankii.vortex.features.downloads.DownloadEpisodeRef
+import com.rajatsolankii.vortex.features.downloads.DownloadRequest
+import com.rajatsolankii.vortex.features.downloads.DownloadRequestSheet
+import com.rajatsolankii.vortex.features.downloads.DownloadTitleRef
 import com.rajatsolankii.vortex.features.watchprogress.ContinueWatchingPreferencesRepository
 import com.rajatsolankii.vortex.features.watchprogress.ResumePromptRepository
 import com.rajatsolankii.vortex.features.watchprogress.WatchProgressRepository
@@ -304,6 +309,7 @@ internal fun MainAppContent(
         var selectedPosterAnchor by remember { mutableStateOf<PosterZoomAnchor?>(null) }
         val posterOverlayHazeState = rememberHazeState()
         var selectedContinueWatchingForActions by remember { mutableStateOf<ContinueWatchingItem?>(null) }
+        var homeDownloadRequest by remember { mutableStateOf<DownloadRequest?>(null) }
         var selectedContinueWatchingZoomAnchor by remember { mutableStateOf<PosterZoomAnchor?>(null) }
         val libraryDisintegrationRequests = remember { DisintegrationRequestController<String>() }
         val continueWatchingDisintegrationRequests = remember { DisintegrationRequestController<String>() }
@@ -2192,6 +2198,11 @@ internal fun MainAppContent(
                                     }
                                 },
                             ),
+                            PosterZoomOverlayAction(
+                                icon = Icons.Default.Download,
+                                label = "Download",
+                                onSelected = { homeDownloadRequest = preview.downloadRequest() },
+                            ),
                         ),
                         hazeState = posterOverlayHazeState,
                         onDismissed = {
@@ -2263,6 +2274,15 @@ internal fun MainAppContent(
                                         ),
                                     )
                                 }
+                                if (showDetailsOption) {
+                                    add(
+                                        PosterZoomOverlayAction(
+                                            icon = Icons.Default.Download,
+                                            label = "Download",
+                                            onSelected = { homeDownloadRequest = item.downloadRequest() },
+                                        ),
+                                    )
+                                }
                                 add(
                                     PosterZoomOverlayAction(
                                         icon = Icons.Default.DeleteOutline,
@@ -2310,7 +2330,16 @@ internal fun MainAppContent(
                 onRemove = {
                     selectedContinueWatchingForActions?.let(onContinueWatchingRemove)
                 },
+                onDownload = selectedContinueWatchingForActions
+                    ?.takeIf { !it.isCloudLibraryContinueWatchingItem() }
+                    ?.let { item -> { homeDownloadRequest = item.downloadRequest() } },
             )
+
+            homeDownloadRequest?.let { request ->
+                key(request) {
+                    DownloadRequestSheet(request = request, onDismiss = { homeDownloadRequest = null })
+                }
+            }
 
             TrackingListPickerDialog(
                 visible = showLibraryListPicker,
@@ -2451,3 +2480,35 @@ private fun AppRoute?.drawsUnderVerticalBar(selectedTab: AppScreenTab): Boolean 
         is TabsRoute -> selectedTab == AppScreenTab.Home || selectedTab == AppScreenTab.Library
         else -> false
     }
+
+private fun com.rajatsolankii.vortex.features.home.MetaPreview.downloadRequest(): DownloadRequest {
+    val ref = DownloadTitleRef(type = type, metaId = id, title = name, logo = logo, poster = poster, background = banner)
+    return if (ref.isMovie) DownloadRequest.Movie(ref) else DownloadRequest.PickSeason(ref)
+}
+
+private fun ContinueWatchingItem.downloadRequest(): DownloadRequest {
+    val ref = DownloadTitleRef(
+        type = parentMetaType,
+        metaId = parentMetaId,
+        title = title,
+        logo = logo,
+        poster = poster,
+        background = background,
+    )
+    val season = seasonNumber
+    val episode = episodeNumber
+    if (ref.isMovie || season == null || episode == null) return DownloadRequest.Movie(ref)
+    return DownloadRequest.Episodes(
+        title = ref,
+        episodes = listOf(
+            DownloadEpisodeRef(
+                videoId = videoId,
+                season = season,
+                episode = episode,
+                title = episodeTitle,
+                thumbnail = episodeThumbnail,
+            ),
+        ),
+        label = listOfNotNull("S$season E$episode", episodeTitle?.takeIf { it.isNotBlank() }).joinToString(" · "),
+    )
+}

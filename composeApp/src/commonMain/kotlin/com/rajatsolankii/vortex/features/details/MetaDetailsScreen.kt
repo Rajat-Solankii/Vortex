@@ -1,5 +1,12 @@
 package com.rajatsolankii.vortex.features.details
 
+import com.rajatsolankii.vortex.features.downloads.DownloadRequest
+import com.rajatsolankii.vortex.features.downloads.DownloadRequestSheet
+import com.rajatsolankii.vortex.features.downloads.DownloadTitleRef
+import com.rajatsolankii.vortex.features.downloads.seasonDownloadLabel
+import com.rajatsolankii.vortex.features.downloads.toDownloadEpisodeRef
+import androidx.compose.material.icons.rounded.Download
+import androidx.compose.runtime.key
 import androidx.compose.animation.AnimatedVisibilityScope
 import androidx.compose.animation.Crossfade
 import androidx.compose.animation.ExperimentalSharedTransitionApi
@@ -260,6 +267,7 @@ fun MetaDetailsScreen(
     var episodeToRate by remember(type, id) { mutableStateOf<MetaVideo?>(null) }
     val episodeOverlayHazeState = rememberHazeState()
     var selectedSeasonForActions by remember(type, id) { mutableStateOf<Int?>(null) }
+    var pendingDownloadRequest by remember(type, id) { mutableStateOf<DownloadRequest?>(null) }
     val commentsEnabled by remember {
         TraktCommentsSettings.ensureLoaded()
         TraktCommentsSettings.enabled
@@ -1465,6 +1473,13 @@ fun MetaDetailsScreen(
                                     onEpisodeManualPlayClick(selectedEpisode)
                                 },
                                 ratingMedia = remember(meta, selectedEpisode) { meta.ratingReference(selectedEpisode) },
+                                onDownloadEpisode = { pendingDownloadRequest = meta.episodeDownloadRequest(selectedEpisode) },
+                                onDownloadSeason = {
+                                    pendingDownloadRequest = meta.seasonDownloadRequest(
+                                        selectedEpisode.season?.let { seasonDownloadLabel(it) } ?: "Specials",
+                                        seasonEpisodes,
+                                    )
+                                },
                             )
                         }
 
@@ -1520,6 +1535,9 @@ fun MetaDetailsScreen(
                                         episodes = previousSeasonEpisodes,
                                         areCurrentlyWatched = false,
                                     )
+                                },
+                                onDownloadSeason = {
+                                    pendingDownloadRequest = meta.seasonDownloadRequest(seasonLabel, seasonEpisodes)
                                 },
                             )
                         }
@@ -1779,6 +1797,22 @@ fun MetaDetailsScreen(
                             },
                         ),
                     )
+                    add(
+                        PosterZoomOverlayAction(
+                            icon = Icons.Rounded.Download,
+                            label = "Download episode",
+                            onSelected = { pendingDownloadRequest = meta.episodeDownloadRequest(selectedEpisode) },
+                        ),
+                    )
+                    add(
+                        PosterZoomOverlayAction(
+                            icon = Icons.Rounded.Download,
+                            label = "Download $seasonLabel",
+                            onSelected = {
+                                pendingDownloadRequest = meta.seasonDownloadRequest(seasonLabel, seasonEpisodes)
+                            },
+                        ),
+                    )
                     if (episodeRating.isAvailable) {
                         val rated = episodeRating.rating
                         add(
@@ -1839,6 +1873,12 @@ fun MetaDetailsScreen(
                     selectedEpisodeZoomAnchor = null
                 },
             )
+        }
+
+        pendingDownloadRequest?.let { request ->
+            key(request) {
+                DownloadRequestSheet(request = request, onDismiss = { pendingDownloadRequest = null })
+            }
         }
 
         val ratedEpisode = episodeToRate
@@ -2629,3 +2669,29 @@ private fun Color.blendTowards(target: Color, fraction: Float): Color {
         alpha = alpha + (target.alpha - alpha) * clamped,
     )
 }
+
+private fun MetaDetails.downloadTitleRef() = DownloadTitleRef(
+    type = type,
+    metaId = id,
+    title = name,
+    logo = logo,
+    poster = poster,
+    background = background,
+)
+
+private fun MetaDetails.episodeDownloadRequest(episode: MetaVideo): DownloadRequest =
+    DownloadRequest.Episodes(
+        title = downloadTitleRef(),
+        episodes = listOf(episode.toDownloadEpisodeRef()),
+        label = listOfNotNull(
+            if (episode.season != null && episode.episode != null) "S${episode.season} E${episode.episode}" else null,
+            episode.title.takeIf { it.isNotBlank() },
+        ).joinToString(" · ").ifBlank { "Episode" },
+    )
+
+private fun MetaDetails.seasonDownloadRequest(seasonLabel: String, episodes: List<MetaVideo>): DownloadRequest =
+    DownloadRequest.Episodes(
+        title = downloadTitleRef(),
+        episodes = episodes.sortedBy { it.episode ?: 0 }.map { it.toDownloadEpisodeRef() },
+        label = "$seasonLabel · ${episodes.size} episodes",
+    )
