@@ -16,21 +16,6 @@
 
 ---
 
-## Notice of Modification & Provenance (GNU GPL v3.0)
-
-In accordance with **Sections 4, 5, and 7 of the GNU General Public License v3.0 ([`LICENSE`](./LICENSE))**:
-
-- **Upstream Project:** Vortex is an independent downstream fork of **[Nuvio Mobile](https://github.com/NuvioMedia/NuvioMobile)** (`NuvioMedia`), originally licensed under the **GNU General Public License v3.0**. All upstream copyright notices and GPL-3.0 license terms remain preserved in full.
-- **Maintainer & Modification Notice:** Modified and maintained by **Rajat-Solanki** (`@Rajat-Solankii`), starting **November 2026**.
-- **Summary of Downstream Modifications:**
-  - Rebranded package identity (`com.rajatsolankii.vortex` / `com.rajatsolankii.vortex.debug`), package namespace (`com.rajatsolankii.vortex`), app icons, launcher aliases, wordmarks, and UI strings to **Vortex**.
-  - Replaced remote account authentication gates with local profile creation and offline-resilient network checks (`NetworkStatusRepository`).
-  - Integrated Vortex catalog/API proxy client (configured via `VORTEX_API_HOST`), built-in addon routing, multi-tier stream resolution, and embedded web playback fallback (`VortexEmbedPlayer` / `VortexAdShield`).
-  - Added portrait companion player controls, adaptive resize modes, and automated GitHub Actions release packaging & Telegram channel delivery (`.github/workflows/vortex-release.yml`).
-- **Trademark & Non-Affiliation Disclaimer:** **Vortex** is an independent, unofficial community fork. It is **not affiliated with, endorsed by, sponsored by, or officially supported by Nuvio, NuvioMedia, or Tapframe**. Upstream names, trademarks, logos, store identifiers (`com.nuvio.app`, `com.nuvio.media`), and official websites (`nuvio.tv`) remain the property of their respective owners and are excluded from endorsement under GPL-3.0 Section 7(e).
-
----
-
 ## Features
 
 - **Kotlin Multiplatform & Compose UI:** Shared business logic and UI targeting Android (and iOS builds).
@@ -46,9 +31,4 @@ In accordance with **Sections 4, 5, and 7 of the GNU General Public License v3.0
 1. **Software License (GPL-3.0):** This project is free software redistributed under the [GNU General Public License v3.0](./LICENSE). Anyone receiving binaries or source builds has the right to obtain, inspect, modify, and redistribute the corresponding source code under the same GPL-3.0 terms.
 2. **No Warranty:** Per **GPL-3.0 Sections 15–16**, this software is provided **"AS IS"**, without warranty of any kind, express or implied.
 3. **Third-Party Services & Content:** Vortex is a media player and metadata client. This repository does not host, store, or distribute media files. Any external metadata services, trackers, or add-on endpoints queried by users are operated by independent third parties and remain the responsibility of their respective operators and users.
-
----
-
-## Upstream Attribution
-
-Built upon the open-source codebase of [Nuvio Mobile](https://github.com/NuvioMedia/NuvioMobile) by NuvioMedia and its contributors, redistributed under [GNU GPL v3.0](./LICENSE).
+4. **Maintainer:** Maintained by **Rajat-Solanki** (`@Rajat-Solankii`).
