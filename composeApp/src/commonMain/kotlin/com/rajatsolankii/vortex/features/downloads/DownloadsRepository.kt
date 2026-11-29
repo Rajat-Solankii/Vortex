@@ -86,6 +86,13 @@ object DownloadsRepository {
         }
     }
 
+    /** True when this movie/episode is already downloaded, downloading or paused (not failed). */
+    fun hasDownload(parentMetaId: String, seasonNumber: Int?, episodeNumber: Int?): Boolean {
+        ensureLoaded()
+        val key = buildLogicalKey(parentMetaId, seasonNumber, episodeNumber)
+        return _uiState.value.items.any { it.logicalContentKey == key && it.status != DownloadStatus.Failed }
+    }
+
     fun playableLocalFileUri(item: DownloadItem): String? {
         ensureLoaded()
         if (item.status != DownloadStatus.Completed) return null
@@ -564,7 +571,14 @@ private fun buildFileName(
 private fun String.sanitizeFileName(): String =
     trim().replace(Regex("[^A-Za-z0-9._ -]"), "_")
 
+internal fun String.isHlsDownloadUrl(): Boolean {
+    val path = trim().lowercase().substringBefore('#').substringBefore('?')
+    return path.endsWith(".m3u8") || path.endsWith(".m3u") || contains(".m3u8", ignoreCase = true)
+}
+
 private fun String.fileExtensionFromUrl(): String {
+    // HLS playlists are downloaded segment by segment into a single MPEG-TS file.
+    if (isHlsDownloadUrl()) return "ts"
     val withoutQuery = substringBefore('?').substringBefore('#')
     val suffix = withoutQuery.substringAfterLast('.', missingDelimiterValue = "")
         .lowercase()
@@ -580,7 +594,7 @@ private fun String.fileExtensionFromUrl(): String {
 private fun String.isSupportedDownloadUrl(): Boolean {
     val normalized = trim().lowercase()
     if (normalized.startsWith("magnet:")) return false
-    if (normalized.endsWith(".m3u8") || normalized.contains(".m3u8?")) return false
+    if (normalized.isHlsDownloadUrl() && !DownloadsPlatformDownloader.supportsHlsDownloads) return false
     if (normalized.endsWith(".mpd") || normalized.contains(".mpd?")) return false
     if (normalized.endsWith(".torrent") || normalized.contains(".torrent?")) return false
     return normalized.startsWith("http://") || normalized.startsWith("https://")

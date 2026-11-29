@@ -704,8 +704,8 @@ internal fun PlayerScreenRuntime.RenderPlayerRuntimeUi(
                     flushWatchProgress()
                     args.onOpenMeta?.invoke(item)
                 },
-                onOpenFullscreen = { isPlayerFullscreen = true },
                 onShare = { sharePlaybackLink() },
+                onDownload = { downloadCurrentStream() },
                 onOpenSourcesPanel = {
                     showSourcesPanel = true
                     val vid = activeVideoId ?: parentMetaId.takeIf { it.isNotBlank() }
@@ -717,17 +717,6 @@ internal fun PlayerScreenRuntime.RenderPlayerRuntimeUi(
                             episode = activeEpisodeNumber,
                         )
                     }
-                },
-                onOpenSubtitles = {
-                    refreshTracks()
-                    showSubtitleModal = true
-                },
-                onOpenAudio = {
-                    refreshTracks()
-                    showAudioModal = true
-                },
-                onOpenResize = {
-                    showResizeModal = true
                 },
                 modifier = Modifier
                     .weight(1f)
@@ -920,11 +909,8 @@ private fun PlayerScreenRuntime.RenderPlayerControls(
                 args.onBack()
             },
             onShareClick = { sharePlaybackLink() },
-            onPartyClick = if (PartyRepository.available.collectAsStateWithLifecycle().value) {
-                { openPartyPanel() }
-            } else {
-                null
-            },
+            // Watch party is not offered from the player.
+            onPartyClick = null,
             partyActive = partyActive,
             onTogglePlayback = { togglePlayback() },
             onSeekBack = { seekBy(-10_000L) },

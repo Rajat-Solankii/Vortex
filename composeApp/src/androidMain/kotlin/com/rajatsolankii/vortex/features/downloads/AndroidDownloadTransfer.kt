@@ -36,6 +36,17 @@ internal suspend fun transferAndroidDownload(
         try {
             require(File(item.fileName).name == item.fileName && item.fileName.isNotBlank())
             check(directory.isDirectory || directory.mkdirs()) { "Cannot create downloads directory" }
+            val runHls: suspend () -> File = {
+                transferHlsDownload(
+                    item = item,
+                    directory = directory,
+                    client = client,
+                    registerCall = { activeCall.set(it) },
+                    onHeaders = onHeaders,
+                    onProgress = onProgress,
+                )
+            }
+            if (item.sourceUrl.isHlsDownloadUrl()) return@async runHls()
             val partial = File(directory, "${item.fileName}.part")
             var offset = partial.takeIf(File::isFile)?.length() ?: 0L
             var restarted = false
@@ -56,6 +67,7 @@ internal suspend fun transferAndroidDownload(
                 val call = client.newCall(request)
                 activeCall.set(call)
                 ensureActive()
+                var hlsDetected = false
                 call.execute().use { response ->
                     if (response.code == 416 && offset > 0L && !restarted) {
                         offset = 0L
@@ -63,6 +75,10 @@ internal suspend fun transferAndroidDownload(
                         return@use
                     }
                     if (!response.isSuccessful) throw DownloadHttpException(response.code)
+                    if (response.isHlsPlaylistResponse()) {
+                        hlsDetected = true
+                        return@use
+                    }
                     val range = response.header("Content-Range")?.let(::parseDownloadContentRange)
                     val resumed = response.code == 206
                     if (resumed && (range == null || range.first != offset)) {
@@ -97,6 +113,7 @@ internal suspend fun transferAndroidDownload(
                     }
                     return@async partial
                 }
+                if (hlsDetected) return@async runHls()
             }
             @Suppress("UNREACHABLE_CODE")
             partial

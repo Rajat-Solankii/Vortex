@@ -19,6 +19,7 @@ import androidx.compose.material.icons.filled.CheckCircle
 import androidx.compose.material.icons.filled.DoneAll
 import androidx.compose.material.icons.filled.PlayArrow
 import androidx.compose.material.icons.filled.PlaylistAddCheckCircle
+import androidx.compose.material.icons.rounded.Download
 import androidx.compose.material.icons.rounded.Star
 import androidx.compose.material.icons.rounded.StarOutline
 import androidx.compose.material3.ExperimentalMaterial3Api
@@ -67,6 +68,8 @@ fun EpisodeWatchedActionSheet(
     showPlayManually: Boolean = false,
     onPlayManually: (() -> Unit)? = null,
     ratingMedia: TrackingMediaReference? = null,
+    onDownloadEpisode: (() -> Unit)? = null,
+    onDownloadSeason: (() -> Unit)? = null,
 ) {
     val sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true)
     val coroutineScope = rememberCoroutineScope()
@@ -150,6 +153,26 @@ fun EpisodeWatchedActionSheet(
                                 dismiss()
                             },
                         )
+                        if (onDownloadEpisode != null) {
+                            NuvioBottomSheetActionRow(
+                                icon = Icons.Rounded.Download,
+                                title = "Download episode",
+                                onClick = {
+                                    dismiss()
+                                    onDownloadEpisode()
+                                },
+                            )
+                        }
+                        if (onDownloadSeason != null) {
+                            NuvioBottomSheetActionRow(
+                                icon = Icons.Rounded.Download,
+                                title = "Download $seasonLabel",
+                                onClick = {
+                                    dismiss()
+                                    onDownloadSeason()
+                                },
+                            )
+                        }
                         if (ratingState.isAvailable) {
                             val rated = ratingState.rating
                             NuvioBottomSheetActionRow(
@@ -196,6 +219,7 @@ fun SeasonWatchedActionSheet(
     onDismiss: () -> Unit,
     onToggleSeasonWatched: () -> Unit,
     onMarkPreviousSeasonsWatched: () -> Unit,
+    onDownloadSeason: (() -> Unit)? = null,
 ) {
     val sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true)
     val coroutineScope = rememberCoroutineScope()
@@ -246,6 +270,18 @@ fun SeasonWatchedActionSheet(
                         coroutineScope.launch {
                             dismissNuvioBottomSheet(sheetState = sheetState, onDismiss = onDismiss)
                         }
+                    },
+                )
+            }
+            if (onDownloadSeason != null) {
+                NuvioBottomSheetActionRow(
+                    icon = Icons.Rounded.Download,
+                    title = "Download $seasonLabel",
+                    onClick = {
+                        coroutineScope.launch {
+                            dismissNuvioBottomSheet(sheetState = sheetState, onDismiss = onDismiss)
+                        }
+                        onDownloadSeason()
                     },
                 )
             }
