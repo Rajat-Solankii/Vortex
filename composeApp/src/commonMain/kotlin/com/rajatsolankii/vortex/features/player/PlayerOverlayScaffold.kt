@@ -17,6 +17,11 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.drawWithCache
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.platform.LocalWindowInfo
+import androidx.compose.foundation.layout.WindowInsets
+import androidx.compose.foundation.layout.safeDrawing
+import androidx.compose.foundation.layout.windowInsetsPadding
+import androidx.compose.ui.unit.dp
 import com.rajatsolankii.vortex.core.ui.PlatformBackHandler
 
 @Composable
@@ -37,6 +42,9 @@ internal fun PlayerOverlayScaffold(
         modifier = modifier,
     ) {
         val interactionSource = remember { MutableInteractionSource() }
+        // Portrait: panels span the width, so use small margins that respect the system bars
+        // and an even dark backdrop instead of the landscape left-side fade.
+        val portrait = LocalWindowInfo.current.containerSize.let { it.height > it.width }
 
         Box(
             modifier = Modifier
@@ -63,12 +71,24 @@ internal fun PlayerOverlayScaffold(
                             ),
                         )
                         onDrawBehind {
-                            drawRect(horizontalGradient)
-                            if (overlayTint.alpha > 0f) drawRect(overlayTint)
-                            drawRect(verticalGradient)
+                            if (portrait) {
+                                drawRect(Color.Black.copy(alpha = 0.86f))
+                            } else {
+                                drawRect(horizontalGradient)
+                                if (overlayTint.alpha > 0f) drawRect(overlayTint)
+                                drawRect(verticalGradient)
+                            }
                         }
                     }
-                    .padding(contentPadding),
+                    .then(
+                        if (portrait) {
+                            Modifier
+                                .windowInsetsPadding(WindowInsets.safeDrawing)
+                                .padding(horizontal = 16.dp, vertical = 12.dp)
+                        } else {
+                            Modifier.padding(contentPadding)
+                        },
+                    ),
                 content = content,
             )
         }

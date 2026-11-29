@@ -1330,7 +1330,7 @@ object WatchedRepository {
             } catch (error: CancellationException) {
                 throw error
             } catch (error: Throwable) {
-                log.e(error) { "Failed to push watched items to Nuvio Sync" }
+                log.e(error) { "Failed to push watched items to Vortex Sync" }
             }
         }
 
@@ -1366,7 +1366,7 @@ object WatchedRepository {
             } catch (error: CancellationException) {
                 throw error
             } catch (error: Throwable) {
-                log.e(error) { "Failed to delete watched items from Nuvio Sync" }
+                log.e(error) { "Failed to delete watched items from Vortex Sync" }
             }
         }
 

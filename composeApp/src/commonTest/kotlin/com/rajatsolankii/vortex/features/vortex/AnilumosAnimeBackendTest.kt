@@ -52,20 +52,21 @@ class AnilumosAnimeBackendTest {
 
         val spec = AnilumosAnimeBackend.parseStreamUrl("anilumos://anipm/151807/7/dub")
         assertEquals(AnilumosAnimeBackend.AnilumosStreamSpec("anipm", 151807, 7, "dub"), spec)
-        assertEquals("Vortex Anime Server 1", AnilumosAnimeBackend.displayNameForStreamUrl("anilumos://anipm/151807/7/sub"))
-        assertEquals("Vortex Anime Server 2", AnilumosAnimeBackend.displayNameForStreamUrl("anilumos://anipm/151807/7/dub"))
-        assertEquals("Vortex Anime Server 3", AnilumosAnimeBackend.displayNameForStreamUrl("anilumos://anichan/151807/7/sub"))
-        assertEquals("Vortex Anime Server 4", AnilumosAnimeBackend.displayNameForStreamUrl("anilumos://anichan/151807/7/dub"))
-        assertEquals("Vortex Anime Server 5", AnilumosAnimeBackend.displayNameForStreamUrl("anilumos://animeheaven/151807/7/sub"))
+        assertEquals("Vortex Anime Server 2", AnilumosAnimeBackend.displayNameForStreamUrl("anilumos://anipm/151807/7/sub"))
+        assertEquals("Vortex Anime Server 3", AnilumosAnimeBackend.displayNameForStreamUrl("anilumos://anipm/151807/7/dub"))
+        assertEquals("Vortex Anime Server 4", AnilumosAnimeBackend.displayNameForStreamUrl("anilumos://anichan/151807/7/sub"))
+        assertEquals("Vortex Anime Server 5", AnilumosAnimeBackend.displayNameForStreamUrl("anilumos://anichan/151807/7/dub"))
+        assertEquals("Vortex Anime Server 6", AnilumosAnimeBackend.displayNameForStreamUrl("anilumos://animeheaven/151807/7/sub"))
 
         val instant = AnilumosAnimeBackend.instantStreamsFor(151807, 3)
         assertEquals(
             listOf(
-                "Vortex Anime Server 1",
+                "Vortex Anime Server 1 · Multi-Language",
                 "Vortex Anime Server 2",
                 "Vortex Anime Server 3",
                 "Vortex Anime Server 4",
                 "Vortex Anime Server 5",
+                "Vortex Anime Server 6",
             ),
             instant.map { it.name },
         )

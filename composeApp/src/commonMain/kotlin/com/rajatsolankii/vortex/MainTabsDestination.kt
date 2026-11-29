@@ -1,5 +1,6 @@
 package com.rajatsolankii.vortex
 
+import androidx.compose.runtime.collectAsState
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.PaddingValues
@@ -64,7 +65,13 @@ internal fun MainTabsDestination(
     onProfileSelected: (NuvioProfile) -> Unit,
     onAddProfileRequested: () -> Unit,
 ) {
-    PlatformBackHandler(enabled = rootRouteActive, onBack = onBack)
+    val settingsSubPageOpen by com.rajatsolankii.vortex.features.settings.SettingsBackState.subPageOpen
+        .collectAsState()
+    // While a settings sub-page is open, Back belongs to Settings (back to its parent page).
+    PlatformBackHandler(
+        enabled = rootRouteActive && !(selectedTab == AppScreenTab.Settings && settingsSubPageOpen),
+        onBack = onBack,
+    )
 
     BoxWithConstraints(modifier = Modifier.fillMaxSize()) {
         val isTabletLayout = useTabletFloatingTabBar || maxWidth >= 768.dp

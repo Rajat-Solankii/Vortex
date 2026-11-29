@@ -160,7 +160,7 @@ abstract class GenerateRuntimeConfigsTask : DefaultTask() {
                 |package com.rajatsolankii.vortex.features.player.skip
                 |
                 |object IntroDbConfig {
-                |    const val URL = "${props.getProperty("INTRODB_API_URL", "")}" 
+                |    const val URL = "${props.getProperty("INTRODB_API_URL", "https://api.introdb.app")}" 
                 |}
                 """.trimMargin()
             )
@@ -469,6 +469,8 @@ kotlin {
                 implementation(libs.androidx.work.runtime)
                 implementation(libs.coil.gif)
                 implementation("androidx.recyclerview:recyclerview:1.4.0")
+                // Frame-wide script injection + message bridge for native controls over web players.
+                implementation("androidx.webkit:webkit:1.16.0")
                 implementation("com.squareup.okhttp3:okhttp:4.12.0")
                 implementation("com.google.code.gson:gson:2.11.0")
                 // libass - atlas-based subtitle rendering (from NuvioMedia/nuvio-libass)

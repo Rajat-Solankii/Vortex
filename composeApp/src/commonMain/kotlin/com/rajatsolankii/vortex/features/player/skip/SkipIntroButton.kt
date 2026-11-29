@@ -55,6 +55,8 @@ fun SkipIntroButton(
     onDismiss: () -> Unit,
     modifier: Modifier = Modifier,
     skipsToPostCredits: Boolean = false,
+    /** Smaller pill for the portrait (inline) player. */
+    compact: Boolean = false,
 ) {
     var lastType by remember { mutableStateOf(interval?.type) }
     var lastSkipsToPostCredits by remember { mutableStateOf(skipsToPostCredits) }
@@ -110,7 +112,7 @@ fun SkipIntroButton(
         exit = fadeOut(tween(200)) + scaleOut(tween(200), targetScale = 0.8f),
         modifier = modifier,
     ) {
-        val shape = RoundedCornerShape(16.dp)
+        val shape = RoundedCornerShape(if (compact) 12.dp else 16.dp)
         Column(
             modifier = Modifier
                 .width(IntrinsicSize.Max)
@@ -119,20 +121,23 @@ fun SkipIntroButton(
                 .clickable(enabled = canSkip) { onSkip() },
         ) {
             Row(
-                modifier = Modifier.padding(horizontal = 18.dp, vertical = 12.dp),
+                modifier = Modifier.padding(
+                    horizontal = if (compact) 12.dp else 18.dp,
+                    vertical = if (compact) 7.dp else 12.dp,
+                ),
                 verticalAlignment = Alignment.CenterVertically,
             ) {
                 Icon(
                     imageVector = Icons.Default.SkipNext,
                     contentDescription = null,
                     tint = Color.White,
-                    modifier = Modifier.size(20.dp),
+                    modifier = Modifier.size(if (compact) 16.dp else 20.dp),
                 )
                 Text(
                     text = skipLabel(lastType, lastSkipsToPostCredits),
                     color = Color.White,
-                    fontSize = 14.sp,
-                    modifier = Modifier.padding(start = 8.dp),
+                    fontSize = if (compact) 12.sp else 14.sp,
+                    modifier = Modifier.padding(start = if (compact) 6.dp else 8.dp),
                 )
             }
             Box(

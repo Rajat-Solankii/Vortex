@@ -10,14 +10,23 @@ import kotlinx.coroutines.flow.update
 enum class VortexServer(
     val displayName: String,
     val recommendedForAnime: Boolean = false,
+    /** Fastest way to get a playable URL out of this server (see [VortexFetchStrategy]). */
+    val fetchStrategy: VortexFetchStrategy,
 ) {
-    SERVER1("Vortex Server 1"),
-    SERVER2("Vortex Server 2", recommendedForAnime = true),
-    SERVER3("Vortex Server 3"),
-    SERVER4("Vortex Server 4"),
-    SERVER5("Vortex Server 5"),
-    SERVER6("Vortex Server 6"),
-    SERVER7("Vortex Server 7"),
+    // Next.js shell, media is requested from client JS.
+    SERVER1("Vortex Server 1", fetchStrategy = VortexFetchStrategy.WEBVIEW_FIRST),
+    // Proxy iframe whose master playlist can be read straight from HTML.
+    SERVER2("Vortex Server 2", recommendedForAnime = true, fetchStrategy = VortexFetchStrategy.HTTP_FIRST),
+    // Server list comes from a JS fetch, the player picks a host at runtime.
+    SERVER3("Vortex Server 3", fetchStrategy = VortexFetchStrategy.WEBVIEW_FIRST),
+    // Iframe src is set by JS after an ad check; slow and heavy.
+    SERVER4("Vortex Server 4", fetchStrategy = VortexFetchStrategy.WEBVIEW_ONLY),
+    // Cloudflare challenge rejects plain HTTP (403); only a real browser passes it.
+    SERVER5("Vortex Server 5", fetchStrategy = VortexFetchStrategy.WEBVIEW_ONLY),
+    // Vite SPA shell (~1 KB HTML), everything is client-side.
+    SERVER6("Vortex Server 6", fetchStrategy = VortexFetchStrategy.WEBVIEW_FIRST),
+    // Large obfuscated SPA bundle, media appears only after JS runs.
+    SERVER7("Vortex Server 7", fetchStrategy = VortexFetchStrategy.WEBVIEW_FIRST),
     ;
 
     fun embedUrl(target: VortexEmbedTarget): String {
@@ -38,6 +47,27 @@ enum class VortexServer(
 
     val host: String
         get() = VortexAdShield.hostOf(embedUrl(VortexEmbedTarget(tmdbId = 1, isSeries = false))).orEmpty()
+}
+
+/**
+ * How a server's playable URL is fetched fastest, based on what each embed page returns to a
+ * plain HTTP request.
+ */
+enum class VortexFetchStrategy {
+    /** HTML already contains (or proxies to) the playlist: plain HTTP wins, WebView is a backup. */
+    HTTP_FIRST,
+
+    /** Page is a JS app: start the WebView sniffer immediately, a cheap HTTP try runs alongside. */
+    WEBVIEW_FIRST,
+
+    /** Plain HTTP never works (bot challenge / JS-only); skip it and use the WebView only. */
+    WEBVIEW_ONLY,
+    ;
+
+    val triesHttp: Boolean get() = this != WEBVIEW_ONLY
+
+    /** Delay before the WebView sniffer starts, giving HTTP a head start only when it usually wins. */
+    val snifferHeadStartMs: Long get() = if (this == HTTP_FIRST) 350L else 0L
 }
 
 /** What an embed server should play: a movie, or one episode of a series. */
@@ -71,14 +101,54 @@ object VortexServers {
         return VortexServer.entries.firstOrNull { host == it.host || host.endsWith(".${it.host}") }
     }
 
-    /** Server the player opens first: the one the viewer picked last in this session. */
-    var preferredServer: VortexServer = VortexServer.SERVER1
+    /**
+     * Servers the app offers and tries, in order. Only Servers 1 and 2 reliably play in the app;
+     * the others stay defined so old links still parse, but are never offered or raced.
+     */
+    val priorityOrder: List<VortexServer> = listOf(
+        VortexServer.SERVER1,
+        VortexServer.SERVER2,
+    )
+
+    // Series id -> server that last played an episode, so the next episode tries it first.
+    private val stickyServerBySeries = MutableStateFlow<Map<Int, VortexServer>>(emptyMap())
+
+    /** Server that last worked for this series (null for movies or when nothing played yet). */
+    fun stickyServerFor(target: VortexEmbedTarget?): VortexServer? =
+        target?.takeIf { it.isSeries }?.let { stickyServerBySeries.value[it.tmdbId] }
+
+    /** Remembers [server] as the one to continue this series with. */
+    fun rememberSticky(target: VortexEmbedTarget, server: VortexServer) {
+        if (!target.isSeries || server !in priorityOrder) return
+        stickyServerBySeries.update { it + (target.tmdbId to server) }
+    }
+
+    /** Servers tried first and given a head start over the rest. */
+    private val topTierServers: Set<VortexServer> = setOf(VortexServer.SERVER1, VortexServer.SERVER2)
+
+    /** Server the viewer chose by hand in this session; automatic fallbacks never change it. */
+    var userPickedServer: VortexServer? = null
+
+    /** Server the player opens first: the viewer's own pick, otherwise Server 1. */
+    val preferredServer: VortexServer
+        get() = userPickedServer ?: priorityOrder.first()
+
+    /** Servers that get the head start: Servers 1 and 2, plus the viewer's own pick. */
+    fun topTier(preferred: VortexServer = preferredServer): Set<VortexServer> = topTierServers + preferred
+
+    /** [sources] sorted by [priorityOrder], with [preferred] first. */
+    fun inPriorityOrder(
+        sources: List<VortexEmbedSource>,
+        preferred: VortexServer = preferredServer,
+    ): List<VortexEmbedSource> = sources.sortedBy { source ->
+        if (source.server == preferred) -1 else priorityOrder.indexOf(source.server)
+    }
 
     fun preferredSource(target: VortexEmbedTarget): VortexEmbedSource =
         sourcesFor(target).first { it.server == preferredServer }
 
     fun sourcesFor(target: VortexEmbedTarget): List<VortexEmbedSource> =
-        VortexServer.entries.map { server ->
+        priorityOrder.map { server ->
             val url = server.embedUrl(target)
             remember(url, target)
             VortexEmbedSource(server = server, url = url)

@@ -486,9 +486,6 @@
     <string name="settings_licenses_attributions_section_app">LICENȚĂ APLICAȚIE</string>
     <string name="settings_licenses_attributions_section_data">DATE ȘI SERVICII</string>
     <string name="settings_licenses_attributions_section_playback">LICENȚĂ REDARE</string>
-    <string name="settings_licenses_attributions_nuvio_title">Nuvio Mobile</string>
-    <string name="settings_licenses_attributions_nuvio_body">Codul sursă și termenii licenței sunt disponibili în depozitul proiectului.</string>
-    <string name="settings_licenses_attributions_nuvio_license">Licențiat sub GNU General Public License v3.0.</string>
     <string name="settings_licenses_attributions_tmdb_title">The Movie Database (TMDB)</string>
     <string name="settings_licenses_attributions_tmdb_body">Vortex utilizează API-ul TMDB pentru metadate de filme și seriale, imagini, trailere, distribuție, detalii de producție, colecții și recomandări. Acest produs folosește API-ul TMDB, dar nu este aprobat sau certificat de către TMDB.</string>
     <string name="settings_licenses_attributions_imdb_title">Seturi de date IMDb non-comerciale</string>

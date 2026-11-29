@@ -6,6 +6,7 @@ import androidx.compose.animation.fadeOut
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -68,6 +69,7 @@ import com.rajatsolankii.vortex.features.details.MetaDetailsRepository
 import com.rajatsolankii.vortex.features.details.MetaVideo
 import com.rajatsolankii.vortex.features.player.HidePlayerSystemBars
 import com.rajatsolankii.vortex.features.player.LockPlayerToLandscape
+import com.rajatsolankii.vortex.features.player.OpeningOverlay
 import com.rajatsolankii.vortex.features.player.PlayerLaunch
 import com.rajatsolankii.vortex.features.player.PlayerPlaybackSnapshot
 import com.rajatsolankii.vortex.features.player.externalPlaybackSession
@@ -88,6 +90,15 @@ internal object VortexColors {
     val ShieldGreen = Color(0xFF00E676)
 }
 
+/** A server that hasn't started playing by then is replaced by the next one. */
+private const val VORTEX_STARTUP_TIMEOUT_MS = 8_000L
+
+/** Browser-only servers (bot challenge first) get a little longer before being skipped. */
+private const val VORTEX_SLOW_STARTUP_TIMEOUT_MS = 12_000L
+
+/** Continuous mid-playback buffering longer than this switches server at the same position. */
+private const val VORTEX_STALL_TIMEOUT_MS = 10_000L
+
 /** Time in the player before the title is added to Continue Watching. */
 private const val MIN_TRACKED_WATCH_MS = 60_000L
 
@@ -102,6 +113,8 @@ internal expect fun VortexEmbedWebView(
     onLoadingChange: (Boolean) -> Unit,
     onBlocked: () -> Unit,
     onError: ((String) -> Unit)? = null,
+    /** When set, the web player's `<video>` is driven by Vortex's native controls. */
+    controller: VortexWebVideoController? = null,
 )
 
 /**
@@ -122,7 +135,8 @@ internal fun VortexEmbedPlayer(
     }
     var target by remember(launch) { mutableStateOf(initialTarget) }
     var server by remember(launch) {
-        mutableStateOf(VortexServers.serverFor(launch.sourceUrl) ?: VortexServers.preferredServer)
+        // The server this series last played on, else the viewer's pick, else Server 1.
+        mutableStateOf(VortexServers.stickyServerFor(initialTarget) ?: VortexServers.preferredServer)
     }
     val url = target?.let(server::embedUrl) ?: launch.sourceUrl
 
@@ -132,6 +146,68 @@ internal fun VortexEmbedPlayer(
     var loading by remember { mutableStateOf(true) }
     var blockedCount by remember { mutableIntStateOf(0) }
     var reloadKey by remember { mutableIntStateOf(0) }
+
+    // Native controls over the web player: the controller drives the page's <video>.
+    val videoController = remember(url, reloadKey) { VortexWebVideoController() }
+    // Servers already tried for this title; a stuck server is skipped automatically.
+    var triedServers by remember(launch, target) { mutableStateOf(setOf(server)) }
+    // Show the site's own player only when no server could be driven natively.
+    var revealWebPlayer by remember(launch) { mutableStateOf(false) }
+    // Position to restore after switching servers mid-playback.
+    var resumeAtMs by remember(launch) { mutableStateOf(0L) }
+    var switchingMessage by remember(launch) { mutableStateOf<String?>(null) }
+
+    fun switchToNextServer(reason: String) {
+        val next = VortexServers.priorityOrder.firstOrNull { it !in triedServers }
+        if (next == null) {
+            // Every server tried: hand the viewer the site's own player as a last resort.
+            revealWebPlayer = true
+            switchingMessage = null
+            return
+        }
+        triedServers = triedServers + next
+        switchingMessage = "$reason Switching to ${next.displayName}…"
+        server = next
+        loading = true
+    }
+
+    // Startup watchdog: a server that hasn't started playing in time is replaced.
+    LaunchedEffect(url, reloadKey, revealWebPlayer) {
+        if (revealWebPlayer || !videoController.isBridgeAvailable) return@LaunchedEffect
+        delay(
+            if (server.fetchStrategy == VortexFetchStrategy.WEBVIEW_ONLY) VORTEX_SLOW_STARTUP_TIMEOUT_MS
+            else VORTEX_STARTUP_TIMEOUT_MS,
+        )
+        if (!videoController.hasStarted && videoController.isBridgeAvailable) {
+            switchToNextServer("${server.displayName} is slow.")
+        }
+    }
+    // Stall watchdog: endless buffering mid-playback moves to another server at the same spot.
+    LaunchedEffect(url, reloadKey, videoController.hasStarted, videoController.isBuffering) {
+        if (!videoController.hasStarted || !videoController.isBuffering) return@LaunchedEffect
+        delay(VORTEX_STALL_TIMEOUT_MS)
+        if (videoController.isBuffering) {
+            resumeAtMs = videoController.positionMs
+            switchToNextServer("${server.displayName} keeps buffering.")
+        }
+    }
+    // Once playback starts: remember the working server and restore the position after a switch.
+    LaunchedEffect(url, reloadKey, videoController.hasStarted) {
+        if (!videoController.hasStarted) return@LaunchedEffect
+        target?.let { VortexServers.rememberSticky(it, server) }
+        switchingMessage = null
+        if (resumeAtMs > 0L) {
+            videoController.seekTo(resumeAtMs)
+            resumeAtMs = 0L
+        }
+    }
+    val showLoadingScreen = !revealWebPlayer && videoController.isBridgeAvailable && !videoController.hasStarted
+    // After a few seconds of loading, suggest picking another server (the watchdog also switches).
+    var loadingTakesLong by remember(url, reloadKey) { mutableStateOf(false) }
+    LaunchedEffect(url, reloadKey) {
+        delay(5_000L)
+        loadingTakesLong = true
+    }
 
     // Episodes for the season picker.
     var episodes by remember(launch.parentMetaId) { mutableStateOf<List<MetaVideo>>(emptyList()) }
@@ -192,40 +268,83 @@ internal fun VortexEmbedPlayer(
                         modifier = Modifier.fillMaxSize(),
                         onLoadingChange = { loading = it },
                         onBlocked = { blockedCount++ },
+                        onError = {
+                            // Challenge pages answer 403 while they verify; the watchdog covers those servers.
+                            if (server.fetchStrategy != VortexFetchStrategy.WEBVIEW_ONLY) {
+                                switchToNextServer("${server.displayName} failed to load.")
+                            }
+                        },
+                        controller = videoController,
                     )
                 }
-                if (loading) {
-                    Column(
-                        modifier = Modifier.align(Alignment.Center),
-                        horizontalAlignment = Alignment.CenterHorizontally,
-                    ) {
-                        CircularProgressIndicator(color = VortexColors.Purple, modifier = Modifier.size(32.dp))
-                        Spacer(Modifier.height(8.dp))
-                        Text(
-                            text = "Connecting to ${server.displayName}…",
-                            color = VortexColors.PurpleLight,
-                            fontSize = 12.sp,
-                            fontWeight = FontWeight.Medium,
+                when {
+                    showLoadingScreen -> {
+                        // Vortex's own loading screen hides the site's loader, ads and play buttons.
+                        Box(
+                            modifier = Modifier
+                                .fillMaxSize()
+                                .background(Color.Black)
+                                .clickable(
+                                    interactionSource = remember { MutableInteractionSource() },
+                                    indication = null,
+                                    onClick = {},
+                                ),
+                        ) {
+                            OpeningOverlay(
+                                artwork = launch.background ?: launch.poster,
+                                logo = launch.logo,
+                                title = launch.title,
+                                onBack = { if (fullscreen) fullscreen = false else onBack() },
+                                horizontalSafePadding = 0.dp,
+                                message = (switchingMessage ?: "Connecting to ${server.displayName}…") +
+                                    if (loadingTakesLong) "\nTaking a while? Try switching to another server below." else "",
+                            )
+                        }
+                    }
+                    videoController.hasStarted && !revealWebPlayer -> {
+                        VortexNativeControls(
+                            controller = videoController,
+                            title = launch.title,
+                            fullscreen = fullscreen,
+                            onToggleFullscreen = { fullscreen = !fullscreen },
                         )
                     }
-                }
-                if (fullscreen) {
-                    FullscreenExitHandle(
-                        modifier = Modifier.align(Alignment.TopEnd),
-                        onExit = { fullscreen = false },
-                    )
-                } else {
-                    Box(
-                        modifier = Modifier
-                            .align(Alignment.BottomEnd)
-                            .padding(10.dp)
-                            .size(36.dp)
-                            .clip(CircleShape)
-                            .background(Color.Black.copy(alpha = 0.55f))
-                            .clickable { fullscreen = true },
-                        contentAlignment = Alignment.Center,
-                    ) {
-                        Icon(Icons.Rounded.Fullscreen, contentDescription = "Full screen", tint = Color.White)
+                    else -> {
+                        // Fallback: the site's own player with the old loading hint and buttons.
+                        if (loading) {
+                            Column(
+                                modifier = Modifier.align(Alignment.Center),
+                                horizontalAlignment = Alignment.CenterHorizontally,
+                            ) {
+                                CircularProgressIndicator(color = VortexColors.Purple, modifier = Modifier.size(32.dp))
+                                Spacer(Modifier.height(8.dp))
+                                Text(
+                                    text = "Connecting to ${server.displayName}…",
+                                    color = VortexColors.PurpleLight,
+                                    fontSize = 12.sp,
+                                    fontWeight = FontWeight.Medium,
+                                )
+                            }
+                        }
+                        if (fullscreen) {
+                            FullscreenExitHandle(
+                                modifier = Modifier.align(Alignment.TopEnd),
+                                onExit = { fullscreen = false },
+                            )
+                        } else {
+                            Box(
+                                modifier = Modifier
+                                    .align(Alignment.BottomEnd)
+                                    .padding(10.dp)
+                                    .size(36.dp)
+                                    .clip(CircleShape)
+                                    .background(Color.Black.copy(alpha = 0.55f))
+                                    .clickable { fullscreen = true },
+                                contentAlignment = Alignment.Center,
+                            ) {
+                                Icon(Icons.Rounded.Fullscreen, contentDescription = "Full screen", tint = Color.White)
+                            }
+                        }
                     }
                 }
             }
@@ -242,8 +361,11 @@ internal fun VortexEmbedPlayer(
                     episodes = episodes.filter { it.season == selectedSeason },
                     onServerSelected = { picked ->
                         if (picked != server) {
+                            triedServers = triedServers + picked
+                            revealWebPlayer = false
+                            switchingMessage = null
                             server = picked
-                            VortexServers.preferredServer = picked
+                            VortexServers.userPickedServer = picked
                             loading = true
                         }
                     },
@@ -416,7 +538,7 @@ private fun PlayerDetails(
         item(key = "servers-title") { SectionTitle("Servers") }
         item(key = "servers") {
             LazyRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                items(VortexServer.entries, key = { it.name }) { option ->
+                items(VortexServers.priorityOrder, key = { it.name }) { option ->
                     ServerChip(
                         server = option,
                         selected = option == server,

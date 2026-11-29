@@ -23,8 +23,19 @@ internal sealed interface AppDeepLink {
 
     data object Downloads : AppDeepLink
 
+    /** vortex://debug/update-preview: shows a fake update to preview the update flow. */
+    data object UpdatePreview : AppDeepLink
+
     data class Party(
         val code: String,
+    ) : AppDeepLink
+
+    /** Opens the player for a title; series links name the season and episode. */
+    data class Play(
+        val type: String,
+        val id: String,
+        val season: Int? = null,
+        val episode: Int? = null,
     ) : AppDeepLink
 }
 
@@ -79,7 +90,8 @@ internal fun parseAppDeepLink(url: String): AppDeepLink? {
     }
     val host = parsedUrl.host.lowercase()
     val pathSegments = parsedUrl.pathSegments.map(String::trim).filter(String::isNotBlank)
-    if (scheme == "https") {
+    if (scheme == "https" || scheme == "http") {
+        if (VortexShareLinks.isShareHost(host)) return VortexShareLinks.parse(parsedUrl)
         return if (host == "nuvio.tv" && pathSegments.firstOrNull() == "party") partyDeepLink(pathSegments.getOrNull(1)) else null
     }
     // vortex:// is the app scheme; nuvio:// links from before the rebrand still open.
@@ -102,6 +114,8 @@ internal fun parseAppDeepLink(url: String): AppDeepLink? {
         "imdb", "tmdb" -> parseProviderMetaDeepLink(host, pathSegments, parsedUrl)
 
         "downloads" -> AppDeepLink.Downloads
+
+        "debug" -> if (pathSegments.firstOrNull() == "update-preview") AppDeepLink.UpdatePreview else null
 
         "party" -> partyDeepLink(pathSegments.firstOrNull() ?: firstParameter(parsedUrl, "code"))
 

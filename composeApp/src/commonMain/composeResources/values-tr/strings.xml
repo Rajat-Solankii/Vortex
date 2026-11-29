@@ -493,9 +493,6 @@
     <string name="settings_licenses_attributions_section_app">UYGULAMA LİSANSI</string>
     <string name="settings_licenses_attributions_section_data">VERİ &amp; SERVİSLER</string>
     <string name="settings_licenses_attributions_section_playback">OYNATMA LİSANSI</string>
-    <string name="settings_licenses_attributions_nuvio_title">Nuvio Mobile</string>
-    <string name="settings_licenses_attributions_nuvio_body">Kaynak kodları ve lisans koşulları proje deposunda bulunabilir.</string>
-    <string name="settings_licenses_attributions_nuvio_license">GNU Genel Kamu Lisansı v3.0 kapsamında lisanslanmıştır.</string>
     <string name="settings_licenses_attributions_tmdb_title">The Movie Database (TMDB)</string>
     <string name="settings_licenses_attributions_tmdb_body">Vortex; film ve TV meta verileri, görseller, fragmanlar, ekip bilgileri, yapım detayları, koleksiyonlar ve öneriler için TMDB API'sini kullanır. Bu ürün TMDB API'sini kullanmaktadır ancak TMDB tarafından onaylanmamış veya sertifikalandırılmamıştır.</string>
     <string name="settings_licenses_attributions_imdb_title">IMDb Ticari Olmayan Veri Setleri</string>
@@ -2247,7 +2244,7 @@ Bu özelliği tamamen kendi sorumluluğunuzda kullanırsınız. P2P istediğiniz
     <string name="compose_auth_link_code_expired">Bu kodun süresi doldu.</string>
     <string name="compose_auth_link_creating_code">Kod oluşturuluyor…</string>
     <string name="compose_auth_link_failed">Bağlantıyla giriş başarısız oldu.</string>
-    <string name="compose_auth_link_open">nuvio.tv/link adresini aç</string>
+    <string name="compose_auth_link_open">watchvortex.me/link adresini aç</string>
     <string name="compose_auth_link_open_failed">Bağlantı açılamadı.</string>
     <string name="compose_auth_link_sign_in">Bağlantı ile Giriş Yap</string>
     <string name="compose_auth_link_signing_in">Giriş yapılıyor…</string>
@@ -2279,8 +2276,8 @@ Bu özelliği tamamen kendi sorumluluğunuzda kullanırsınız. P2P istediğiniz
     <string name="server_official_action">Resmi sunucuyu kullan</string>
     <string name="server_switching">Değiştiriliyor…</string>
     <string name="server_error_invalid_url">Geçerli bir HTTP veya HTTPS Arka Uç URL'si girin.</string>
-    <string name="server_error_official_active">api.nuvio.tv resmi sunucudur ve zaten seçilidir.</string>
-    <string name="server_error_official_available">api.nuvio.tv resmi sunucudur. Bu iletişim kutusunu kapatın ve geri dönmek için Resmi sunucuyu kullan'ı seçin.</string>
+    <string name="server_error_official_active">api.watchvortex.me resmi sunucudur ve zaten seçilidir.</string>
+    <string name="server_error_official_available">api.watchvortex.me resmi sunucudur. Bu iletişim kutusunu kapatın ve geri dönmek için Resmi sunucuyu kullan'ı seçin.</string>
     <string name="server_error_connection">Keşif uç noktasına ulaşılamadı. URL'yi ve sunucu kullanılabilirliğini kontrol edin.</string>
     <string name="server_error_http">Keşif uç noktası HTTP %1$d döndürdü.</string>
     <string name="server_error_response_too_large">Keşif belgesi izin verilenden daha büyük.</string>

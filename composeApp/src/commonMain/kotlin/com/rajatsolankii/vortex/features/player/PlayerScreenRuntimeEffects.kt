@@ -53,6 +53,7 @@ import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.currentCoroutineContext
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.ensureActive
+import kotlinx.coroutines.async
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withTimeoutOrNull
 import com.rajatsolankii.vortex.generated.resources.*
@@ -804,22 +805,37 @@ private fun PlayerScreenRuntime.BindPlayerMetadataAndSkipEffects() {
                         add(com.rajatsolankii.vortex.features.player.skip.SkipInterval(oStart, oEnd, "ed", "anipm"))
                     }
                 }
-                val fallback = if (anipmIntervals.isEmpty() && !isNetworkOffline()) {
+                // Show the provider's own window straight away, then refine with IntroDB.
+                apiSkipIntervals = anipmIntervals
+                recomputeMergedSkipIntervals()
+                if (isNetworkOffline()) return@launch
+                val introDbDeferred = async {
+                    withTimeoutOrNull(SKIP_INTERVAL_RESOLVE_TIMEOUT_MS) {
+                        val ref = com.rajatsolankii.vortex.features.vortex.AnilumosAnimeBackend
+                            .introDbEpisodeRef(anilistTarget.anilistId, anilistTarget.episode)
+                            ?: return@withTimeoutOrNull emptyList()
+                        SkipIntroRepository.getIntroDbIntervals(ref.imdbId, ref.season, ref.episode)
+                    }.orEmpty()
+                }
+                val communityDeferred = async {
                     val malId = com.rajatsolankii.vortex.features.vortex.AnilumosAnimeBackend.cachedMalId(anilistTarget.anilistId)
-                    if (malId != null) {
+                    if (malId == null) {
+                        emptyList()
+                    } else {
                         withTimeoutOrNull(SKIP_INTERVAL_RESOLVE_TIMEOUT_MS) {
                             SkipIntroRepository.getSkipIntervalsForMal(
                                 malId = malId.toString(),
                                 episode = anilistTarget.episode,
                             )
                         }.orEmpty()
-                    } else {
-                        emptyList()
                     }
-                } else {
-                    emptyList()
                 }
-                apiSkipIntervals = if (anipmIntervals.isNotEmpty()) anipmIntervals else fallback
+                // IntroDB first, then the stream provider's window, then AniSkip / Anime-Skip.
+                apiSkipIntervals = SkipIntroRepository.mergeIntervals(
+                    introDbDeferred.await(),
+                    anipmIntervals,
+                    communityDeferred.await(),
+                )
                 recomputeMergedSkipIntervals()
             }
             return@LaunchedEffect

@@ -30,6 +30,7 @@ import androidx.compose.material.icons.filled.SwapHoriz
 import androidx.compose.material.icons.rounded.Build
 import androidx.compose.material.icons.rounded.Flag
 import androidx.compose.material.icons.rounded.Groups
+import androidx.compose.material.icons.rounded.Share
 import androidx.compose.material.icons.rounded.Forward10
 import androidx.compose.material.icons.rounded.Lock
 import androidx.compose.material.icons.rounded.LockOpen
@@ -108,6 +109,7 @@ internal fun PlayerControlsShell(
     onLockToggle: () -> Unit,
     onBack: () -> Unit,
     onPartyClick: (() -> Unit)? = null,
+    onShareClick: (() -> Unit)? = null,
     partyActive: Boolean = false,
     onTogglePlayback: () -> Unit,
     onSeekBack: () -> Unit,
@@ -245,6 +247,7 @@ internal fun PlayerControlsShell(
                     onVideoSettingsClick = onVideoSettingsClick,
                     onOpenInExternalPlayer = onOpenInExternalPlayer,
                     onPartyClick = onPartyClick,
+                    onShareClick = onShareClick,
                     partyActive = partyActive,
                     onBack = onBack,
                     modifier = Modifier
@@ -462,6 +465,7 @@ private fun PlayerHeader(
     onVideoSettingsClick: (() -> Unit)?,
     onOpenInExternalPlayer: (() -> Unit)?,
     onPartyClick: (() -> Unit)?,
+    onShareClick: (() -> Unit)? = null,
     partyActive: Boolean,
     onBack: () -> Unit,
     modifier: Modifier = Modifier,
@@ -570,6 +574,15 @@ private fun PlayerHeader(
                             buttonSize = metrics.headerIconSize + 16.dp,
                             iconSize = metrics.headerIconSize,
                             onClick = onOpenInExternalPlayer,
+                        )
+                    }
+                    if (onShareClick != null) {
+                        PlayerHeaderIconButton(
+                            icon = Icons.Rounded.Share,
+                            contentDescription = "Share",
+                            buttonSize = metrics.headerIconSize + 16.dp,
+                            iconSize = metrics.headerIconSize,
+                            onClick = onShareClick,
                         )
                     }
                     if (onPartyClick != null) {

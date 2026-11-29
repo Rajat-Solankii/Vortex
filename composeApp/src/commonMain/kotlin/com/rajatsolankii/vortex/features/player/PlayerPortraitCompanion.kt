@@ -33,6 +33,7 @@ import androidx.compose.material.icons.rounded.Check
 import androidx.compose.material.icons.rounded.Fullscreen
 import androidx.compose.material.icons.rounded.PlayArrow
 import androidx.compose.material.icons.rounded.Refresh
+import androidx.compose.material.icons.rounded.Share
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
@@ -62,6 +63,10 @@ import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import coil3.compose.AsyncImage
+import com.rajatsolankii.vortex.features.details.MetaCompany
+import com.rajatsolankii.vortex.features.details.MetaPerson
+import com.rajatsolankii.vortex.features.details.MetaTrailer
+import androidx.compose.ui.platform.LocalUriHandler
 import com.rajatsolankii.vortex.core.i18n.localizedEpisodeTitle
 import com.rajatsolankii.vortex.core.ui.AppIconResource
 import com.rajatsolankii.vortex.core.ui.NuvioCardDepthSurface
@@ -159,7 +164,11 @@ internal fun PlayerPortraitCompanion(
     title: String,
     overview: String?,
     genres: List<String>,
-    backdropUrl: String? = null,
+    /** Title logo (the stylised "3D" wordmark); plain [title] text is the fallback. */
+    logoUrl: String? = null,
+    trailers: List<MetaTrailer> = emptyList(),
+    cast: List<MetaPerson> = emptyList(),
+    networks: List<MetaCompany> = emptyList(),
     isSeries: Boolean,
     activeSeasonNumber: Int?,
     activeEpisodeNumber: Int?,
@@ -185,6 +194,7 @@ internal fun PlayerPortraitCompanion(
     onOpenAllEpisodes: () -> Unit,
     onRecommendationClick: (MetaPreview) -> Unit,
     onOpenFullscreen: () -> Unit,
+    onShare: (() -> Unit)? = null,
     onOpenSourcesPanel: () -> Unit,
     onOpenSubtitles: () -> Unit,
     onOpenAudio: () -> Unit,
@@ -229,49 +239,9 @@ internal fun PlayerPortraitCompanion(
         }
     }
 
-    val platformContext = coil3.compose.LocalPlatformContext.current
-    val backdropModel = remember(backdropUrl, platformContext) {
-        backdropUrl?.takeIf { it.isNotBlank() }?.let { url ->
-            coil3.request.ImageRequest.Builder(platformContext)
-                .data(url)
-                .size(640, 360)
-                .build()
-        }
-    }
-
     Box(
         modifier = modifier.background(tokens.colors.background),
     ) {
-        // Lightweight ambient backdrop without offscreen GPU blur passes
-        Box(
-            modifier = Modifier.fillMaxSize(),
-        ) {
-            if (backdropModel != null) {
-                AsyncImage(
-                    model = backdropModel,
-                    contentDescription = null,
-                    contentScale = ContentScale.Crop,
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .height(240.dp)
-                        .alpha(0.16f),
-                )
-            }
-            Box(
-                modifier = Modifier
-                    .fillMaxSize()
-                    .background(
-                        Brush.verticalGradient(
-                            colors = listOf(
-                                tokens.colors.background.copy(alpha = 0.45f),
-                                tokens.colors.background.copy(alpha = 0.90f),
-                                tokens.colors.background,
-                            ),
-                        ),
-                    ),
-            )
-        }
-
         LazyColumn(
             modifier = Modifier
                 .fillMaxSize()
@@ -281,6 +251,7 @@ internal fun PlayerPortraitCompanion(
             // 1. Now Playing Header & Synopsis
             item(key = "header") {
                 Column(
+                    horizontalAlignment = Alignment.CenterHorizontally,
                     modifier = Modifier
                         .fillMaxWidth()
                         .padding(horizontal = 16.dp, vertical = 14.dp)
@@ -291,13 +262,28 @@ internal fun PlayerPortraitCompanion(
                             ),
                         ),
                 ) {
-                    Text(
-                        text = title,
-                        color = tokens.colors.textPrimary,
-                        style = MaterialTheme.typography.titleLarge.copy(fontWeight = FontWeight.Bold),
-                        maxLines = 2,
-                        overflow = TextOverflow.Ellipsis,
-                    )
+                    var logoFailed by remember(logoUrl) { mutableStateOf(false) }
+                    if (!logoUrl.isNullOrBlank() && !logoFailed) {
+                        AsyncImage(
+                            model = logoUrl,
+                            contentDescription = title,
+                            contentScale = ContentScale.Fit,
+                            alignment = Alignment.Center,
+                            onError = { logoFailed = true },
+                            modifier = Modifier
+                                .fillMaxWidth(0.5f)
+                                .height(46.dp),
+                        )
+                    } else {
+                        Text(
+                            text = title,
+                            color = tokens.colors.textPrimary,
+                            style = MaterialTheme.typography.titleMedium.copy(fontWeight = FontWeight.Bold),
+                            maxLines = 2,
+                            overflow = TextOverflow.Ellipsis,
+                            textAlign = androidx.compose.ui.text.style.TextAlign.Center,
+                        )
+                    }
 
                     Spacer(Modifier.height(8.dp))
 
@@ -334,8 +320,8 @@ internal fun PlayerPortraitCompanion(
                             ).padding(horizontal = 10.dp, vertical = 4.dp),
                         ) {
                             Text(
-                                text = if (isExtractingStream) "Extracting · $activeServerLabel" else activeServerLabel,
-                                color = if (isExtractingStream) tokens.colors.textPrimary else tokens.colors.textSecondary,
+                                text = activeServerLabel,
+                                color = tokens.colors.textSecondary,
                                 fontSize = 11.sp,
                                 fontWeight = FontWeight.Medium,
                                 maxLines = 1,
@@ -370,6 +356,7 @@ internal fun PlayerPortraitCompanion(
                             text = overview,
                             color = tokens.colors.textSecondary,
                             style = MaterialTheme.typography.bodySmall,
+                            textAlign = androidx.compose.ui.text.style.TextAlign.Center,
                             lineHeight = 18.sp,
                             maxLines = if (descriptionExpanded) 8 else 2,
                             overflow = TextOverflow.Ellipsis,
@@ -392,6 +379,16 @@ internal fun PlayerPortraitCompanion(
                             hazeState = glassHazeState,
                             onClick = onOpenFullscreen,
                         )
+                    }
+                    if (onShare != null) {
+                        item("share") {
+                            QuickActionPill(
+                                label = "Share",
+                                icon = Icons.Rounded.Share,
+                                hazeState = glassHazeState,
+                                onClick = onShare,
+                            )
+                        }
                     }
                     item("servers") {
                         QuickActionPill(
@@ -539,59 +536,11 @@ internal fun PlayerPortraitCompanion(
                 Spacer(Modifier.height(20.dp))
             }
 
-            // 4. Series / Anime Seasons & Episodes Section
-            if (isSeries || episodes.isNotEmpty()) {
-                item(key = "episodes_header") {
-                    Row(
-                        modifier = Modifier
-                            .fillMaxWidth()
-                            .padding(horizontal = 16.dp),
-                        verticalAlignment = Alignment.CenterVertically,
-                    ) {
-                        Text(
-                            text = "Episodes",
-                            color = tokens.colors.textPrimary,
-                            style = MaterialTheme.typography.titleMedium,
-                        )
-                        if (seasonEpisodes.isNotEmpty()) {
-                            Spacer(Modifier.width(8.dp))
-                            Text(
-                                text = "${seasonEpisodes.size} in season",
-                                color = tokens.colors.textMuted,
-                                style = MaterialTheme.typography.labelMedium,
-                            )
-                        }
-                        Spacer(Modifier.weight(1f))
-                        Row(
-                            modifier = Modifier
-                                .nuvioGlassSurface(
-                                    shape = RoundedCornerShape(NuvioTokens.Radius.full),
-                                    hazeState = glassHazeState,
-                                    fillColor = Color(0xFF1C1C1E).copy(alpha = 0.56f),
-                                    borderColor = Color.White.copy(alpha = 0.14f),
-                                )
-                                .clickable(onClick = onOpenAllEpisodes)
-                                .padding(horizontal = 10.dp, vertical = 5.dp),
-                            verticalAlignment = Alignment.CenterVertically,
-                            horizontalArrangement = Arrangement.spacedBy(4.dp),
-                        ) {
-                            Icon(
-                                imageVector = Icons.AutoMirrored.Rounded.List,
-                                contentDescription = null,
-                                tint = tokens.colors.textPrimary,
-                                modifier = Modifier.size(15.dp),
-                            )
-                            Text(
-                                text = "Full list",
-                                color = tokens.colors.textPrimary,
-                                fontSize = 11.5.sp,
-                                fontWeight = FontWeight.Medium,
-                            )
-                        }
-                    }
-
-                    if (availableSeasons.isNotEmpty()) {
-                        Spacer(Modifier.height(10.dp))
+            // 4. Seasons, then that season's episodes
+            if ((isSeries || episodes.isNotEmpty()) && availableSeasons.size > 1) {
+                item(key = "seasons_section") {
+                    CompanionSectionHeader(title = "Seasons", count = "${availableSeasons.size} seasons")
+                    Spacer(Modifier.height(10.dp))
                         LazyRow(
                             contentPadding = PaddingValues(horizontal = 16.dp),
                             horizontalArrangement = Arrangement.spacedBy(8.dp),
@@ -641,6 +590,57 @@ internal fun PlayerPortraitCompanion(
                                     )
                                 }
                             }
+                        }
+                    Spacer(Modifier.height(20.dp))
+                }
+            }
+            if (isSeries || episodes.isNotEmpty()) {
+                item(key = "episodes_header") {
+                    Row(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .padding(horizontal = 16.dp),
+                        verticalAlignment = Alignment.CenterVertically,
+                    ) {
+                        Text(
+                            text = "Episodes",
+                            color = tokens.colors.textPrimary,
+                            style = MaterialTheme.typography.titleMedium,
+                        )
+                        if (seasonEpisodes.isNotEmpty()) {
+                            Spacer(Modifier.width(8.dp))
+                            Text(
+                                text = "${seasonEpisodes.size} in season",
+                                color = tokens.colors.textMuted,
+                                style = MaterialTheme.typography.labelMedium,
+                            )
+                        }
+                        Spacer(Modifier.weight(1f))
+                        Row(
+                            modifier = Modifier
+                                .nuvioGlassSurface(
+                                    shape = RoundedCornerShape(NuvioTokens.Radius.full),
+                                    hazeState = glassHazeState,
+                                    fillColor = Color(0xFF1C1C1E).copy(alpha = 0.56f),
+                                    borderColor = Color.White.copy(alpha = 0.14f),
+                                )
+                                .clickable(onClick = onOpenAllEpisodes)
+                                .padding(horizontal = 10.dp, vertical = 5.dp),
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.spacedBy(4.dp),
+                        ) {
+                            Icon(
+                                imageVector = Icons.AutoMirrored.Rounded.List,
+                                contentDescription = null,
+                                tint = tokens.colors.textPrimary,
+                                modifier = Modifier.size(15.dp),
+                            )
+                            Text(
+                                text = "Full list",
+                                color = tokens.colors.textPrimary,
+                                fontSize = 11.5.sp,
+                                fontWeight = FontWeight.Medium,
+                            )
                         }
                     }
 
@@ -710,7 +710,62 @@ internal fun PlayerPortraitCompanion(
                 }
             }
 
-            // 5. Recommendations ("More Like This")
+            // 5. Trailers
+            if (trailers.isNotEmpty()) {
+                item(key = "trailers_section") {
+                    CompanionSectionHeader(title = "Trailers", count = "${trailers.size}")
+                    Spacer(Modifier.height(10.dp))
+                    val uriHandler = LocalUriHandler.current
+                    LazyRow(
+                        contentPadding = PaddingValues(horizontal = 16.dp),
+                        horizontalArrangement = Arrangement.spacedBy(10.dp),
+                    ) {
+                        items(trailers, key = { "trailer_${it.id}_${it.key}" }) { trailer ->
+                            CompanionTrailerCard(
+                                trailer = trailer,
+                                onClick = { trailerWatchUrl(trailer)?.let(uriHandler::openUri) },
+                            )
+                        }
+                    }
+                    Spacer(Modifier.height(20.dp))
+                }
+            }
+
+            // 6. Cast
+            if (cast.isNotEmpty()) {
+                item(key = "cast_section") {
+                    CompanionSectionHeader(title = "Cast", count = "${cast.size}")
+                    Spacer(Modifier.height(10.dp))
+                    LazyRow(
+                        contentPadding = PaddingValues(horizontal = 16.dp),
+                        horizontalArrangement = Arrangement.spacedBy(14.dp),
+                    ) {
+                        itemsIndexed(cast.take(30), key = { idx, person -> "cast_${person.name}#$idx" }) { _, person ->
+                            CompanionCastCard(person)
+                        }
+                    }
+                    Spacer(Modifier.height(20.dp))
+                }
+            }
+
+            // 7. Network / studios
+            if (networks.isNotEmpty()) {
+                item(key = "network_section") {
+                    CompanionSectionHeader(title = if (isSeries) "Network" else "Studios", count = null)
+                    Spacer(Modifier.height(10.dp))
+                    LazyRow(
+                        contentPadding = PaddingValues(horizontal = 16.dp),
+                        horizontalArrangement = Arrangement.spacedBy(10.dp),
+                    ) {
+                        itemsIndexed(networks, key = { idx, company -> "network_${company.name}#$idx" }) { _, company ->
+                            CompanionCompanyCard(company)
+                        }
+                    }
+                    Spacer(Modifier.height(20.dp))
+                }
+            }
+
+            // 8. Recommendations ("More Like This")
             item(key = "recommendations_header") {
                 Row(
                     modifier = Modifier
@@ -1099,6 +1154,166 @@ private fun PortraitEpisodeCard(
                     overflow = TextOverflow.Ellipsis,
                 )
             }
+        }
+    }
+}
+
+@Composable
+private fun CompanionSectionHeader(title: String, count: String?) {
+    val tokens = MaterialTheme.nuvio
+    Row(
+        modifier = Modifier
+            .fillMaxWidth()
+            .padding(horizontal = 16.dp),
+        verticalAlignment = Alignment.CenterVertically,
+    ) {
+        Text(
+            text = title,
+            color = tokens.colors.textPrimary,
+            style = MaterialTheme.typography.titleMedium,
+        )
+        if (count != null) {
+            Spacer(Modifier.width(8.dp))
+            Text(
+                text = count,
+                color = tokens.colors.textMuted,
+                style = MaterialTheme.typography.labelMedium,
+            )
+        }
+    }
+}
+
+private fun trailerWatchUrl(trailer: MetaTrailer): String? =
+    when {
+        trailer.site.equals("YouTube", ignoreCase = true) && trailer.key.isNotBlank() ->
+            "https://www.youtube.com/watch?v=${trailer.key}"
+        trailer.key.startsWith("http") -> trailer.key
+        else -> null
+    }
+
+@Composable
+private fun CompanionTrailerCard(trailer: MetaTrailer, onClick: () -> Unit) {
+    val tokens = MaterialTheme.nuvio
+    Column(
+        modifier = Modifier
+            .width(220.dp)
+            .clickable(onClick = onClick),
+    ) {
+        Box(
+            modifier = Modifier
+                .fillMaxWidth()
+                .height(124.dp)
+                .clip(RoundedCornerShape(NuvioTokens.Radius.lg))
+                .background(Color(0xFF1C1C1E)),
+            contentAlignment = Alignment.Center,
+        ) {
+            if (trailer.site.equals("YouTube", ignoreCase = true) && trailer.key.isNotBlank()) {
+                AsyncImage(
+                    model = "https://img.youtube.com/vi/${trailer.key}/hqdefault.jpg",
+                    contentDescription = trailer.name,
+                    contentScale = ContentScale.Crop,
+                    modifier = Modifier.fillMaxSize(),
+                )
+            }
+            Box(
+                modifier = Modifier
+                    .size(40.dp)
+                    .clip(CircleShape)
+                    .background(Color.Black.copy(alpha = 0.55f)),
+                contentAlignment = Alignment.Center,
+            ) {
+                Icon(Icons.Rounded.PlayArrow, contentDescription = null, tint = Color.White)
+            }
+        }
+        Spacer(Modifier.height(6.dp))
+        Text(
+            text = trailer.name,
+            color = tokens.colors.textSecondary,
+            style = MaterialTheme.typography.bodySmall,
+            maxLines = 2,
+            overflow = TextOverflow.Ellipsis,
+        )
+    }
+}
+
+@Composable
+private fun CompanionCastCard(person: MetaPerson) {
+    val tokens = MaterialTheme.nuvio
+    Column(
+        modifier = Modifier.width(84.dp),
+        horizontalAlignment = Alignment.CenterHorizontally,
+    ) {
+        Box(
+            modifier = Modifier
+                .size(72.dp)
+                .clip(CircleShape)
+                .background(Color(0xFF1C1C1E)),
+            contentAlignment = Alignment.Center,
+        ) {
+            if (!person.photo.isNullOrBlank()) {
+                AsyncImage(
+                    model = person.photo,
+                    contentDescription = person.name,
+                    contentScale = ContentScale.Crop,
+                    modifier = Modifier.fillMaxSize(),
+                )
+            } else {
+                Text(
+                    text = person.name.take(1).uppercase(),
+                    color = tokens.colors.textSecondary,
+                    style = MaterialTheme.typography.titleMedium,
+                )
+            }
+        }
+        Spacer(Modifier.height(6.dp))
+        Text(
+            text = person.name,
+            color = tokens.colors.textPrimary,
+            style = MaterialTheme.typography.labelMedium,
+            maxLines = 2,
+            overflow = TextOverflow.Ellipsis,
+            textAlign = androidx.compose.ui.text.style.TextAlign.Center,
+        )
+        if (!person.role.isNullOrBlank()) {
+            Text(
+                text = person.role,
+                color = tokens.colors.textMuted,
+                style = MaterialTheme.typography.labelSmall,
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis,
+                textAlign = androidx.compose.ui.text.style.TextAlign.Center,
+            )
+        }
+    }
+}
+
+@Composable
+private fun CompanionCompanyCard(company: MetaCompany) {
+    Box(
+        modifier = Modifier
+            .height(56.dp)
+            .width(120.dp)
+            .clip(RoundedCornerShape(NuvioTokens.Radius.lg))
+            .background(Color.White.copy(alpha = 0.92f))
+            .padding(horizontal = 12.dp, vertical = 10.dp),
+        contentAlignment = Alignment.Center,
+    ) {
+        if (!company.logo.isNullOrBlank()) {
+            AsyncImage(
+                model = company.logo,
+                contentDescription = company.name,
+                contentScale = ContentScale.Fit,
+                modifier = Modifier.fillMaxSize(),
+            )
+        } else {
+            Text(
+                text = company.name,
+                color = Color.Black,
+                style = MaterialTheme.typography.labelMedium,
+                maxLines = 2,
+                overflow = TextOverflow.Ellipsis,
+                textAlign = androidx.compose.ui.text.style.TextAlign.Center,
+            )
         }
     }
 }

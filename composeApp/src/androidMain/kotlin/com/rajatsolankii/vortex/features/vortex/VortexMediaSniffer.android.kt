@@ -26,8 +26,8 @@ import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.cancel
 import kotlinx.coroutines.launch
-import kotlinx.coroutines.sync.Mutex
-import kotlinx.coroutines.sync.withLock
+import kotlinx.coroutines.sync.Semaphore
+import kotlinx.coroutines.sync.withPermit
 import kotlinx.coroutines.withContext
 import kotlinx.coroutines.withTimeoutOrNull
 import java.io.ByteArrayInputStream
@@ -48,7 +48,14 @@ import java.util.concurrent.atomic.AtomicReference
  * app's own native controls.
  */
 internal actual object VortexPlatformSniffer {
-    private val sniffMutex = Mutex()
+    // Several headless WebViews may sniff different servers at once so the fastest server wins
+    // instead of servers being tried one after another. Low-RAM devices get fewer slots.
+    private val sniffSlots: Semaphore by lazy {
+        val lowRam = resolveContext()
+            ?.getSystemService(android.app.ActivityManager::class.java)
+            ?.isLowRamDevice == true
+        Semaphore(if (lowRam) 1 else MAX_PARALLEL_SNIFFS)
+    }
     private val mainHandler = Handler(Looper.getMainLooper())
     private val appContextRef = AtomicReference<Context?>(null)
 
@@ -65,8 +72,8 @@ internal actual object VortexPlatformSniffer {
     )
 
     @SuppressLint("SetJavaScriptEnabled")
-    actual suspend fun sniff(embedUrl: String, timeoutMs: Long): VortexExtractedMedia? = sniffMutex.withLock {
-        val context = resolveContext() ?: return@withLock null
+    actual suspend fun sniff(embedUrl: String, timeoutMs: Long): VortexExtractedMedia? = sniffSlots.withPermit {
+        val context = resolveContext() ?: return@withPermit null
         val embedHost = VortexAdShield.hostOf(embedUrl)
         val resultDeferred = CompletableDeferred<VortexExtractedMedia?>()
         val finished = AtomicBoolean(false)
@@ -425,7 +432,7 @@ internal actual object VortexPlatformSniffer {
             view.loadUrl(embedUrl, refererHeader)
         }
 
-        return@withLock try {
+        return@withPermit try {
             val awaited = withTimeoutOrNull(timeoutMs) {
                 resultDeferred.await()
             }
@@ -580,6 +587,7 @@ internal actual object VortexPlatformSniffer {
     }
 
     private const val SUBTITLE_GRACE_MS = 40L
+    private const val MAX_PARALLEL_SNIFFS = 3
     private const val PROBE_TIMEOUT_MS = 1_100
     private const val MAX_PROBE_REQUESTS = 8
 

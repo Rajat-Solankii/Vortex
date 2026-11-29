@@ -32,6 +32,9 @@ internal data class GitHubAssetDto(
 internal class NoChannelReleaseException : IllegalStateException()
 
 internal object AppUpdaterRepository {
+    /** GitHub repository that hosts Vortex release APKs (owner/name). */
+    internal const val RELEASE_REPOSITORY = "Rajat-Solankii/Vortex"
+
     private val json = Json {
         ignoreUnknownKeys = true
         isLenient = true
@@ -40,10 +43,10 @@ internal object AppUpdaterRepository {
     suspend fun getLatestChannelUpdate(channel: UpdateChannel): Result<AppUpdate> = runCatching {
         val response = httpRequestRaw(
             method = "GET",
-            url = "https://api.github.com/repos/NuvioMedia/NuvioMobile/${releasePath(channel)}",
+            url = "https://api.github.com/repos/$RELEASE_REPOSITORY/${releasePath(channel)}",
             headers = mapOf(
                 "Accept" to "application/vnd.github+json",
-                "User-Agent" to "NuvioMobile",
+                "User-Agent" to "Vortex-Android",
             ),
             body = "",
         )

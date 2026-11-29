@@ -23,4 +23,11 @@ actual object SeasonViewModeStorage {
             ?.putString(ProfileScopedKey.of(key), SeasonViewMode.persist(mode))
             ?.apply()
     }
+
+    actual fun loadRaw(key: String): String? =
+        preferences?.getString(ProfileScopedKey.of(key), null)
+
+    actual fun saveRaw(key: String, value: String) {
+        preferences?.edit()?.putString(ProfileScopedKey.of(key), value)?.apply()
+    }
 }

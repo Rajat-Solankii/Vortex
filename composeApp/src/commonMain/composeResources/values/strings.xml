@@ -357,7 +357,7 @@
     <string name="compose_auth_link_code_expired">This code expired.</string>
     <string name="compose_auth_link_creating_code">Creating code…</string>
     <string name="compose_auth_link_failed">Link sign-in failed.</string>
-    <string name="compose_auth_link_open">Open nuvio.tv/link</string>
+    <string name="compose_auth_link_open">Open watchvortex.me/link</string>
     <string name="compose_auth_link_open_failed">Couldn't open the link.</string>
     <string name="compose_auth_link_sign_in">Sign In with Link</string>
     <string name="compose_auth_link_signing_in">Signing in…</string>
@@ -400,8 +400,8 @@
     <string name="server_official_action">Use official server</string>
     <string name="server_switching">Switching…</string>
     <string name="server_error_invalid_url">Enter a valid HTTP or HTTPS Backend URL.</string>
-    <string name="server_error_official_active">api.nuvio.tv is the official server and is already selected.</string>
-    <string name="server_error_official_available">api.nuvio.tv is the official server. Close this dialog and choose Use official server to switch back.</string>
+    <string name="server_error_official_active">api.watchvortex.me is the official server and is already selected.</string>
+    <string name="server_error_official_available">api.watchvortex.me is the official server. Close this dialog and choose Use official server to switch back.</string>
     <string name="server_error_connection">Could not reach the discovery endpoint. Check the URL and server availability.</string>
     <string name="server_error_http">The discovery endpoint returned HTTP %1$d.</string>
     <string name="server_error_response_too_large">The discovery document is larger than allowed.</string>
@@ -596,9 +596,9 @@
     <string name="settings_licenses_attributions_haze_title">Haze 1.7.2</string>
     <string name="settings_licenses_attributions_haze_body">Used for background blur effects. Created by Chris Banes.</string>
     <string name="settings_licenses_attributions_haze_license">Licensed under the Apache License, Version 2.0.</string>
-    <string name="settings_licenses_attributions_nuvio_title">Nuvio Mobile</string>
-    <string name="settings_licenses_attributions_nuvio_body">Vortex is built on Nuvio Mobile. Source code and license terms are available in the project repository.</string>
-    <string name="settings_licenses_attributions_nuvio_license">Licensed under the GNU General Public License v3.0.</string>
+    <string name="settings_licenses_attributions_nuvio_title">Vortex</string>
+    <string name="settings_licenses_attributions_nuvio_body">Vortex by Rajat Solanki. Source code, releases, and license terms are available in the Vortex repository. Vortex is a modified version of Nuvio Mobile by NuvioMedia.</string>
+    <string name="settings_licenses_attributions_nuvio_license">Vortex is free software licensed under the GNU General Public License v3.0.</string>
     <string name="settings_licenses_attributions_tmdb_title">The Movie Database (TMDB)</string>
     <string name="settings_licenses_attributions_tmdb_body">Vortex uses the TMDB API for movie and TV metadata, artwork, trailers, cast, production details, collections, and recommendations. This product uses the TMDB API but is not endorsed or certified by TMDB.</string>
     <string name="settings_licenses_attributions_imdb_title">IMDb Non-Commercial Datasets</string>
@@ -614,7 +614,9 @@
     <string name="settings_licenses_attributions_mdblist_title">MDBList</string>
     <string name="settings_licenses_attributions_mdblist_body">Vortex uses MDBList for ratings, watched history and playback tracking. Vortex is not affiliated with or endorsed by MDBList.</string>
     <string name="settings_licenses_attributions_introdb_title">IntroDB</string>
-    <string name="settings_licenses_attributions_introdb_body">Vortex uses the IntroDB API for community-provided intro, recap, credits, and preview timestamps used by skip controls. Vortex is not affiliated with or endorsed by IntroDB.</string>
+    <string name="settings_licenses_attributions_introdb_body">Vortex uses the IntroDB API (api.introdb.app) for community-submitted intro, recap and credits timestamps on movies, shows and anime, which power the Skip Intro, Skip Recap and Skip Credits buttons. Anime episodes are matched to IntroDB through their IMDb ids. Vortex is not affiliated with or endorsed by IntroDB.</string>
+    <string name="settings_licenses_attributions_vortex_api_title">Vortex Custom API</string>
+    <string name="settings_licenses_attributions_vortex_api_body">Vortex runs its own API (watchvortex.me) that serves catalogs, title details, search and artwork. It proxies The Movie Database so the app never needs your own TMDB key, caches responses for faster loading, and links each title to the Vortex playback servers.</string>
     <string name="settings_licenses_attributions_mpvkit_title">MPVKit</string>
     <string name="settings_licenses_attributions_mpvkit_body">Used for playback on iOS builds.</string>
     <string name="settings_licenses_attributions_mpvkit_license">MPVKit source alone is licensed under LGPL v3.0. MPVKit bundles, including libmpv and FFmpeg libraries, are also licensed under LGPL v3.0.</string>
@@ -861,6 +863,8 @@
     <string name="settings_continue_watching_click_action_details_upcoming">Details for Upcoming Only</string>
     <string name="settings_continue_watching_click_action_details_upcoming_desc">Open details for episodes that have not aired yet, the stream for the rest</string>
     <string name="upcoming_section_title">Upcoming</string>
+    <string name="details_releases_on">Releases %1$s</string>
+    <string name="details_coming_soon">Coming soon</string>
     <string name="settings_continue_watching_section_card_style">POSTER CARD STYLE</string>
     <string name="settings_continue_watching_section_on_launch">ON LAUNCH</string>
     <string name="settings_continue_watching_section_up_next_behavior">NEXT UP BEHAVIOR</string>

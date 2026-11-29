@@ -1,5 +1,8 @@
 package com.rajatsolankii.vortex.features.player
 
+import androidx.compose.foundation.clickable
+import androidx.compose.animation.core.animateDpAsState
+import androidx.compose.ui.platform.LocalWindowInfo
 import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.Crossfade
 import androidx.compose.animation.core.tween
@@ -28,6 +31,7 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableIntStateOf
+import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
@@ -66,6 +70,9 @@ private val PLAYER_EXTRACTION_QUOTES = listOf(
     "Warming up the projector—sit back.",
     "Almost there—locking onto the cleanest CDN...",
 )
+
+/** Loading longer than this shows the "try another server" hint. */
+private const val SLOW_LOADING_HINT_MS = 7_000L
 
 @Composable
 internal fun BoxScope.PlayerPlaybackOverlays(
@@ -163,6 +170,7 @@ internal fun BoxScope.PlayerPlaybackOverlays(
             isInitialLoading = !initialLoadCompleted,
             isExtractingStream = isExtractingStream,
             serverLabel = extractionServerLabel ?: activeServerLabel,
+            onSwitchServer = onTryNextServer,
             modifier = Modifier.fillMaxSize(),
         )
     }
@@ -184,6 +192,17 @@ internal fun BoxScope.PlayerPlaybackOverlays(
         horizontalPadding = metrics.horizontalPadding,
     )
 
+    // Skip / Next Episode follow the controls: just above the seek bar while it shows,
+    // close to the bottom edge when the controls are hidden. Portrait uses the small inline player.
+    val portraitViewport = LocalWindowInfo.current.containerSize.let { it.height > it.width }
+    val restingBottomPadding = if (portraitViewport) 12.dp else 28.dp
+    val floatingEdgePadding = if (portraitViewport) 12.dp else sliderEdgePadding
+    val floatingBottomPadding by animateDpAsState(
+        targetValue = if (controlsVisible) overlayBottomPadding else restingBottomPadding,
+        animationSpec = tween(durationMillis = 220),
+        label = "skipButtonBottom",
+    )
+
     if (!playerControlsLocked) {
         SkipIntroButton(
             interval = if (!initialLoadCompleted || pausedOverlayVisible) null else activeSkipInterval,
@@ -194,9 +213,10 @@ internal fun BoxScope.PlayerPlaybackOverlays(
                 activeSkipInterval?.let(onSkipInterval)
             },
             onDismiss = onDismissSkipInterval,
+            compact = portraitViewport,
             modifier = Modifier
                 .align(Alignment.BottomStart)
-                .padding(start = sliderEdgePadding, bottom = overlayBottomPadding),
+                .padding(start = floatingEdgePadding, bottom = floatingBottomPadding),
         )
     }
 
@@ -212,7 +232,7 @@ internal fun BoxScope.PlayerPlaybackOverlays(
             onDismiss = onDismissNextEpisode,
             modifier = Modifier
                 .align(Alignment.BottomEnd)
-                .padding(end = sliderEdgePadding, bottom = overlayBottomPadding),
+                .padding(end = floatingEdgePadding, bottom = floatingBottomPadding),
         )
     }
 
@@ -234,8 +254,15 @@ internal fun InPlayerExtractionBufferingOverlay(
     isExtractingStream: Boolean,
     serverLabel: String?,
     modifier: Modifier = Modifier,
+    onSwitchServer: (() -> Unit)? = null,
 ) {
     var quoteIndex by remember { mutableIntStateOf(0) }
+    // After a few seconds, suggest switching server (restarts when the server changes).
+    var takingLong by remember(serverLabel) { mutableStateOf(false) }
+    LaunchedEffect(serverLabel) {
+        delay(SLOW_LOADING_HINT_MS)
+        takingLong = true
+    }
     LaunchedEffect(Unit) {
         while (true) {
             delay(3_200L)
@@ -367,6 +394,33 @@ internal fun InPlayerExtractionBufferingOverlay(
                     overflow = TextOverflow.Ellipsis,
                     style = MaterialTheme.typography.bodySmall,
                 )
+            }
+
+            AnimatedVisibility(visible = takingLong) {
+                Column(horizontalAlignment = Alignment.CenterHorizontally) {
+                    Spacer(Modifier.height(if (compact) 8.dp else 12.dp))
+                    Text(
+                        text = "Taking a while? Try switching to another server.",
+                        color = Color(0xFFFFD54F),
+                        fontSize = if (compact) 11.sp else 12.5.sp,
+                        fontWeight = FontWeight.Medium,
+                        textAlign = TextAlign.Center,
+                    )
+                    if (onSwitchServer != null) {
+                        Spacer(Modifier.height(if (compact) 6.dp else 8.dp))
+                        Text(
+                            text = "Switch server",
+                            color = Color.Black,
+                            fontSize = if (compact) 11.5.sp else 13.sp,
+                            fontWeight = FontWeight.SemiBold,
+                            modifier = Modifier
+                                .clip(RoundedCornerShape(NuvioTokens.Radius.full))
+                                .background(Color.White)
+                                .clickable(onClick = onSwitchServer)
+                                .padding(horizontal = 14.dp, vertical = 6.dp),
+                        )
+                    }
+                }
             }
         }
     }

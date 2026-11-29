@@ -172,6 +172,14 @@ object SkipIntroRepository {
             .also { cache[cacheKey] = it }
     }
 
+    /** IntroDB segments for one episode (IMDb numbering); empty when IntroDB has none. */
+    suspend fun getIntroDbIntervals(imdbId: String, season: Int, episode: Int): List<SkipInterval> =
+        if (introDbConfigured) fetchFromIntroDb(imdbId, season, episode) else emptyList()
+
+    /** Keeps, per segment type (intro, recap, outro), the interval from the first list that has one. */
+    fun mergeIntervals(vararg providerResults: List<SkipInterval>): List<SkipInterval> =
+        mergeByPriority(*providerResults)
+
     private fun mergeByPriority(vararg providerResults: List<SkipInterval>): List<SkipInterval> {
         val chosen = LinkedHashMap<String, SkipInterval>()
         for (result in providerResults) {

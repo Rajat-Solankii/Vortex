@@ -28,6 +28,8 @@ import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.verticalScroll
+import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
@@ -38,6 +40,21 @@ import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.MaterialTheme
+import com.rajatsolankii.vortex.features.details.EpisodeLayoutMode
+import androidx.compose.ui.graphics.vector.ImageVector
+import androidx.compose.ui.graphics.SolidColor
+import androidx.compose.material3.Icon
+import androidx.compose.material.icons.rounded.ViewCarousel
+import androidx.compose.material.icons.rounded.Search
+import androidx.compose.material.icons.rounded.Numbers
+import androidx.compose.material.icons.rounded.Close
+import androidx.compose.material.icons.rounded.Check
+import androidx.compose.material.icons.automirrored.rounded.ViewList
+import androidx.compose.material.icons.automirrored.rounded.Notes
+import androidx.compose.material.icons.Icons
+import androidx.compose.foundation.text.BasicTextField
+import androidx.compose.foundation.layout.FlowRow
+import androidx.compose.foundation.layout.ExperimentalLayoutApi
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
@@ -171,6 +188,7 @@ fun DetailSeriesContent(
     val currentSeason = selectedSeasonOverride
         ?.takeIf { it in groupedEpisodes }
         ?: defaultSeason
+    var episodeLayout by remember { mutableStateOf(EpisodeLayoutMode.load()) }
 
     BoxWithConstraints(modifier = modifier.fillMaxWidth()) {
         val sizing = seriesContentSizing(maxWidth.value)
@@ -215,8 +233,79 @@ fun DetailSeriesContent(
                             },
                         )
                     }
-                    val seasonEpisodes = groupedEpisodes.getValue(seasonForContent)
+                    val allSeasonEpisodes = groupedEpisodes.getValue(seasonForContent)
+                    val preferredForSeason = preferredEpisodeNumberForSeason(
+                        displayedSeasonNumber = seasonForContent,
+                        preferredSeasonNumber = preferredSeasonNumber,
+                        preferredEpisodeNumber = preferredEpisodeNumber,
+                    )
+                    // Website-style browsing: layout, ranges for long seasons, and search.
+                    val ranges = remember(allSeasonEpisodes) { buildEpisodeRanges(allSeasonEpisodes) }
+                    var episodeQuery by rememberSaveable(meta.id, seasonForContent) { mutableStateOf("") }
+                    var activeRangeId by rememberSaveable(meta.id, seasonForContent) {
+                        mutableStateOf(
+                            ranges.firstOrNull { range ->
+                                preferredForSeason != null && preferredForSeason in range.min..range.max
+                            }?.id ?: ranges.firstOrNull()?.id ?: ALL_EPISODES_RANGE,
+                        )
+                    }
+                    val seasonEpisodes = remember(allSeasonEpisodes, episodeQuery, activeRangeId, ranges) {
+                        filterEpisodes(allSeasonEpisodes, episodeQuery, activeRangeId, ranges)
+                    }
+                    val isWatchedEpisode: (MetaVideo) -> Boolean = { episode ->
+                        val videoId = buildPlaybackVideoId(
+                            parentMetaId = meta.id,
+                            seasonNumber = episode.season,
+                            episodeNumber = episode.episode,
+                            fallbackVideoId = episode.id,
+                        )
+                        progressByVideoId[videoId]?.isEffectivelyCompleted == true ||
+                            WatchingState.isEpisodeWatched(
+                                watchedKeys = watchedKeys,
+                                metaType = meta.type,
+                                metaId = meta.id,
+                                episode = episode,
+                            )
+                    }
                     if (episodeCardStyle == MetaEpisodeCardStyle.Horizontal) {
+                        EpisodeBrowserToolbar(
+                            query = episodeQuery,
+                            onQueryChange = { episodeQuery = it },
+                            layout = episodeLayout,
+                            onLayoutChange = { next ->
+                                episodeLayout = next
+                                EpisodeLayoutMode.save(next)
+                            },
+                            ranges = ranges,
+                            activeRangeId = activeRangeId,
+                            onRangeSelect = { activeRangeId = it },
+                            horizontalScrollPadding = horizontalScrollPadding,
+                        )
+                        if (seasonEpisodes.isEmpty()) {
+                            Text(
+                                text = "No episodes match \"${episodeQuery.trim()}\"",
+                                style = MaterialTheme.typography.bodyMedium,
+                                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                            )
+                        }
+                    }
+                    if (episodeCardStyle == MetaEpisodeCardStyle.Horizontal && episodeLayout == EpisodeLayoutMode.Text) {
+                        EpisodeTextList(
+                            episodes = seasonEpisodes,
+                            currentEpisode = preferredForSeason,
+                            isWatched = isWatchedEpisode,
+                            onEpisodeClick = onEpisodeClick,
+                            onEpisodeLongPress = onEpisodeLongPress,
+                        )
+                    } else if (episodeCardStyle == MetaEpisodeCardStyle.Horizontal && episodeLayout == EpisodeLayoutMode.Numbers) {
+                        EpisodeNumberGrid(
+                            episodes = seasonEpisodes,
+                            currentEpisode = preferredForSeason,
+                            isWatched = isWatchedEpisode,
+                            onEpisodeClick = onEpisodeClick,
+                            onEpisodeLongPress = onEpisodeLongPress,
+                        )
+                    } else if (episodeCardStyle == MetaEpisodeCardStyle.Horizontal && episodeLayout == EpisodeLayoutMode.Cards) {
                         EpisodeHorizontalRow(
                             episodes = seasonEpisodes,
                             maxWidthDp = containerWidthDp,
@@ -239,6 +328,11 @@ fun DetailSeriesContent(
                         )
                     } else {
                         Column(
+                            modifier = if (episodeCardStyle == MetaEpisodeCardStyle.Horizontal) {
+                                Modifier.episodePanelScroll()
+                            } else {
+                                Modifier
+                            },
                             verticalArrangement = Arrangement.spacedBy(sizing.cardGap),
                         ) {
                             seasonEpisodes.forEach { episode ->
@@ -377,6 +471,9 @@ private fun SeriesSeasonSelector(
             meta = meta,
         ) != null
     }
+    // Posters need artwork; fall back to the text chips when a show has none.
+    val effectiveSeasonMode =
+        if (seasonViewMode == SeasonViewMode.Posters && !hasSeasonPosters) SeasonViewMode.Text else seasonViewMode
     Column(
         modifier = Modifier.animateContentSize(animationSpec = tween(280)),
         verticalArrangement = Arrangement.spacedBy(12.dp),
@@ -394,22 +491,25 @@ private fun SeriesSeasonSelector(
                 ),
                 color = MaterialTheme.colorScheme.onBackground,
             )
-            if (hasSeasonPosters) {
-                SeasonViewModeToggle(
-                    mode = seasonViewMode,
-                    sizing = sizing,
-                    onClick = {
-                        val next = seasonViewMode.toggled()
-                        seasonViewMode = next
-                        SeasonViewModeStorage.save(next)
-                    },
-                )
-            }
+            LayoutModeSwitcher(
+                options = buildList {
+                    if (hasSeasonPosters) add(SeasonViewMode.Posters to Icons.Rounded.ViewCarousel)
+                    add(SeasonViewMode.List to Icons.AutoMirrored.Rounded.ViewList)
+                    add(SeasonViewMode.Text to Icons.AutoMirrored.Rounded.Notes)
+                    add(SeasonViewMode.Numbers to Icons.Rounded.Numbers)
+                },
+                selected = effectiveSeasonMode,
+                label = { "${it.name} view" },
+                onSelect = { next ->
+                    seasonViewMode = next
+                    SeasonViewModeStorage.save(next)
+                },
+            )
         }
 
-        if (hasSeasonPosters) {
+        run {
             Crossfade(
-                targetState = seasonViewMode,
+                targetState = effectiveSeasonMode,
                 animationSpec = tween(280),
                 label = "season_selector_layout",
             ) { mode ->
@@ -432,17 +532,22 @@ private fun SeriesSeasonSelector(
                         onSelect = onSelect,
                         onLongPress = onLongPress,
                     )
+                    SeasonViewMode.List -> SeasonListColumn(
+                        seasons = seasons,
+                        groupedEpisodes = groupedEpisodes,
+                        meta = meta,
+                        currentSeason = currentSeason,
+                        onSelect = onSelect,
+                        onLongPress = onLongPress,
+                    )
+                    SeasonViewMode.Numbers -> SeasonNumberGrid(
+                        seasons = seasons,
+                        currentSeason = currentSeason,
+                        onSelect = onSelect,
+                        onLongPress = onLongPress,
+                    )
                 }
             }
-        } else {
-            SeasonTextChipScrollRow(
-                seasons = seasons,
-                currentSeason = currentSeason,
-                sizing = sizing,
-                horizontalScrollPadding = horizontalScrollPadding,
-                onSelect = onSelect,
-                onLongPress = onLongPress,
-            )
         }
     }
 }
@@ -1534,3 +1639,420 @@ private fun formatEpisodeRating(rating: Double): String {
     val tenth = (roundedTenths % 10).absoluteValue
     return "$whole.$tenth"
 }
+
+// ---- Website-style episode browsing: layouts, ranges and search ----
+
+internal data class EpisodeRangeBucket(val id: String, val label: String, val min: Int, val max: Int)
+
+internal const val ALL_EPISODES_RANGE = "all"
+
+/** Range chips (1-100, 101-200, ...) for long seasons, like the website. */
+internal fun buildEpisodeRanges(episodes: List<MetaVideo>): List<EpisodeRangeBucket> {
+    if (episodes.size <= 50) return emptyList()
+    val chunk = if (episodes.size > 100) 100 else 50
+    val maxNumber = maxOf(episodes.size, episodes.maxOfOrNull { it.episode ?: 0 } ?: 0)
+    val buckets = mutableListOf<EpisodeRangeBucket>()
+    var start = 1
+    while (start <= maxNumber) {
+        val end = minOf(start + chunk - 1, maxNumber)
+        if (episodes.any { (it.episode ?: 0) in start..end }) {
+            buckets += EpisodeRangeBucket(id = "$start-$end", label = "$start–$end", min = start, max = end)
+        }
+        start += chunk
+    }
+    return buckets
+}
+
+/** Search by number ("12", "ep 12") or by words in the title/synopsis; otherwise slice to the range. */
+internal fun filterEpisodes(
+    episodes: List<MetaVideo>,
+    query: String,
+    activeRangeId: String,
+    ranges: List<EpisodeRangeBucket>,
+): List<MetaVideo> {
+    val trimmed = query.trim().lowercase()
+    if (trimmed.isNotEmpty()) {
+        val numeric = trimmed.replace(Regex("^e(?:p(?:isode)?)?\\s*"), "")
+        val pureDigits = numeric.isNotEmpty() && numeric.all(Char::isDigit)
+        return episodes.filter { episode ->
+            val number = (episode.episode ?: 0).toString()
+            (pureDigits && number.contains(numeric)) ||
+                episode.title.lowercase().contains(trimmed) ||
+                episode.overview?.lowercase()?.contains(trimmed) == true
+        }
+    }
+    if (ranges.isEmpty() || activeRangeId == ALL_EPISODES_RANGE) return episodes
+    val bucket = ranges.firstOrNull { it.id == activeRangeId } ?: ranges.first()
+    return episodes.filter { (it.episode ?: 0) in bucket.min..bucket.max }
+}
+
+@Composable
+private fun <T> LayoutModeSwitcher(
+    options: List<Pair<T, ImageVector>>,
+    selected: T,
+    label: (T) -> String,
+    onSelect: (T) -> Unit,
+) {
+    Row(
+        modifier = Modifier
+            .clip(RoundedCornerShape(12.dp))
+            .background(MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.45f))
+            .padding(3.dp),
+        horizontalArrangement = Arrangement.spacedBy(2.dp),
+    ) {
+        options.forEach { (mode, icon) ->
+            val active = mode == selected
+            Box(
+                modifier = Modifier
+                    .size(32.dp)
+                    .clip(RoundedCornerShape(9.dp))
+                    .background(if (active) MaterialTheme.colorScheme.onBackground else Color.Transparent)
+                    .clickable { onSelect(mode) },
+                contentAlignment = Alignment.Center,
+            ) {
+                Icon(
+                    imageVector = icon,
+                    contentDescription = label(mode),
+                    tint = if (active) MaterialTheme.colorScheme.background else MaterialTheme.colorScheme.onSurfaceVariant,
+                    modifier = Modifier.size(18.dp),
+                )
+            }
+        }
+    }
+}
+
+@Composable
+private fun EpisodeBrowserToolbar(
+    query: String,
+    onQueryChange: (String) -> Unit,
+    layout: EpisodeLayoutMode,
+    onLayoutChange: (EpisodeLayoutMode) -> Unit,
+    ranges: List<EpisodeRangeBucket>,
+    activeRangeId: String,
+    onRangeSelect: (String) -> Unit,
+    horizontalScrollPadding: Dp,
+) {
+    Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
+        Row(
+            modifier = Modifier.fillMaxWidth(),
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.spacedBy(10.dp),
+        ) {
+            Row(
+                modifier = Modifier
+                    .weight(1f)
+                    .height(40.dp)
+                    .clip(RoundedCornerShape(12.dp))
+                    .background(MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.45f))
+                    .padding(horizontal = 12.dp),
+                verticalAlignment = Alignment.CenterVertically,
+            ) {
+                Icon(
+                    imageVector = Icons.Rounded.Search,
+                    contentDescription = null,
+                    tint = MaterialTheme.colorScheme.onSurfaceVariant,
+                    modifier = Modifier.size(18.dp),
+                )
+                Spacer(Modifier.width(8.dp))
+                Box(modifier = Modifier.weight(1f), contentAlignment = Alignment.CenterStart) {
+                    if (query.isEmpty()) {
+                        Text(
+                            text = "Search episode # or title",
+                            style = MaterialTheme.typography.bodyMedium,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant,
+                            maxLines = 1,
+                        )
+                    }
+                    BasicTextField(
+                        value = query,
+                        onValueChange = onQueryChange,
+                        singleLine = true,
+                        textStyle = MaterialTheme.typography.bodyMedium.copy(color = MaterialTheme.colorScheme.onBackground),
+                        cursorBrush = SolidColor(MaterialTheme.colorScheme.onBackground),
+                        modifier = Modifier.fillMaxWidth(),
+                    )
+                }
+                if (query.isNotEmpty()) {
+                    Icon(
+                        imageVector = Icons.Rounded.Close,
+                        contentDescription = "Clear episode search",
+                        tint = MaterialTheme.colorScheme.onSurfaceVariant,
+                        modifier = Modifier
+                            .size(20.dp)
+                            .clip(RoundedCornerShape(10.dp))
+                            .clickable { onQueryChange("") },
+                    )
+                }
+            }
+            LayoutModeSwitcher(
+                options = listOf(
+                    EpisodeLayoutMode.Cards to Icons.Rounded.ViewCarousel,
+                    EpisodeLayoutMode.List to Icons.AutoMirrored.Rounded.ViewList,
+                    EpisodeLayoutMode.Text to Icons.AutoMirrored.Rounded.Notes,
+                    EpisodeLayoutMode.Numbers to Icons.Rounded.Numbers,
+                ),
+                selected = layout,
+                label = { "${it.name} view" },
+                onSelect = onLayoutChange,
+            )
+        }
+        if (ranges.isNotEmpty() && query.isBlank()) {
+            LazyRow(
+                modifier = Modifier
+                    .nuvioHorizontalScrollBleed(horizontalScrollPadding)
+                    .fillMaxWidth(),
+                contentPadding = PaddingValues(horizontal = horizontalScrollPadding),
+                horizontalArrangement = Arrangement.spacedBy(8.dp),
+            ) {
+                items(ranges.map { it.id to it.label } + (ALL_EPISODES_RANGE to "All"), key = { it.first }) { (id, label) ->
+                    val active = id == activeRangeId
+                    Text(
+                        text = label,
+                        style = MaterialTheme.typography.labelLarge,
+                        fontWeight = if (active) FontWeight.Bold else FontWeight.Medium,
+                        color = if (active) MaterialTheme.colorScheme.background else MaterialTheme.colorScheme.onBackground,
+                        modifier = Modifier
+                            .clip(RoundedCornerShape(50))
+                            .background(
+                                if (active) MaterialTheme.colorScheme.onBackground
+                                else MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.45f),
+                            )
+                            .clickable { onRangeSelect(id) }
+                            .padding(horizontal = 14.dp, vertical = 7.dp),
+                    )
+                }
+            }
+        }
+    }
+}
+
+@OptIn(ExperimentalFoundationApi::class)
+@Composable
+private fun EpisodeTextList(
+    episodes: List<MetaVideo>,
+    currentEpisode: Int?,
+    isWatched: (MetaVideo) -> Boolean,
+    onEpisodeClick: ((MetaVideo) -> Unit)?,
+    onEpisodeLongPress: ((MetaVideo) -> Unit)?,
+) {
+    Column(
+        modifier = Modifier.episodePanelScroll(),
+        verticalArrangement = Arrangement.spacedBy(6.dp),
+    ) {
+        episodes.forEach { episode ->
+            val current = episode.episode != null && episode.episode == currentEpisode
+            Row(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .clip(RoundedCornerShape(12.dp))
+                    .background(
+                        MaterialTheme.colorScheme.surfaceVariant.copy(alpha = if (current) 0.75f else 0.32f),
+                    )
+                    .combinedClickable(
+                        onClick = { onEpisodeClick?.invoke(episode) },
+                        onLongClick = onEpisodeLongPress?.let { handler -> { handler(episode) } },
+                    )
+                    .padding(horizontal = 14.dp, vertical = 10.dp),
+                verticalAlignment = Alignment.CenterVertically,
+            ) {
+                Text(
+                    text = "E${episode.episode ?: "?"}",
+                    style = MaterialTheme.typography.labelLarge,
+                    fontWeight = FontWeight.Bold,
+                    color = if (current) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurfaceVariant,
+                    modifier = Modifier.width(48.dp),
+                )
+                Column(modifier = Modifier.weight(1f)) {
+                    Text(
+                        text = episode.title,
+                        style = MaterialTheme.typography.titleSmall,
+                        color = MaterialTheme.colorScheme.onBackground,
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis,
+                    )
+                    val details = listOfNotNull(
+                        episode.runtime?.takeIf { it > 0 }?.let { "$it min" },
+                        episode.released?.take(10)?.takeIf { it.isNotBlank() },
+                    ).joinToString(" · ")
+                    if (details.isNotEmpty()) {
+                        Text(
+                            text = details,
+                            style = MaterialTheme.typography.bodySmall,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant,
+                            maxLines = 1,
+                        )
+                    }
+                }
+                if (isWatched(episode)) {
+                    Icon(
+                        imageVector = Icons.Rounded.Check,
+                        contentDescription = "Watched",
+                        tint = MaterialTheme.colorScheme.onSurfaceVariant,
+                        modifier = Modifier.size(18.dp),
+                    )
+                }
+            }
+        }
+    }
+}
+
+@OptIn(ExperimentalFoundationApi::class, ExperimentalLayoutApi::class)
+@Composable
+private fun EpisodeNumberGrid(
+    episodes: List<MetaVideo>,
+    currentEpisode: Int?,
+    isWatched: (MetaVideo) -> Boolean,
+    onEpisodeClick: ((MetaVideo) -> Unit)?,
+    onEpisodeLongPress: ((MetaVideo) -> Unit)?,
+) {
+    FlowRow(
+        modifier = Modifier.episodePanelScroll(),
+        horizontalArrangement = Arrangement.spacedBy(8.dp),
+        verticalArrangement = Arrangement.spacedBy(8.dp),
+    ) {
+        episodes.forEach { episode ->
+            val current = episode.episode != null && episode.episode == currentEpisode
+            val watched = isWatched(episode)
+            Box(
+                modifier = Modifier
+                    .size(52.dp)
+                    .clip(RoundedCornerShape(12.dp))
+                    .background(
+                        when {
+                            current -> MaterialTheme.colorScheme.onBackground
+                            watched -> MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.9f)
+                            else -> MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.38f)
+                        },
+                    )
+                    .combinedClickable(
+                        onClick = { onEpisodeClick?.invoke(episode) },
+                        onLongClick = onEpisodeLongPress?.let { handler -> { handler(episode) } },
+                    ),
+                contentAlignment = Alignment.Center,
+            ) {
+                Text(
+                    text = "${episode.episode ?: "?"}",
+                    style = MaterialTheme.typography.titleSmall,
+                    fontWeight = FontWeight.SemiBold,
+                    color = if (current) MaterialTheme.colorScheme.background else MaterialTheme.colorScheme.onBackground,
+                )
+            }
+        }
+    }
+}
+
+@OptIn(ExperimentalFoundationApi::class)
+@Composable
+private fun SeasonListColumn(
+    seasons: List<Int>,
+    groupedEpisodes: Map<Int, List<MetaVideo>>,
+    meta: MetaDetails,
+    currentSeason: Int,
+    onSelect: (Int) -> Unit,
+    onLongPress: ((Int) -> Unit)?,
+) {
+    Column(
+        modifier = Modifier
+            .fillMaxWidth()
+            .heightIn(max = 320.dp)
+            .verticalScroll(rememberScrollState()),
+        verticalArrangement = Arrangement.spacedBy(8.dp),
+    ) {
+        seasons.forEach { season ->
+            val selected = season == currentSeason
+            Row(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .clip(RoundedCornerShape(12.dp))
+                    .background(
+                        MaterialTheme.colorScheme.surfaceVariant.copy(alpha = if (selected) 0.75f else 0.3f),
+                    )
+                    .combinedClickable(
+                        onClick = { onSelect(season) },
+                        onLongClick = onLongPress?.let { handler -> { handler(season) } },
+                    )
+                    .padding(8.dp),
+                verticalAlignment = Alignment.CenterVertically,
+            ) {
+                val poster = resolveSeasonPoster(season = season, groupedEpisodes = groupedEpisodes, meta = meta)
+                Box(
+                    modifier = Modifier
+                        .width(40.dp)
+                        .height(58.dp)
+                        .clip(RoundedCornerShape(8.dp))
+                        .background(MaterialTheme.colorScheme.surfaceVariant),
+                ) {
+                    if (poster != null) {
+                        AsyncImage(
+                            model = poster,
+                            contentDescription = null,
+                            contentScale = ContentScale.Crop,
+                            modifier = Modifier.fillMaxSize(),
+                        )
+                    }
+                }
+                Spacer(Modifier.width(12.dp))
+                Column(modifier = Modifier.weight(1f)) {
+                    Text(
+                        text = season.label(),
+                        style = MaterialTheme.typography.titleSmall,
+                        fontWeight = if (selected) FontWeight.Bold else FontWeight.SemiBold,
+                        color = MaterialTheme.colorScheme.onBackground,
+                    )
+                    Text(
+                        text = "${groupedEpisodes[season]?.size ?: 0} episodes",
+                        style = MaterialTheme.typography.bodySmall,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    )
+                }
+            }
+        }
+    }
+}
+
+@OptIn(ExperimentalFoundationApi::class, ExperimentalLayoutApi::class)
+@Composable
+private fun SeasonNumberGrid(
+    seasons: List<Int>,
+    currentSeason: Int,
+    onSelect: (Int) -> Unit,
+    onLongPress: ((Int) -> Unit)?,
+) {
+    FlowRow(
+        horizontalArrangement = Arrangement.spacedBy(8.dp),
+        verticalArrangement = Arrangement.spacedBy(8.dp),
+    ) {
+        seasons.forEach { season ->
+            val selected = season == currentSeason
+            Box(
+                modifier = Modifier
+                    .size(48.dp)
+                    .clip(RoundedCornerShape(12.dp))
+                    .background(
+                        if (selected) MaterialTheme.colorScheme.onBackground
+                        else MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.4f),
+                    )
+                    .combinedClickable(
+                        onClick = { onSelect(season) },
+                        onLongClick = onLongPress?.let { handler -> { handler(season) } },
+                    ),
+                contentAlignment = Alignment.Center,
+            ) {
+                Text(
+                    text = if (season == 0) "SP" else "$season",
+                    style = MaterialTheme.typography.titleSmall,
+                    fontWeight = FontWeight.SemiBold,
+                    color = if (selected) MaterialTheme.colorScheme.background else MaterialTheme.colorScheme.onBackground,
+                )
+            }
+        }
+    }
+}
+
+/** Tall episode layouts scroll inside a fixed-height area instead of stretching the page. */
+@Composable
+private fun Modifier.episodePanelScroll(): Modifier =
+    this
+        .fillMaxWidth()
+        .heightIn(max = 460.dp)
+        .verticalScroll(rememberScrollState())

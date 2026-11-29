@@ -47,7 +47,8 @@ private const val PremiumizeUrl = "https://www.premiumize.me"
 private const val TorboxUrl = "https://torbox.app"
 private const val MdbListUrl = "https://mdblist.com"
 private const val IntroDbUrl = "https://introdb.app/"
-private const val NuvioRepositoryUrl = "https://github.com/NuvioMedia/NuvioMobile"
+private const val VortexApiUrl = "https://watchvortex.me"
+private const val VortexRepositoryUrl = "https://github.com/Rajat-Solankii/Vortex"
 private const val MpvKitUrl = "https://github.com/mpvkit/MPVKit"
 private const val ApacheLicenseUrl = "https://www.apache.org/licenses/LICENSE-2.0"
 private const val HazeLicenseUrl = "https://github.com/chrisbanes/haze/blob/1.7.2/LICENSE"
@@ -336,6 +337,12 @@ private fun PlainStackDivider() {
 
 private fun attributionItems(): List<AttributionItem> = listOf(
     AttributionItem(
+        titleRes = Res.string.settings_licenses_attributions_vortex_api_title,
+        bodyRes = Res.string.settings_licenses_attributions_vortex_api_body,
+        logo = null,
+        link = VortexApiUrl,
+    ),
+    AttributionItem(
         titleRes = Res.string.settings_licenses_attributions_tmdb_title,
         bodyRes = Res.string.settings_licenses_attributions_tmdb_body,
         logo = IntegrationLogo.Tmdb,
@@ -392,7 +399,7 @@ private fun appLicenseItem(): LicenseItem =
         titleRes = Res.string.settings_licenses_attributions_nuvio_title,
         bodyRes = Res.string.settings_licenses_attributions_nuvio_body,
         licenseRes = Res.string.settings_licenses_attributions_nuvio_license,
-        link = NuvioRepositoryUrl,
+        link = VortexRepositoryUrl,
     )
 
 private fun platformLicenseItem(): LicenseItem =

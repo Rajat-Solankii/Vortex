@@ -357,7 +357,7 @@
     <string name="compose_auth_link_code_expired">A kód lejárt.</string>
     <string name="compose_auth_link_creating_code">Kód létrehozása…</string>
     <string name="compose_auth_link_failed">A hivatkozásos bejelentkezés sikertelen.</string>
-    <string name="compose_auth_link_open">Megnyitás: nuvio.tv/link</string>
+    <string name="compose_auth_link_open">Megnyitás: watchvortex.me/link</string>
     <string name="compose_auth_link_open_failed">A hivatkozást nem sikerült megnyitni.</string>
     <string name="compose_auth_link_sign_in">Bejelentkezés hivatkozással</string>
     <string name="compose_auth_link_signing_in">Bejelentkezés…</string>
@@ -400,8 +400,8 @@
     <string name="server_official_action">Hivatalos szerver használata</string>
     <string name="server_switching">Váltás…</string>
     <string name="server_error_invalid_url">Adj meg egy érvényes HTTP vagy HTTPS Backend URL-t.</string>
-    <string name="server_error_official_active">Az api.nuvio.tv a hivatalos szerver, és már ez van kiválasztva.</string>
-    <string name="server_error_official_available">Az api.nuvio.tv a hivatalos szerver. Zárd be ezt az ablakot, és válaszd a Hivatalos szerver használata opciót a visszaváltáshoz.</string>
+    <string name="server_error_official_active">Az api.watchvortex.me a hivatalos szerver, és már ez van kiválasztva.</string>
+    <string name="server_error_official_available">Az api.watchvortex.me a hivatalos szerver. Zárd be ezt az ablakot, és válaszd a Hivatalos szerver használata opciót a visszaváltáshoz.</string>
     <string name="server_error_connection">Nem sikerült elérni a felderítési végpontot. Ellenőrizd az URL-t és a szerver elérhetőségét.</string>
     <string name="server_error_http">A felderítési végpont HTTP %1$d választ adott.</string>
     <string name="server_error_response_too_large">A felderítési dokumentum nagyobb a megengedettnél.</string>
@@ -588,9 +588,6 @@
     <string name="settings_licenses_attributions_haze_title">Haze 1.7.2</string>
     <string name="settings_licenses_attributions_haze_body">Háttérelmosási effektekhez használjuk. Készítette: Chris Banes.</string>
     <string name="settings_licenses_attributions_haze_license">Licenc: Apache License 2.0.</string>
-    <string name="settings_licenses_attributions_nuvio_title">Nuvio Mobile</string>
-    <string name="settings_licenses_attributions_nuvio_body">A forráskód és a licencfeltételek a projekt tárolójában (repository) érhetők el.</string>
-    <string name="settings_licenses_attributions_nuvio_license">Licenc: GNU General Public License v3.0.</string>
     <string name="settings_licenses_attributions_tmdb_title">The Movie Database (TMDB)</string>
     <string name="settings_licenses_attributions_tmdb_body">A Vortex a TMDB API-t használja a filmek és TV-műsorok metaadataihoz, borítóképeihez, előzeteseihez, stáblistáihoz, gyártási adataihoz, gyűjteményeihez és ajánlásaihoz. Ez a termék a TMDB API-t használja, de a TMDB nem támogatja és nem tanúsítja azt.</string>
     <string name="settings_licenses_attributions_imdb_title">IMDb nem kereskedelmi adatkészletek</string>

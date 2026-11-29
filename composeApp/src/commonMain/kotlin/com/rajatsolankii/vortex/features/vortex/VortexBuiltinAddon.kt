@@ -395,7 +395,7 @@ object VortexBuiltinAddon {
             .filter { it > 0 }
             .ifEmpty { (1..(details.int("number_of_seasons") ?: 1)).toList() }
         return coroutineScope {
-            seasonNumbers.chunked(6).flatMap { chunk ->
+            seasonNumbers.chunked(12).flatMap { chunk ->
                 chunk.map { number ->
                     async {
                         runCatching { VortexApi.tmdb("tv/$tmdbId/season/$number") }

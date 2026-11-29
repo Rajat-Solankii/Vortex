@@ -228,6 +228,20 @@ internal enum class SettingsPage(
     ),
 }
 
+/** Pages removed from Vortex settings navigation and search. */
+internal val VortexHiddenSettingsPages: Set<SettingsPage> = setOf(
+    SettingsPage.Integrations,
+    SettingsPage.TmdbEnrichment,
+    SettingsPage.MdbListRatings,
+    SettingsPage.Debrid,
+    SettingsPage.TraktAuthentication,
+    SettingsPage.Notifications,
+)
+
+/** Categories shown in Vortex settings (Services only held hidden pages). */
+internal val VortexVisibleSettingsCategories: List<SettingsCategory> =
+    SettingsCategory.entries.filter { it != SettingsCategory.Services }
+
 internal val SettingsPage.opensInlineOnTablet: Boolean
     get() = parentPage != null
 
@@ -237,7 +251,7 @@ internal fun settingsCategoryForName(name: String): SettingsCategory = when (nam
     "Account" -> SettingsCategory.You
     "General" -> SettingsCategory.Look
     "About", "Advanced" -> SettingsCategory.System
-    else -> SettingsCategory.entries.firstOrNull { it.name == name } ?: SettingsCategory.Look
+    else -> VortexVisibleSettingsCategories.firstOrNull { it.name == name } ?: SettingsCategory.Look
 }
 
 internal val SettingsPage.icon: ImageVector
