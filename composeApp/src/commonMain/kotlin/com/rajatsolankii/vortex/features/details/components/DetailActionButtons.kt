@@ -22,7 +22,9 @@ import androidx.compose.material.icons.filled.Add
 import androidx.compose.material.icons.filled.Check
 import androidx.compose.material.icons.filled.CheckCircle
 import androidx.compose.material.icons.filled.CheckCircleOutline
+import androidx.compose.material.icons.filled.Event
 import androidx.compose.material.icons.filled.MoreHoriz
+import androidx.compose.material.icons.filled.Share
 import androidx.compose.material.icons.filled.Shuffle
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
@@ -78,7 +80,10 @@ fun DetailActionButtons(
     isTablet: Boolean = false,
     onPlayClick: () -> Unit = {},
     onPlayLongClick: (() -> Unit)? = null,
+    /** When set, the title is not released yet: show this date instead of a play action. */
+    releaseLabel: String? = null,
 ) {
+    val isUpcoming = releaseLabel != null
     val playPainter = appIconPainter(AppIconResource.PlayerPlay)
     val buttonHeight = if (isTablet) 56.dp else 52.dp
     val iconButtonSize = buttonHeight
@@ -110,14 +115,22 @@ fun DetailActionButtons(
                     .weight(1f)
                     .height(buttonHeight),
                 shape = playShape,
-                color = if (playEnabled) MaterialTheme.colorScheme.onBackground else MaterialTheme.colorScheme.surfaceVariant,
-                contentColor = if (playEnabled) MaterialTheme.colorScheme.background else MaterialTheme.colorScheme.onSurface.copy(alpha = 0.38f),
+                color = when {
+                    isUpcoming -> MaterialTheme.colorScheme.surfaceVariant
+                    playEnabled -> MaterialTheme.colorScheme.onBackground
+                    else -> MaterialTheme.colorScheme.surfaceVariant
+                },
+                contentColor = when {
+                    isUpcoming -> MaterialTheme.colorScheme.onSurface
+                    playEnabled -> MaterialTheme.colorScheme.background
+                    else -> MaterialTheme.colorScheme.onSurface.copy(alpha = 0.38f)
+                },
             ) {
                 Row(
                     modifier = Modifier
                         .fillMaxWidth()
                         .combinedClickable(
-                            enabled = playEnabled,
+                            enabled = playEnabled && !isUpcoming,
                             onClick = {
                                 onPlayClick()
                             },
@@ -128,14 +141,22 @@ fun DetailActionButtons(
                     horizontalArrangement = Arrangement.Center,
                     verticalAlignment = Alignment.CenterVertically,
                 ) {
-                    Icon(
-                        painter = playPainter,
-                        contentDescription = null,
-                        modifier = Modifier.size(if (isTablet) 20.dp else 18.dp),
-                    )
+                    if (isUpcoming) {
+                        Icon(
+                            imageVector = Icons.Default.Event,
+                            contentDescription = null,
+                            modifier = Modifier.size(if (isTablet) 20.dp else 18.dp),
+                        )
+                    } else {
+                        Icon(
+                            painter = playPainter,
+                            contentDescription = null,
+                            modifier = Modifier.size(if (isTablet) 20.dp else 18.dp),
+                        )
+                    }
                     Spacer(modifier = Modifier.width(8.dp))
                     Text(
-                        text = playLabel,
+                        text = releaseLabel ?: playLabel,
                         style = if (isTablet) {
                             MaterialTheme.typography.titleMedium
                         } else {
@@ -257,6 +278,8 @@ fun DetailActions(
     onWatchedClick: () -> Unit,
     onSaveClick: () -> Unit,
     onSaveLongClick: (() -> Unit)?,
+    releaseLabel: String? = null,
+    onShareClick: (() -> Unit)? = null,
 ) {
     val shuffleAction = onShuffleClick?.let { onClick ->
         DetailSecondaryAction(
@@ -289,10 +312,21 @@ fun DetailActions(
                     onLongClick = onSaveLongClick,
                 ),
             )
+            onShareClick?.let { share ->
+                add(
+                    DetailSecondaryAction(
+                        label = "Share",
+                        icon = Icons.Default.Share,
+                        isActive = false,
+                        onClick = share,
+                    ),
+                )
+            }
         },
         isTablet = isTablet,
         onPlayClick = onPlayClick,
         onPlayLongClick = onPlayLongClick,
+        releaseLabel = releaseLabel,
     )
 }
 

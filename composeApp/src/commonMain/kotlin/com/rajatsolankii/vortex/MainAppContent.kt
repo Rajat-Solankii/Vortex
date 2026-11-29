@@ -797,12 +797,13 @@ internal fun MainAppContent(
                 when (deepLink) {
                     is AppDeepLink.Meta -> {
                         activateTab(AppScreenTab.Home)
-                        val routeTitle = runCatching {
-                            MetaDetailsRepository.fetch(deepLink.type, deepLink.id)?.name
-                        }.getOrNull().orEmpty().ifBlank { detailsFallbackTitle }
+                        val linkedMeta = runCatching {
+                            MetaDetailsRepository.fetch(deepLink.type, deepLink.id)
+                        }.getOrNull()
+                        val routeTitle = linkedMeta?.name.orEmpty().ifBlank { detailsFallbackTitle }
                         navController.navigate(
                             DetailRoute(
-                                type = deepLink.type,
+                                type = linkedMeta?.type ?: deepLink.type,
                                 id = deepLink.id,
                                 title = routeTitle,
                             )
@@ -822,6 +823,14 @@ internal fun MainAppContent(
                         navController.navigate(DownloadsRoute(downloadsTitle)) {
                             launchSingleTop = true
                         }
+                        AppDeepLinkRepository.markConsumed(deepLink)
+                    }
+
+                    // Handled below, once the playback actions exist.
+                    is AppDeepLink.Play -> Unit
+
+                    AppDeepLink.UpdatePreview -> {
+                        appUpdaterController.showDebugTestUpdate()
                         AppDeepLinkRepository.markConsumed(deepLink)
                     }
 
@@ -1353,6 +1362,53 @@ internal fun MainAppContent(
                 )
             }
 
+        // watchvortex.me/watch/... links: open the title's details, then play the linked episode
+        // there, so Back returns to the details page.
+        LaunchedEffect(navController) {
+            if (!ownsAppRuntime) return@LaunchedEffect
+            AppDeepLinkRepository.pendingDeepLink.collectLatest { deepLink ->
+                if (deepLink !is AppDeepLink.Play) return@collectLatest
+                appGateController?.appReady?.first { it }
+                activateTab(AppScreenTab.Home)
+                val meta = runCatching { MetaDetailsRepository.fetch(deepLink.type, deepLink.id) }.getOrNull()
+                AppDeepLinkRepository.markConsumed(deepLink)
+                if (meta == null) {
+                    // Unknown title: fall back to the details route, which shows its own error.
+                    navController.navigate(DetailRoute(type = deepLink.type, id = deepLink.id, title = detailsFallbackTitle)) {
+                        launchSingleTop = true
+                    }
+                    return@collectLatest
+                }
+                navController.navigate(DetailRoute(type = meta.type, id = meta.id, title = meta.name)) {
+                    launchSingleTop = true
+                }
+                val episodes = meta.videos.filter { it.season != null && it.episode != null }
+                val video = if (deepLink.episode != null) {
+                    episodes.firstOrNull { it.season == (deepLink.season ?: 1) && it.episode == deepLink.episode }
+                        ?: episodes.firstOrNull { it.episode == deepLink.episode }
+                } else {
+                    null
+                }
+                if (episodes.isNotEmpty() && video == null) return@collectLatest // stay on details
+                onPlay(
+                    meta.type,
+                    video?.id ?: meta.id,
+                    meta.id,
+                    meta.type,
+                    meta.name,
+                    meta.logo,
+                    meta.poster,
+                    meta.background,
+                    video?.season,
+                    video?.episode,
+                    video?.title,
+                    video?.thumbnail,
+                    video?.overview ?: meta.description,
+                    null,
+                )
+            }
+        }
+
         LaunchedEffect(Unit) {
             if (!ownsAppRuntime) return@LaunchedEffect
             PartyRepository.events.collect { event ->
@@ -1811,16 +1867,13 @@ internal fun MainAppContent(
                     )
                 }
                 entry<PlayerRoute>(
-                    metadata = if (isIos) {
-                        NavDisplay.transitionSpec {
-                            fadeIn(animationSpec = tween(220)) togetherWith
-                                fadeOut(animationSpec = tween(220))
-                        } + NavDisplay.popTransitionSpec {
-                            fadeIn(animationSpec = tween(220)) togetherWith
-                                fadeOut(animationSpec = tween(220))
-                        }
-                    } else {
-                        emptyMap()
+                    // Quick fades: leaving the player should feel instant, not slide the video away.
+                    metadata = NavDisplay.transitionSpec {
+                        fadeIn(animationSpec = tween(if (isIos) 220 else 160)) togetherWith
+                            fadeOut(animationSpec = tween(if (isIos) 220 else 120))
+                    } + NavDisplay.popTransitionSpec {
+                        fadeIn(animationSpec = tween(if (isIos) 220 else 90)) togetherWith
+                            fadeOut(animationSpec = tween(if (isIos) 220 else 90))
                     },
                 ) { route ->
                     // Vortex & Anilumos play directly inside the native player in fullscreen landscape.

@@ -82,6 +82,22 @@
                 <data android:scheme="vortex" />
                 <data android:scheme="nuvio" />
             </intent-filter>
+            <!-- watchvortex.me share links open in the app (Android App Links). Verification needs
+                 https://watchvortex.me/.well-known/assetlinks.json (see Docs/assetlinks.json). -->
+            <intent-filter android:autoVerify="true">
+                <action android:name="android.intent.action.VIEW" />
+
+                <category android:name="android.intent.category.DEFAULT" />
+                <category android:name="android.intent.category.BROWSABLE" />
+
+                <data android:scheme="https" />
+                <data android:host="watchvortex.me" />
+                <data android:host="www.watchvortex.me" />
+                <data android:pathPrefix="/movie/" />
+                <data android:pathPrefix="/tv/" />
+                <data android:pathPrefix="/series/" />
+                <data android:pathPrefix="/anime/" />
+            </intent-filter>
         </activity>
 
         <activity

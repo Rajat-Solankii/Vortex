@@ -151,10 +151,19 @@ object MetaDetailsRepository {
             }
 
             for (manifest in manifests) {
-                val result = withContext(Dispatchers.Default) {
-                    tryFetchMeta(manifest, type, metaLookupId, includeMdbList = false)
+                // Fetch without the extra TMDB pass so the page shows as soon as the source answers.
+                val base = withContext(Dispatchers.Default) {
+                    tryFetchMeta(manifest, type, metaLookupId, includeMdbList = false, enrichTmdb = false)
                 }
-                if (result != null) {
+                if (base != null) {
+                    if (activeRequestKey != requestKey) return@launch
+                    _uiState.value = MetaDetailsUiState(isLoading = true, meta = base.withUnreleasedFilter())
+                    val result = if (metaLookupId.startsWith("anilist:", ignoreCase = true)) {
+                        base
+                    } else {
+                        withContext(Dispatchers.Default) { enrichWithTmdb(base, metaLookupId) }
+                    }
+                    if (activeRequestKey != requestKey) return@launch
                     publishLoadedMeta(
                         requestKey = requestKey,
                         meta = result,
@@ -274,11 +283,21 @@ object MetaDetailsRepository {
     private const val TMDB_ENRICH_TIMEOUT_MS = 5_000L
     private const val MDBLIST_ENRICH_TIMEOUT_MS = 5_000L
 
+    private suspend fun enrichWithTmdb(meta: MetaDetails, fallbackItemId: String): MetaDetails =
+        withTimeoutOrNull(TMDB_ENRICH_TIMEOUT_MS) {
+            TmdbMetadataService.enrichMeta(
+                meta = meta,
+                fallbackItemId = fallbackItemId,
+                settings = TmdbSettingsRepository.snapshot(),
+            )
+        } ?: meta
+
     private suspend fun tryFetchMeta(
         manifest: AddonManifest,
         type: String,
         id: String,
         includeMdbList: Boolean,
+        enrichTmdb: Boolean = true,
     ): MetaDetails? {
         val url = buildAddonResourceUrl(
             manifestUrl = manifest.transportUrl,
@@ -294,16 +313,10 @@ object MetaDetailsRepository {
             val payload = fetchAddonResponseText(url)
             log.d { "Raw payload length=${payload.length}, first 500 chars: ${payload.take(500)}" }
             val parsed = MetaDetailsParser.parse(payload)
-            val tmdbEnriched = if (isAnilist) {
+            val tmdbEnriched = if (isAnilist || !enrichTmdb) {
                 parsed
             } else {
-                withTimeoutOrNull(TMDB_ENRICH_TIMEOUT_MS) {
-                    TmdbMetadataService.enrichMeta(
-                        meta = parsed,
-                        fallbackItemId = id,
-                        settings = TmdbSettingsRepository.snapshot(),
-                    )
-                } ?: parsed
+                enrichWithTmdb(parsed, id)
             }
             val enriched = if (includeMdbList && !isAnilist) {
                 MdbListSettingsRepository.ensureLoaded()

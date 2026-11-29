@@ -3,7 +3,6 @@ package com.rajatsolankii.vortex.features.settings
 import androidx.compose.foundation.lazy.LazyListScope
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.People
-import androidx.compose.material.icons.rounded.Groups
 import androidx.compose.runtime.Composable
 import com.rajatsolankii.vortex.generated.resources.*
 import org.jetbrains.compose.resources.StringResource
@@ -16,7 +15,7 @@ internal fun LazyListScope.settingsRootContent(
     onWatchPartyClick: (() -> Unit)? = null,
     category: SettingsCategory? = null,
 ) {
-    SettingsCategory.entries.filter { category == null || it == category }.forEach { group ->
+    VortexVisibleSettingsCategories.filter { category == null || it == category }.forEach { group ->
         item(key = group.name) {
             SettingsGroup(isTablet = isTablet) {
                 when (group) {
@@ -35,16 +34,6 @@ internal fun LazyListScope.settingsRootContent(
                                 icon = Icons.Default.People,
                                 isTablet = isTablet,
                                 onClick = onSwitchProfileClick,
-                            )
-                        }
-                        if (onWatchPartyClick != null) {
-                            SettingsGroupDivider(isTablet = isTablet)
-                            SettingsNavigationRow(
-                                title = stringResource(Res.string.party_title),
-                                description = stringResource(Res.string.party_settings_description),
-                                icon = Icons.Rounded.Groups,
-                                isTablet = isTablet,
-                                onClick = onWatchPartyClick,
                             )
                         }
                     }
@@ -71,29 +60,8 @@ internal fun LazyListScope.settingsRootContent(
                             onPageClick = onPageClick,
                         )
                     }
-                    SettingsCategory.Services -> {
-                        SettingsPageRow(
-                            page = SettingsPage.Integrations,
-                            description = Res.string.compose_settings_root_integrations_description,
-                            isTablet = isTablet,
-                            onPageClick = onPageClick,
-                        )
-                        SettingsGroupDivider(isTablet = isTablet)
-                        SettingsPageRow(
-                            page = SettingsPage.TraktAuthentication,
-                            description = Res.string.compose_settings_root_tracking_description,
-                            isTablet = isTablet,
-                            onPageClick = onPageClick,
-                        )
-                    }
+                    SettingsCategory.Services -> Unit
                     SettingsCategory.System -> {
-                        SettingsPageRow(
-                            page = SettingsPage.Notifications,
-                            description = Res.string.compose_settings_root_notifications_description,
-                            isTablet = isTablet,
-                            onPageClick = onPageClick,
-                        )
-                        SettingsGroupDivider(isTablet = isTablet)
                         SettingsPageRow(
                             page = SettingsPage.Advanced,
                             description = Res.string.compose_settings_root_advanced_description,

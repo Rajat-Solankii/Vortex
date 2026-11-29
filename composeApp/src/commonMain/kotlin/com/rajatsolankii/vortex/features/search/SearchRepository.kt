@@ -37,6 +37,9 @@ import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.joinAll
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.coroutineScope
+import kotlinx.coroutines.awaitAll
+import kotlinx.coroutines.async
 import com.rajatsolankii.vortex.generated.resources.*
 import org.jetbrains.compose.resources.getString
 
@@ -80,7 +83,7 @@ object SearchRepository {
         addons: List<ManagedAddon>,
         forceRefresh: Boolean = false,
     ) {
-        val normalizedQuery = query.trim()
+        val normalizedQuery = SearchRanking.normalizeQuery(query)
         if (normalizedQuery.isBlank()) {
             clear()
             return
@@ -142,8 +145,8 @@ object SearchRepository {
                 serverSearches.map { ref ->
                     suspend {
                         ServerCatalog.searchSection(ref, normalizedQuery).also { section ->
-                            require(section.items.isNotEmpty()) {
-                                getString(Res.string.search_error_no_results_for_catalog, section.title)
+                            if (section.items.isEmpty()) {
+                                throw EmptyCatalogResult(getString(Res.string.search_error_no_results_for_catalog, section.title))
                             }
                         }
                     }
@@ -189,7 +192,7 @@ object SearchRepository {
             try {
                 for (result in resultChannel) {
                     results[result.index] = result
-                    val sections = results.orderedSections()
+                    val sections = SearchRanking.rankSections(results.orderedSections(), normalizedQuery)
                     if (sections.isNotEmpty()) {
                         _uiState.value = SearchUiState(
                             isLoading = true,
@@ -203,9 +206,42 @@ object SearchRepository {
             }
 
             val completedResults = results.filterNotNull()
-            val sections = results.orderedSections()
+            var sections = SearchRanking.rankSections(results.orderedSections(), normalizedQuery)
+
+            // Fuzzy fallback: catalogs can't match typos or missing spaces ("blockclover" finds
+            // nothing), so search word pieces and keep titles that are a close spelling match.
+            val bestMatch = sections.flatMap { it.items }
+                .maxOfOrNull { SearchRanking.similarity(normalizedQuery, it.name) } ?: 0.0
+            if (bestMatch < 0.8 && requests.isNotEmpty()) {
+                val pieceSections = coroutineScope {
+                    SearchRanking.fragmentQueries(normalizedQuery).flatMap { piece ->
+                        buildSearchRequests(addons = activeAddons, query = piece).map { request ->
+                            async {
+                                runCatching { request.toSection(forceRefresh = false) }
+                                    .onFailure { if (it is CancellationException) throw it }
+                                    .getOrNull()
+                            }
+                        }
+                    }.awaitAll().filterNotNull()
+                }
+                val close = pieceSections
+                    .map { section ->
+                        section.copy(
+                            items = section.items.filter { SearchRanking.similarity(normalizedQuery, it.name) >= 0.72 },
+                        )
+                    }
+                    .filter { it.items.isNotEmpty() }
+                    // One section per catalog, however many pieces matched it.
+                    .groupBy { it.title }
+                    .map { (_, group) -> group.first().copy(items = group.flatMap { it.items }) }
+                if (close.isNotEmpty()) {
+                    sections = SearchRanking.rankSections(close + sections, normalizedQuery)
+                }
+            }
             val firstFailure = completedResults.firstNotNullOfOrNull { result -> result.error?.let { it.serverMessage() ?: it.message } }
-            val allFailed = completedResults.isNotEmpty() && completedResults.all { it.error != null }
+            // A catalog with zero hits is "no results", not a failure; only real errors count.
+            val allFailed = completedResults.isNotEmpty() &&
+                completedResults.all { it.error != null && it.error !is EmptyCatalogResult }
 
             _uiState.value = SearchUiState(
                 isLoading = sections.isEmpty() && hasPendingAddonManifests,
@@ -488,8 +524,8 @@ object SearchRepository {
             it.patternForScreen(com.rajatsolankii.vortex.core.poster.CustomPosterScreen.SEARCH)
         }
         val items = page.items.withCustomPosterUrls(posterPattern)
-        require(items.isNotEmpty()) {
-            getString(Res.string.search_error_no_results_for_catalog, catalogName)
+        if (items.isEmpty()) {
+            throw EmptyCatalogResult(getString(Res.string.search_error_no_results_for_catalog, catalogName))
         }
 
         return HomeCatalogSection(
@@ -631,6 +667,9 @@ object SearchRepository {
         }
     }
 }
+
+/** Thrown when a catalog answered but had no matches for the query. */
+private class EmptyCatalogResult(message: String) : Exception(message)
 
 private data class IndexedSearchResult(
     val index: Int,

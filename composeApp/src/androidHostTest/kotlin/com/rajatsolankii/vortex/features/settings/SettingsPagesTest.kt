@@ -74,12 +74,14 @@ class SettingsPagesTest {
         assertEquals(SettingsPage.Layout, opened)
         compose.onNodeWithText("Playback").performScrollTo().performClick()
         assertEquals(SettingsPage.Playback, opened)
-        compose.onNodeWithText("Tracking").performScrollTo().performClick()
-        assertEquals(SettingsPage.TraktAuthentication, opened)
+        compose.onNodeWithText("Tracking").assertDoesNotExist()
+        compose.onNodeWithText("Integrations").assertDoesNotExist()
+        compose.onNodeWithText("Notifications").assertDoesNotExist()
+        compose.onNodeWithText("Watch Party").assertDoesNotExist()
     }
 
     @Test
-    fun tabletServicesGroupContainsIntegrationsAndTracking() {
+    fun tabletServicesGroupIsHidden() {
         var opened: SettingsPage? = null
         compose.setContent {
             NuvioTheme {
@@ -92,9 +94,8 @@ class SettingsPagesTest {
                 }
             }
         }
-        compose.onNodeWithText("Integrations").assertIsDisplayed()
-        compose.onNodeWithText("Tracking").performClick()
-        assertEquals(SettingsPage.TraktAuthentication, opened)
+        compose.onNodeWithText("Integrations").assertDoesNotExist()
+        compose.onNodeWithText("Tracking").assertDoesNotExist()
         compose.onNodeWithText("Appearance").assertDoesNotExist()
         compose.onNodeWithText("Playback").assertDoesNotExist()
     }
@@ -242,7 +243,7 @@ class SettingsPagesTest {
             ).forEach { (key, page) ->
                 assertEquals(SettingsSearchTarget.Page(page), entries.single { it.key == key }.target)
             }
-            assertEquals("Services", entries.single { it.key == "tracking" }.category)
+            assertTrue(entries.none { (it.target as? SettingsSearchTarget.Page)?.page in VortexHiddenSettingsPages })
             PlayerSettingsRepository.setAndroidPlaybackEngine(AndroidPlaybackEngine.Libmpv)
         }
         compose.runOnIdle {

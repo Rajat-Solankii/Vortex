@@ -34,7 +34,10 @@ internal actual fun VortexEmbedWebView(
     onLoadingChange: (Boolean) -> Unit,
     onBlocked: () -> Unit,
     onError: ((String) -> Unit)?,
+    controller: VortexWebVideoController?,
 ) {
+    // No frame-wide video bridge on iOS yet: keep the site's own player.
+    androidx.compose.runtime.LaunchedEffect(controller) { controller?.markBridgeUnavailable() }
     val currentOnLoadingChange by rememberUpdatedState(onLoadingChange)
     val currentOnBlocked by rememberUpdatedState(onBlocked)
     val currentOnError by rememberUpdatedState(onError)

@@ -814,6 +814,17 @@ fun MetaDetailsScreen(
                     seasonNumber = seriesAction?.seasonNumber,
                     episodeNumber = seriesAction?.episodeNumber,
                 )
+                val upcomingRelease = remember(meta, hasEpisodes) {
+                    meta.upcomingMovieRelease(
+                        todayIsoDate = com.rajatsolankii.vortex.features.watchprogress.CurrentDateProvider.todayIsoDate(),
+                        hasEpisodes = hasEpisodes,
+                    )
+                }
+                val releaseButtonLabel = when (upcomingRelease) {
+                    is UpcomingRelease.On -> stringResource(Res.string.details_releases_on, upcomingRelease.displayDate)
+                    UpcomingRelease.ComingSoon -> stringResource(Res.string.details_coming_soon)
+                    null -> null
+                }
                 val playText = stringResource(Res.string.action_play)
                 val resumeText = stringResource(Res.string.action_resume)
                 val chooseEpisodesText = stringResource(Res.string.shuffle_change_selection)
@@ -1197,6 +1208,8 @@ fun MetaDetailsScreen(
                                                             onWatchedClick = toggleWatched,
                                                             onSaveClick = toggleSaved,
                                                             onSaveLongClick = openLibraryListPicker,
+                                                            releaseLabel = releaseButtonLabel,
+                                                            onShareClick = { shareMetaDetails(meta) },
                                                         )
                                                     }
                                                 } else {
@@ -1242,6 +1255,7 @@ fun MetaDetailsScreen(
                                         contentMaxWidth = if (isTablet && !useTabletLayout) contentMaxWidth else Dp.Unspecified,
                                         playButtonLabel = playButtonLabel,
                                         isPrimaryPlayEnabled = isPrimaryPlayEnabled,
+                                        releaseButtonLabel = releaseButtonLabel,
                                         isSaved = isSaved,
                                         isWatched = isWatched,
                                         onPrimaryPlayClick = onPrimaryPlayClick,
@@ -1981,6 +1995,7 @@ private fun LazyListScope.configuredMetaSectionItems(
     contentMaxWidth: Dp,
     playButtonLabel: String,
     isPrimaryPlayEnabled: Boolean,
+    releaseButtonLabel: String? = null,
     isSaved: Boolean,
     isWatched: Boolean,
     onPrimaryPlayClick: () -> Unit,
@@ -2066,6 +2081,7 @@ private fun LazyListScope.configuredMetaSectionItems(
                     horizontalScrollPadding = contentHorizontalPadding,
                     playButtonLabel = playButtonLabel,
                     isPrimaryPlayEnabled = isPrimaryPlayEnabled,
+                    releaseButtonLabel = releaseButtonLabel,
                     isSaved = isSaved,
                     isWatched = isWatched,
                     onPrimaryPlayClick = onPrimaryPlayClick,
@@ -2295,6 +2311,7 @@ private fun ConfiguredMetaSections(
     horizontalScrollPadding: Dp,
     playButtonLabel: String,
     isPrimaryPlayEnabled: Boolean,
+    releaseButtonLabel: String? = null,
     isSaved: Boolean,
     isWatched: Boolean,
     onPrimaryPlayClick: () -> Unit,
@@ -2373,6 +2390,8 @@ private fun ConfiguredMetaSections(
                     onWatchedClick = onWatchedClick,
                     onSaveClick = onSaveClick,
                     onSaveLongClick = onSaveLongClick,
+                    releaseLabel = releaseButtonLabel,
+                    onShareClick = { shareMetaDetails(meta) },
                 )
             }
             MetaScreenSectionKey.OVERVIEW -> {

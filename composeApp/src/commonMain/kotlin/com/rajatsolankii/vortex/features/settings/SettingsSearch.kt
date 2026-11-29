@@ -979,7 +979,9 @@ internal fun settingsSearchEntries(
         )
     }
 
-    return entries
+    return entries.filterNot { entry ->
+        (entry.target as? SettingsSearchTarget.Page)?.page in VortexHiddenSettingsPages
+    }
 }
 
 private data class PlaybackSearchRow(

@@ -657,7 +657,12 @@ internal fun PlayerScreenRuntime.RenderPlayerRuntimeUi(
                 title = title,
                 overview = resolvedMeta?.description ?: activePauseDescription,
                 genres = resolvedMeta?.genres.orEmpty(),
-                backdropUrl = background ?: poster ?: resolvedMeta?.background ?: resolvedMeta?.poster,
+                logoUrl = logo?.takeIf { it.isNotBlank() } ?: resolvedMeta?.logo,
+                trailers = resolvedMeta?.trailers.orEmpty(),
+                cast = resolvedMeta?.cast.orEmpty(),
+                networks = resolvedMeta?.let { meta ->
+                    if (hasSeriesContent) meta.networks.ifEmpty { meta.productionCompanies } else meta.productionCompanies
+                }.orEmpty(),
                 isSeries = hasSeriesContent,
                 activeSeasonNumber = activeSeasonNumber,
                 activeEpisodeNumber = activeEpisodeNumber,
@@ -700,6 +705,7 @@ internal fun PlayerScreenRuntime.RenderPlayerRuntimeUi(
                     args.onOpenMeta?.invoke(item)
                 },
                 onOpenFullscreen = { isPlayerFullscreen = true },
+                onShare = { sharePlaybackLink() },
                 onOpenSourcesPanel = {
                     showSourcesPanel = true
                     val vid = activeVideoId ?: parentMetaId.takeIf { it.isNotBlank() }
@@ -913,6 +919,7 @@ private fun PlayerScreenRuntime.RenderPlayerControls(
                 flushWatchProgress()
                 args.onBack()
             },
+            onShareClick = { sharePlaybackLink() },
             onPartyClick = if (PartyRepository.available.collectAsStateWithLifecycle().value) {
                 { openPartyPanel() }
             } else {

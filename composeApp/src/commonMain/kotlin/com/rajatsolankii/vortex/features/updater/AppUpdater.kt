@@ -132,6 +132,10 @@ class AppUpdaterController internal constructor(
                     )
                 }
 
+                if (remoteNewer && !ignored) {
+                    postUpdateAvailableNotification(update.tag, update.title)
+                }
+
                 if (showNoUpdateFeedback && !remoteNewer) {
                     NuvioToastController.show(noUpdateMessage(channel))
                 }
@@ -280,8 +284,12 @@ class AppUpdaterController internal constructor(
         }
     }
 
+    /**
+     * Shows a fake "9.9.9" update (dialog, simulated download and notification) to preview the
+     * update flow. Debug builds expose it in Settings; release builds via vortex://debug/update-preview.
+     */
     fun showDebugTestUpdate() {
-        if (!AppUpdaterPlatform.isDebugBuild || !AppUpdaterPlatform.isSupported) return
+        if (!AppUpdaterPlatform.isSupported) return
 
         updateCheckJob?.cancel()
         downloadJob?.cancel()
@@ -289,7 +297,7 @@ class AppUpdaterController internal constructor(
             updateChannel = preferences.channel.value,
             update = AppUpdate(
                 tag = "9.9.9",
-                title = "Nuvio 9.9.9",
+                title = "Vortex 9.9.9",
                 notes = """
                     A local preview of the new update experience.
 
@@ -298,7 +306,7 @@ class AppUpdaterController internal constructor(
                     - Release notes live behind the info button.
                 """.trimIndent(),
                 releaseUrl = null,
-                assetName = "Nuvio-debug-preview.apk",
+                assetName = "Vortex-update-preview.apk",
                 assetUrl = "debug://update-preview",
                 assetSizeBytes = 185L * 1024L * 1024L,
             ),
@@ -306,6 +314,7 @@ class AppUpdaterController internal constructor(
             showDialog = true,
             isDebugTest = true,
         )
+        postUpdateAvailableNotification("9.9.9", "Vortex 9.9.9")
     }
 
     private fun runDebugDownloadTest() {

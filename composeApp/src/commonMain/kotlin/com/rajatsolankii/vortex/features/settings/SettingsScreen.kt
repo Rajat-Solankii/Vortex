@@ -381,8 +381,14 @@ fun SettingsScreen(
             onRequestedPageConsumed()
         }
 
+        val handlesOwnBack = screenActive && previousPage != null && (rootActionsEnabled || onExternalBack != null)
+        // Tell the tab bar a settings sub-page is open, so its Back (go to Home) stays out of the way.
+        androidx.compose.runtime.DisposableEffect(handlesOwnBack) {
+            if (handlesOwnBack) SettingsBackState.subPageOpen.value = true
+            onDispose { if (handlesOwnBack) SettingsBackState.subPageOpen.value = false }
+        }
         PlatformBackHandler(
-            enabled = screenActive && previousPage != null && (rootActionsEnabled || onExternalBack != null),
+            enabled = handlesOwnBack,
             onBack = ::navigateBack,
         )
 
@@ -924,7 +930,7 @@ private fun TabletSettingsScreen(
                 HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant)
 
                 Spacer(modifier = Modifier.height(10.dp))
-                SettingsCategory.entries.forEach { category ->
+                VortexVisibleSettingsCategories.forEach { category ->
                     SettingsSidebarItem(
                         label = stringResource(category.labelRes),
                         icon = category.icon,

@@ -17,7 +17,7 @@ on:
         default: false
 
 permissions:
-  contents: read
+  contents: write
 
 concurrency:
   group: vortex-release-${{ github.ref }}
@@ -189,6 +189,58 @@ jobs:
           else
             echo "is_release=false" >> "$GITHUB_OUTPUT"
           fi
+
+      - name: Check if version is already released on GitHub
+        id: version_check
+        if: success() && (github.event_name == 'push' || github.event_name == 'workflow_dispatch')
+        env:
+          VERSION_NAME: ${{ steps.metadata.outputs.version_name }}
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: |
+          TAG="v${VERSION_NAME}"
+          git fetch --tags origin 2>/dev/null || true
+          if gh api "repos/Rajat-Solankii/Vortex/releases/tags/$TAG" >/dev/null 2>&1 || git tag --list "$TAG" | grep -q "^$TAG$"; then
+            if git log -1 --pretty=%B | grep -qi "^release:"; then
+              echo "is_new_version=true" >> "$GITHUB_OUTPUT"
+              echo "Tag $TAG exists, but commit starts with 'release:' - updating the GitHub Release."
+            else
+              echo "is_new_version=false" >> "$GITHUB_OUTPUT"
+              echo "Tag $TAG already released - skipping GitHub Release."
+            fi
+          else
+            echo "is_new_version=true" >> "$GITHUB_OUTPUT"
+            echo "Tag $TAG does not exist - creating GitHub Release."
+          fi
+
+      # The in-app updater reads https://api.github.com/repos/Rajat-Solankii/Vortex/releases
+      # and installs the APK asset matching the device ABI (falls back to universal).
+      - name: Create GitHub Release
+        if: >
+          success() &&
+          steps.version_check.outputs.is_new_version == 'true' &&
+          (github.event_name == 'push' || github.event_name == 'workflow_dispatch')
+        uses: softprops/action-gh-release@v2
+        with:
+          repository: Rajat-Solankii/Vortex
+          token: ${{ secrets.RELEASE_REPO_TOKEN || secrets.GITHUB_TOKEN }}
+          tag_name: v${{ steps.metadata.outputs.version_name }}
+          target_commitish: ${{ github.sha }}
+          name: Vortex v${{ steps.metadata.outputs.version_name }}
+          body: |
+            ## What's new in v${{ steps.metadata.outputs.version_name }}
+            ${{ steps.metadata.outputs.changelog_text }}
+
+            ---
+            | APK | Devices |
+            |-----|---------|
+            | `*-arm64-v8a-*.apk` | **Recommended:** most modern phones |
+            | `*-universal-*.apk` | Works on all devices |
+            | `*-armeabi-v7a-*.apk` | Older 32-bit ARM phones |
+            | `*-x86_64-*.apk` / `*-x86-*.apk` | Emulators and Chromebooks |
+          files: androidApp/build/outputs/apk/full/release/*.apk
+          draft: false
+          prerelease: false
+          make_latest: true
 
       - name: Install Pyrofork for Telegram upload
         if: success() && (github.event_name == 'push' || github.event_name == 'workflow_dispatch')

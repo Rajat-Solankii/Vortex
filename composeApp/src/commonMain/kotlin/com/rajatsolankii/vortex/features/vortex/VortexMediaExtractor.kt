@@ -9,6 +9,9 @@ import com.rajatsolankii.vortex.features.streams.StreamSubtitle
 import kotlinx.atomicfu.locks.SynchronizedObject
 import kotlinx.atomicfu.locks.synchronized
 import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.CompletableDeferred
+import kotlinx.coroutines.Job
+import kotlinx.coroutines.joinAll
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.async
 import kotlinx.coroutines.channels.Channel
@@ -52,8 +55,10 @@ object VortexMediaExtractor {
     private const val HTTP_TIMEOUT_MS = 2_800L
     private const val PROXY_FETCH_TIMEOUT_MS = 2_200L
     private const val PROXY_BACKUP_GRACE_MS = 140L
-    private const val SNIFFER_HEAD_START_MS = 320L
-    private const val RACE_SNIFFER_HEAD_START_MS = 550L
+    // Parallel WebView sniffers in the multi-server race (the Android sniffer caps real WebViews).
+    private const val PARALLEL_SNIFF_WORKERS = 3
+    // Head start Servers 1 and 2 get before lower-priority servers join the race.
+    private const val TOP_TIER_GRACE_MS = 4_000L
     private const val SNIFFER_TIMEOUT_MS = 5_500L
     private const val TOTAL_SNIFF_BUDGET_MS = 12_000L
 
@@ -221,9 +226,11 @@ object VortexMediaExtractor {
 
         // Race direct HTTP extraction against WebView sniffing (HTTP gets a tiny head start)
         // so the very first .m3u8/.mp4 wins immediately instead of stalling sequentially on timeouts.
+        val strategy = VortexServers.serverFor(embedUrl)?.fetchStrategy ?: VortexFetchStrategy.HTTP_FIRST
         val winner = coroutineScope {
             val channel = Channel<Pair<String, VortexExtractedMedia>>(Channel.UNLIMITED)
             val httpJob = launch {
+                if (!strategy.triesHttp) return@launch
                 val res = runCatching {
                     withTimeoutOrNull(HTTP_TIMEOUT_MS) { extractViaHttp(embedUrl) }
                 }.onFailure { if (it is CancellationException) throw it }
@@ -231,7 +238,7 @@ object VortexMediaExtractor {
                 if (res != null) channel.trySend("HTTP" to res)
             }
             val sniffJob = launch {
-                delay(SNIFFER_HEAD_START_MS)
+                delay(strategy.snifferHeadStartMs)
                 val res = runCatching {
                     VortexPlatformSniffer.sniff(embedUrl, SNIFFER_TIMEOUT_MS)
                 }.onFailure { if (it is CancellationException) throw it }
@@ -265,11 +272,7 @@ object VortexMediaExtractor {
     ): VortexExtractedMedia? {
         val allSources = VortexServers.sourcesFor(target).filter { it.server !in excludedServers }
         if (allSources.isEmpty()) return null
-        val ordered = buildList {
-            allSources.firstOrNull { it.server == preferredServer }?.let(::add)
-            allSources.filter { it.server != preferredServer }.forEach(::add)
-        }
-        for (source in ordered) {
+        for (source in VortexServers.inPriorityOrder(allSources, preferredServer)) {
             cached(source.url)?.let { return it }
         }
         return null
@@ -284,13 +287,10 @@ object VortexMediaExtractor {
         preferredServer: VortexServer = VortexServers.preferredServer,
     ): VortexExtractedMedia? {
         cachedBestForTarget(target, preferredServer)?.let { return it }
-        val allSources = VortexServers.sourcesFor(target)
+        // Silent warmup is HTTP-only, so servers where HTTP never works are skipped.
+        val allSources = VortexServers.sourcesFor(target).filter { it.server.fetchStrategy.triesHttp }
         if (allSources.isEmpty()) return null
-        val ordered = buildList {
-            allSources.firstOrNull { it.server == VortexServer.SERVER2 }?.let(::add)
-            allSources.firstOrNull { it.server == preferredServer && it.server != VortexServer.SERVER2 }?.let(::add)
-            allSources.filter { it.server != preferredServer && it.server != VortexServer.SERVER2 }.forEach(::add)
-        }
+        val ordered = VortexServers.inPriorityOrder(allSources, preferredServer)
         val winner = coroutineScope {
             val channel = Channel<Pair<VortexEmbedSource, VortexExtractedMedia>>(Channel.UNLIMITED)
             val jobs = ordered.map { source ->
@@ -315,8 +315,11 @@ object VortexMediaExtractor {
     }
 
     /**
-     * Tries [preferredServer] and all alternate servers using fast parallel HTTP extraction first,
-     * then falls back to a bounded silent WebView sniffer budget across remaining servers.
+     * Finds a playable stream for [target], trying servers in [VortexServers.priorityOrder].
+     *
+     * Servers 1 and 2 (plus the viewer's own pick) start right away with HTTP and WebView in
+     * parallel. The other servers only join once those have all failed, or after
+     * [TOP_TIER_GRACE_MS], so a lower-priority server can't win just because it answered first.
      */
     suspend fun extractBestForTarget(
         target: VortexEmbedTarget,
@@ -326,91 +329,104 @@ object VortexMediaExtractor {
         val allSources = VortexServers.sourcesFor(target).filter { it.server !in excludedServers }
         if (allSources.isEmpty()) return null
 
-        val ordered = buildList {
-            allSources.firstOrNull { it.server == preferredServer }?.let(::add)
-            allSources.filter { it.server != preferredServer }.forEach(::add)
-        }
+        // Series stick to the server that played the last episode: it goes first, alone, and the
+        // others only join if it fails. An explicit pick (a non-default preferredServer) wins.
+        val sticky = VortexServers.stickyServerFor(target)?.takeIf { it !in excludedServers }
+        val explicitPick = preferredServer != VortexServers.preferredServer
+        val leadServer = if (!explicitPick && sticky != null) sticky else preferredServer
+        val ordered = VortexServers.inPriorityOrder(allSources, leadServer)
+        val topTierServers = if (!explicitPick && sticky != null) setOf(sticky) else VortexServers.topTier(preferredServer)
+        val (topTier, others) = ordered.partition { it.server in topTierServers }
 
-        // Cached result first so already-resolved servers start instantaneously.
-        for (source in ordered) {
-            cached(source.url)?.let { hit ->
-                VortexServers.preferredServer = source.server
-                return hit
-            }
-        }
+        // A cached top-tier result starts instantly.
+        topTier.firstNotNullOfOrNull { cached(it.url) }?.let { return it }
 
-        // Pipeline HTTP race and WebView sniffer concurrently inside one winner channel:
-        // HTTP starts immediately across fast servers, and WebView sniffing joins at 450ms
-        // so the fastest .m3u8/.mp4 from ANY server launches ExoPlayer immediately.
-        val httpPriorityOrder = ordered
-            .filter { it.server != VortexServer.SERVER4 }
-            .sortedBy { serverScore(it.server) }
-            .ifEmpty { ordered }
-        val sniffOrder = buildList {
-            val ranked = ordered.sortedBy {
-                if (it.server == preferredServer) -1.0 else serverScore(it.server)
-            }
-            for (srv in ranked) {
-                if (srv.server != VortexServer.SERVER4) add(srv)
-            }
-            ranked.firstOrNull { it.server == VortexServer.SERVER4 }?.let(::add)
-        }
         val winner = coroutineScope {
             val channel = Channel<Triple<VortexEmbedSource, VortexExtractedMedia, String>>(Channel.UNLIMITED)
-            val httpJobs = httpPriorityOrder.map { source ->
-                source to launch {
-                    val mark = clock.markNow()
-                    val res = runCatching {
-                        withTimeoutOrNull(HTTP_TIMEOUT_MS) {
-                            extractViaHttp(source.url)
-                        }
-                    }.onFailure { if (it is CancellationException) throw it }
-                        .getOrNull()
-                    val elapsedMs = mark.elapsedNow().inWholeMilliseconds
-                    if (res != null) {
-                        recordServerOutcome(source.server, succeeded = true, durationMs = elapsedMs)
-                        channel.trySend(Triple(source, res, "HTTP (${elapsedMs}ms)"))
-                    } else {
-                        recordServerOutcome(source.server, succeeded = false, durationMs = elapsedMs)
-                    }
+
+            suspend fun tryHttp(source: VortexEmbedSource): Boolean {
+                val mark = clock.markNow()
+                val res = runCatching {
+                    withTimeoutOrNull(HTTP_TIMEOUT_MS) { extractViaHttp(source.url) }
+                }.onFailure { if (it is CancellationException) throw it }
+                    .getOrNull()
+                val elapsedMs = mark.elapsedNow().inWholeMilliseconds
+                recordServerOutcome(source.server, succeeded = res != null, durationMs = elapsedMs)
+                if (res != null) channel.trySend(Triple(source, res, "HTTP (${elapsedMs}ms)"))
+                return res != null
+            }
+
+            suspend fun trySniff(source: VortexEmbedSource): Boolean {
+                val mark = clock.markNow()
+                val sniffed = runCatching {
+                    VortexPlatformSniffer.sniff(source.url, SNIFFER_TIMEOUT_MS)
+                }.onFailure { if (it is CancellationException) throw it }
+                    .getOrNull()
+                val elapsedMs = mark.elapsedNow().inWholeMilliseconds
+                recordServerOutcome(source.server, succeeded = sniffed != null, durationMs = elapsedMs)
+                if (sniffed != null) channel.trySend(Triple(source, sniffed, "WebView sniffer (${elapsedMs}ms)"))
+                return sniffed != null
+            }
+
+            // Opens once every top-tier attempt has failed.
+            val topTierFailed = CompletableDeferred<Unit>()
+            val gateLock = SynchronizedObject()
+            var pendingTopTier = topTier.size + topTier.count { it.server.fetchStrategy.triesHttp }
+            fun topTierAttemptFailed() {
+                val left = synchronized(gateLock) { --pendingTopTier }
+                if (left <= 0) topTierFailed.complete(Unit)
+            }
+            if (pendingTopTier == 0) topTierFailed.complete(Unit)
+
+            val jobs = mutableListOf<Job>()
+            topTier.forEach { source ->
+                if (source.server.fetchStrategy.triesHttp) {
+                    jobs += launch { if (!tryHttp(source)) topTierAttemptFailed() }
+                }
+                jobs += launch {
+                    delay(source.server.fetchStrategy.snifferHeadStartMs)
+                    val ok = withTimeoutOrNull(TOTAL_SNIFF_BUDGET_MS) { trySniff(source) } == true
+                    if (!ok) topTierAttemptFailed()
                 }
             }
-            val sniffJob = launch {
-                delay(RACE_SNIFFER_HEAD_START_MS)
-                withTimeoutOrNull(TOTAL_SNIFF_BUDGET_MS) {
-                    for (source in sniffOrder) {
-                        currentCoroutineContext().ensureActive()
-                        val mark = clock.markNow()
-                        val sniffed = runCatching {
-                            VortexPlatformSniffer.sniff(source.url, SNIFFER_TIMEOUT_MS)
-                        }.onFailure { if (it is CancellationException) throw it }
-                            .getOrNull()
-                        val elapsedMs = mark.elapsedNow().inWholeMilliseconds
-                        if (sniffed != null) {
-                            recordServerOutcome(source.server, succeeded = true, durationMs = elapsedMs)
-                            channel.trySend(Triple(source, sniffed, "WebView sniffer (${elapsedMs}ms)"))
-                            break
-                        } else {
-                            recordServerOutcome(source.server, succeeded = false, durationMs = elapsedMs)
+            if (others.isNotEmpty()) {
+                jobs += launch {
+                    withTimeoutOrNull(TOP_TIER_GRACE_MS) { topTierFailed.await() }
+                    log.d { "Top-tier servers not ready, widening to ${others.map { it.server.displayName }}" }
+                    others.filter { it.server.fetchStrategy.triesHttp }.forEach { source ->
+                        launch { tryHttp(source) }
+                    }
+                    // Remaining servers are sniffed a few at a time, in priority order.
+                    val queue = Channel<VortexEmbedSource>(Channel.UNLIMITED)
+                    others.forEach { queue.trySend(it) }
+                    queue.close()
+                    withTimeoutOrNull(TOTAL_SNIFF_BUDGET_MS) {
+                        coroutineScope {
+                            repeat(PARALLEL_SNIFF_WORKERS.coerceAtMost(others.size)) {
+                                launch {
+                                    for (source in queue) {
+                                        currentCoroutineContext().ensureActive()
+                                        if (trySniff(source)) break
+                                    }
+                                }
+                            }
                         }
                     }
                 }
             }
             launch {
-                httpJobs.forEach { (_, job) -> job.join() }
-                sniffJob.join()
+                jobs.joinAll()
                 channel.close()
             }
             val found = channel.receiveCatching().getOrNull()
-            httpJobs.forEach { (_, job) -> if (job.isActive) job.cancel() }
-            if (sniffJob.isActive) sniffJob.cancel()
+            jobs.forEach { if (it.isActive) it.cancel() }
             found
-        } ?: return null
+        } ?: return others.firstNotNullOfOrNull { cached(it.url) }
 
         val (source, extracted, how) = winner
-        log.i { "Fastest winner ${source.server.displayName} via $how: type=${extracted.streamType}" }
+        log.i { "Winner ${source.server.displayName} via $how: type=${extracted.streamType}" }
         remember(source.url, extracted)
-        VortexServers.preferredServer = source.server
+        VortexServers.rememberSticky(target, source.server)
         return extracted
     }
 
@@ -421,7 +437,6 @@ object VortexMediaExtractor {
     suspend fun resolveStreamItem(stream: StreamItem, forceRefresh: Boolean = false): StreamItem? {
         val embedUrl = stream.playableDirectUrl?.takeIf(::isResolvableUrl) ?: return null
         val extracted = extract(embedUrl, forceRefresh = forceRefresh) ?: return null
-        extracted.server?.let { VortexServers.preferredServer = it }
         return applyExtractedMedia(stream, extracted)
     }
 

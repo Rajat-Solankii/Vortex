@@ -21,6 +21,8 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.lazy.LazyRow
+import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.lazy.LazyListState
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.lazy.rememberLazyListState
@@ -164,6 +166,20 @@ fun SubtitleModal(
         }
     }
 
+    val onLanguageClick: (String) -> Unit = { key ->
+        activeLanguageKey = key
+        val availableOptions = buildSubtitleSelectionOptions(key, subtitleTracks, addonSubtitles)
+        pendingOptionId = playbackOptionId?.takeIf { id -> availableOptions.any { it.id == id } }
+        if (key == SubtitleOffLanguageKey) onBuiltInTrackSelected(-1)
+    }
+    val onOptionClick: (SubtitleSelectionOption) -> Unit = { option ->
+        pendingOptionId = option.id
+        when (option) {
+            is SubtitleSelectionOption.BuiltIn -> onBuiltInTrackSelected(option.track.index)
+            is SubtitleSelectionOption.Addon -> onAddonSubtitleSelected(option.subtitle)
+        }
+    }
+
     PlayerOverlayScaffold(
         visible = visible,
         onDismiss = onDismiss,
@@ -172,6 +188,130 @@ fun SubtitleModal(
     ) {
         BoxWithConstraints(modifier = Modifier.fillMaxSize()) {
             val railMaxHeight = (maxHeight - 72.dp).coerceAtLeast(120.dp)
+
+            if (maxWidth < 600.dp) {
+                // Portrait / narrow: title, language chips, then the subtitle list (or style).
+                var showStyle by remember(visible) { mutableStateOf(false) }
+                Column(
+                    modifier = Modifier
+                        .fillMaxSize()
+                        .clickable(enabled = false) {},
+                ) {
+                    Row(verticalAlignment = Alignment.CenterVertically) {
+                        Text(
+                            text = stringResource(Res.string.compose_player_subtitles),
+                            color = Color.White,
+                            style = MaterialTheme.typography.headlineSmall,
+                            modifier = Modifier.weight(1f),
+                        )
+                        if (styleVisible) {
+                            Text(
+                                text = if (showStyle) {
+                                    stringResource(Res.string.compose_player_subtitles)
+                                } else {
+                                    stringResource(Res.string.compose_player_style)
+                                },
+                                color = Color.White,
+                                style = MaterialTheme.typography.labelLarge,
+                                modifier = Modifier
+                                    .clip(RoundedCornerShape(50))
+                                    .background(Color.White.copy(alpha = 0.14f))
+                                    .clickable { showStyle = !showStyle }
+                                    .padding(horizontal = 14.dp, vertical = 7.dp),
+                            )
+                        }
+                    }
+                    Text(
+                        text = stringResource(Res.string.compose_player_languages),
+                        color = Color.White.copy(alpha = 0.7f),
+                        style = MaterialTheme.typography.labelLarge,
+                        modifier = Modifier.padding(top = 14.dp, bottom = 4.dp),
+                    )
+                    LazyRow(
+                        state = languageListState,
+                        horizontalArrangement = Arrangement.spacedBy(8.dp),
+                        contentPadding = PaddingValues(vertical = 4.dp),
+                    ) {
+                        items(languageItems, key = { it.key }) { item ->
+                            Box(modifier = Modifier.widthIn(min = 96.dp, max = 220.dp)) {
+                                SubtitleLanguageRow(
+                                    item = item,
+                                    selected = item.key == activeLanguageKey,
+                                    onClick = { onLanguageClick(item.key) },
+                                )
+                            }
+                        }
+                    }
+                    if (showStyle && styleVisible) {
+                        Column(
+                            modifier = Modifier
+                                .padding(top = 12.dp)
+                                .weight(1f)
+                                .fillMaxWidth()
+                                .verticalScroll(rememberScrollState()),
+                        ) {
+                            SubtitleStylePanel(
+                                style = subtitleStyle,
+                                subtitleDelayMs = subtitleDelayMs,
+                                selectedAddonSubtitle = effectiveSelectedAddonSubtitle,
+                                subtitleAutoSyncState = subtitleAutoSyncState,
+                                isCompact = true,
+                                showHeader = false,
+                                onStyleChanged = onStyleChanged,
+                                onSubtitleDelayChanged = onSubtitleDelayChanged,
+                                onSubtitleDelayReset = onSubtitleDelayReset,
+                                onAutoSyncCapture = onAutoSyncCapture,
+                                onAutoSyncCueSelected = onAutoSyncCueSelected,
+                                onAutoSyncReload = onAutoSyncReload,
+                            )
+                        }
+                    } else {
+                        Text(
+                            text = stringResource(Res.string.compose_player_subtitles),
+                            color = Color.White.copy(alpha = 0.7f),
+                            style = MaterialTheme.typography.labelLarge,
+                            modifier = Modifier.padding(top = 14.dp, bottom = 4.dp),
+                        )
+                        Box(modifier = Modifier.weight(1f).fillMaxWidth()) {
+                            when {
+                                options.isEmpty() -> when (
+                                    subtitleOptionsRailEmptyContent(
+                                        selectedLanguageKey = activeLanguageKey,
+                                        hasAvailableLanguages = languageItems.size > 1,
+                                        isLoadingAddonSubtitles = isLoadingAddonSubtitles,
+                                    )
+                                ) {
+                                    SubtitleOptionsRailEmptyContent.NONE ->
+                                        SubtitleRailEmptyState(text = stringResource(Res.string.compose_player_none))
+                                    SubtitleOptionsRailEmptyContent.LOADING ->
+                                        PlayerModalLoading(modifier = Modifier.padding(vertical = 24.dp))
+                                    SubtitleOptionsRailEmptyContent.FETCH ->
+                                        SubtitleRailEmptyState(
+                                            text = stringResource(Res.string.compose_player_fetch_subtitles),
+                                            onClick = onFetchAddonSubtitles,
+                                        )
+                                }
+                                else -> LazyColumn(
+                                    state = optionsListState,
+                                    modifier = Modifier.fillMaxSize(),
+                                    verticalArrangement = Arrangement.spacedBy(4.dp),
+                                    contentPadding = PaddingValues(vertical = 8.dp),
+                                ) {
+                                    items(keyedOptions, key = { it.lazyKey }) { keyedOption ->
+                                        val option = keyedOption.value
+                                        SubtitleOptionRow(
+                                            option = option,
+                                            selected = option.id == selectedOptionId,
+                                            onClick = { onOptionClick(option) },
+                                        )
+                                    }
+                                }
+                            }
+                        }
+                    }
+                }
+                return@BoxWithConstraints
+            }
 
             Column(
                 modifier = Modifier.align(Alignment.BottomStart),

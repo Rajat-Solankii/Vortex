@@ -35,6 +35,7 @@ internal actual fun VortexEmbedWebView(
     onLoadingChange: (Boolean) -> Unit,
     onBlocked: () -> Unit,
     onError: ((String) -> Unit)?,
+    controller: VortexWebVideoController?,
 ) {
     val context = LocalContext.current
     val currentOnLoadingChange by rememberUpdatedState(onLoadingChange)
@@ -42,9 +43,11 @@ internal actual fun VortexEmbedWebView(
     val currentOnError by rememberUpdatedState(onError)
     val embedHost = remember(url) { VortexAdShield.hostOf(url) }
     val holder = remember { arrayOfNulls<WebView>(1) }
+    val bridge = remember(url, controller) { controller?.let(::VortexWebVideoBridge) }
 
     DisposableEffect(url) {
         onDispose {
+            bridge?.release()
             holder[0]?.apply {
                 stopLoading()
                 clearHistory()
@@ -152,6 +155,9 @@ internal actual fun VortexEmbedWebView(
                         }
                     }
                 }
+
+                // Must be installed before the first load so the script reaches every frame.
+                if (bridge != null && !bridge.install(this)) controller?.markBridgeUnavailable()
 
                 val refererHeader = VortexMediaExtractor.originOf(url)?.let { mapOf("Referer" to "$it/") }.orEmpty()
                 loadUrl(url, refererHeader)

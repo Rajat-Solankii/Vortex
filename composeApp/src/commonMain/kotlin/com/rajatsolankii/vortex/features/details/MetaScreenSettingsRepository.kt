@@ -137,6 +137,8 @@ private data class StoredMetaScreenSettingsPayload(
     val showOverallRatings: Boolean = true,
     @SerialName("episode_ratings_visibility")
     val episodeRatingsVisibility: String = EpisodeRatingsVisibility.SHOW_ALL.name,
+    @SerialName("layout_version")
+    val layoutVersion: Int = 0,
 )
 
 private data class MetaScreenSectionDefinition(
@@ -146,11 +148,14 @@ private data class MetaScreenSectionDefinition(
 )
 
 object MetaScreenSettingsRepository {
+    /** Bump when the default section order changes so saved layouts adopt it once. */
+    private const val CURRENT_LAYOUT_VERSION = 1
     private val json = Json {
         ignoreUnknownKeys = true
         encodeDefaults = true
     }
 
+    // Default order: seasons & episodes, trailers, ..., cast, then network/production last.
     private val definitions = listOf(
         MetaScreenSectionDefinition(
             key = MetaScreenSectionKey.ACTIONS,
@@ -163,19 +168,9 @@ object MetaScreenSettingsRepository {
             descriptionRes = Res.string.meta_section_overview_description,
         ),
         MetaScreenSectionDefinition(
-            key = MetaScreenSectionKey.PRODUCTION,
-            titleRes = Res.string.meta_section_production_title,
-            descriptionRes = Res.string.meta_section_production_description,
-        ),
-        MetaScreenSectionDefinition(
-            key = MetaScreenSectionKey.CAST,
-            titleRes = Res.string.settings_meta_cast,
-            descriptionRes = Res.string.meta_section_cast_description,
-        ),
-        MetaScreenSectionDefinition(
-            key = MetaScreenSectionKey.COMMENTS,
-            titleRes = Res.string.settings_meta_comments,
-            descriptionRes = Res.string.meta_section_comments_description,
+            key = MetaScreenSectionKey.EPISODES,
+            titleRes = Res.string.settings_meta_episodes,
+            descriptionRes = Res.string.meta_section_episodes_description,
         ),
         MetaScreenSectionDefinition(
             key = MetaScreenSectionKey.TRAILERS,
@@ -183,9 +178,9 @@ object MetaScreenSettingsRepository {
             descriptionRes = Res.string.meta_section_trailers_description,
         ),
         MetaScreenSectionDefinition(
-            key = MetaScreenSectionKey.EPISODES,
-            titleRes = Res.string.settings_meta_episodes,
-            descriptionRes = Res.string.meta_section_episodes_description,
+            key = MetaScreenSectionKey.COMMENTS,
+            titleRes = Res.string.settings_meta_comments,
+            descriptionRes = Res.string.meta_section_comments_description,
         ),
         MetaScreenSectionDefinition(
             key = MetaScreenSectionKey.DETAILS,
@@ -201,6 +196,16 @@ object MetaScreenSettingsRepository {
             key = MetaScreenSectionKey.MORE_LIKE_THIS,
             titleRes = Res.string.meta_section_more_like_this_title,
             descriptionRes = Res.string.meta_section_more_like_this_description,
+        ),
+        MetaScreenSectionDefinition(
+            key = MetaScreenSectionKey.CAST,
+            titleRes = Res.string.settings_meta_cast,
+            descriptionRes = Res.string.meta_section_cast_description,
+        ),
+        MetaScreenSectionDefinition(
+            key = MetaScreenSectionKey.PRODUCTION,
+            titleRes = Res.string.meta_section_production_title,
+            descriptionRes = Res.string.meta_section_production_description,
         ),
     )
 
@@ -243,6 +248,12 @@ object MetaScreenSettingsRepository {
                     val key = runCatching { MetaScreenSectionKey.valueOf(item.key) }.getOrNull() ?: return@mapNotNull null
                     key to item
                 }.toMap().toMutableMap()
+                if (parsed.layoutVersion < CURRENT_LAYOUT_VERSION) {
+                    // Move saved layouts to the new default order once; on/off choices are kept.
+                    preferences = preferences.mapValues { (key, pref) ->
+                        pref.copy(order = definitions.indexOfFirst { it.key == key })
+                    }.toMutableMap()
+                }
             }
         }
 
@@ -493,6 +504,7 @@ object MetaScreenSettingsRepository {
                     posterTransitionEnabled = posterTransitionEnabled,
                     showOverallRatings = showOverallRatings,
                     episodeRatingsVisibility = episodeRatingsVisibility.name,
+                    layoutVersion = CURRENT_LAYOUT_VERSION,
                 ),
             ),
         )

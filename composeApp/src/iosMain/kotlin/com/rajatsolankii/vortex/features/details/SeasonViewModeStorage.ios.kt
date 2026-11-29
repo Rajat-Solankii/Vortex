@@ -16,4 +16,11 @@ actual object SeasonViewModeStorage {
             forKey = ProfileScopedKey.of(key),
         )
     }
+
+    actual fun loadRaw(key: String): String? =
+        NSUserDefaults.standardUserDefaults.stringForKey(ProfileScopedKey.of(key))
+
+    actual fun saveRaw(key: String, value: String) {
+        NSUserDefaults.standardUserDefaults.setObject(value, forKey = ProfileScopedKey.of(key))
+    }
 }
