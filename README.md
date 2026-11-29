@@ -1,7 +1,5 @@
 <div align="center">
 
-  <img src="assets/brand/vortex-logo.jpg" alt="Vortex" width="320" />
-
   <p>
     <b>Vortex — Open-Source Cross-Platform Media Client</b>
     <br />
@@ -40,72 +38,7 @@ In accordance with **Sections 4, 5, and 7 of the GNU General Public License v3.0
 - **Library & Profiles:** Local profile creation and switching, Library, Continue Watching, and tracker sync with **Trakt**, **Simkl**, and **MDBList**.
 - **Adaptive Media Player:** Hardware/software playback with portrait companion controls, resize/zoom modes, multi-source fallback, and sandboxed web embed support.
 - **Automated CI Releases:** Pushes to `main` build verified signed `fullRelease` APKs via GitHub Actions.
-
----
-
-## Architecture & Downstream Key Files
-
-| Area | Path |
-| --- | --- |
-| Android build & `com.rajatsolankii.vortex` flavor config | [`androidApp/build.gradle.kts`](./androidApp/build.gradle.kts) |
-| Vortex metadata proxy client | [`composeApp/src/commonMain/kotlin/com/rajatsolankii/vortex/features/vortex/VortexApi.kt`](./composeApp/src/commonMain/kotlin/com/rajatsolankii/vortex/features/vortex/VortexApi.kt) |
-| Built-in catalog & source module | [`composeApp/src/commonMain/kotlin/com/rajatsolankii/vortex/features/vortex/VortexBuiltinAddon.kt`](./composeApp/src/commonMain/kotlin/com/rajatsolankii/vortex/features/vortex/VortexBuiltinAddon.kt) |
-| Server definitions & fallback routing | [`composeApp/src/commonMain/kotlin/com/rajatsolankii/vortex/features/vortex/VortexServers.kt`](./composeApp/src/commonMain/kotlin/com/rajatsolankii/vortex/features/vortex/VortexServers.kt) |
-| Media extraction & embed player shield | [`VortexMediaExtractor.kt`](./composeApp/src/commonMain/kotlin/com/rajatsolankii/vortex/features/vortex/VortexMediaExtractor.kt) · [`VortexAdShield.kt`](./composeApp/src/commonMain/kotlin/com/rajatsolankii/vortex/features/vortex/VortexAdShield.kt) · [`VortexEmbedPlayer.kt`](./composeApp/src/commonMain/kotlin/com/rajatsolankii/vortex/features/vortex/VortexEmbedPlayer.kt) |
-| Portrait companion player UI | [`PlayerPortraitCompanion.kt`](./composeApp/src/commonMain/kotlin/com/rajatsolankii/vortex/features/player/PlayerPortraitCompanion.kt) |
-| Network reachability probe | [`NetworkStatusRepository.kt`](./composeApp/src/commonMain/kotlin/com/rajatsolankii/vortex/core/network/NetworkStatusRepository.kt) |
-| CI release & Telegram publisher | [`.github/workflows/vortex-release.yml`](./.github/workflows/vortex-release.yml) |
-
----
-
-## Build From Source
-
-```bash
-git clone https://github.com/Rajat-Solankii/Vortex.git
-cd Vortex
-```
-
-### Android
-
-Requires Android Studio / Android SDK and JDK 17+.
-
-```bash
-# Debug APK
-./gradlew :androidApp:assembleFullDebug
-
-# Release APKs (uses VORTEX_RELEASE_* signing config from local.properties)
-./gradlew :androidApp:assembleFullRelease
-```
-
-Optional API keys & signing properties can be configured in your local gitignored `local.properties` file:
-
-```properties
-VORTEX_RELEASE_STORE_FILE=path/to/keystore.jks
-VORTEX_RELEASE_STORE_PASSWORD=...
-VORTEX_RELEASE_KEY_ALIAS=...
-VORTEX_RELEASE_KEY_PASSWORD=...
-
-VORTEX_API_HOST=https://your-vortex-api-host
-TRAKT_CLIENT_ID=...
-SIMKL_CLIENT_ID=...
-MDBLIST_CLIENT_ID=...
-```
-
-### iOS
-
-Requires macOS and Xcode:
-
-```bash
-env VORTEX_IOS_DISTRIBUTION=full xcodebuild \
-  -project iosApp/iosApp.xcodeproj \
-  -scheme iosApp \
-  -configuration Debug \
-  -sdk iphonesimulator \
-  -derivedDataPath build/ios-derived-full-simulator \
-  CODE_SIGNING_ALLOWED=NO \
-  build
-```
-
+  
 ---
 
 ## Legal & Disclaimer
