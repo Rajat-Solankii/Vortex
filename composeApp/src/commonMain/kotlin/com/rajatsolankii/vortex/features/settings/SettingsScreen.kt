@@ -64,27 +64,13 @@ import com.rajatsolankii.vortex.features.addons.enabledAddons
 import com.rajatsolankii.vortex.features.addons.firstEnabledManifestError
 import com.rajatsolankii.vortex.features.addons.hasPendingEnabledManifests
 import com.rajatsolankii.vortex.features.addons.isWaitingForFirstEnabledManifest
-import com.rajatsolankii.vortex.features.debrid.DebridSettings
-import com.rajatsolankii.vortex.features.debrid.DebridSettingsRepository
 import com.rajatsolankii.vortex.features.home.HomeCatalogSettingsItem
 import com.rajatsolankii.vortex.features.home.HomeCatalogSettingsRepository
 import com.rajatsolankii.vortex.features.home.buildAddonCatalogRefreshSignature
-import com.rajatsolankii.vortex.features.mdblist.MdbListSettings
-import com.rajatsolankii.vortex.features.mdblist.MdbListSettingsRepository
-import com.rajatsolankii.vortex.features.mdblist.MdbListTracker
 import com.rajatsolankii.vortex.features.notifications.EpisodeReleaseNotificationsRepository
 import com.rajatsolankii.vortex.features.notifications.EpisodeReleaseNotificationsUiState
 
 import com.rajatsolankii.vortex.features.profiles.ProfileRepository
-import com.rajatsolankii.vortex.features.simkl.SimklAuthRepository
-import com.rajatsolankii.vortex.features.simkl.SimklAuthUiState
-import com.rajatsolankii.vortex.features.trakt.TraktAuthUiState
-import com.rajatsolankii.vortex.features.trakt.TraktAuthRepository
-import com.rajatsolankii.vortex.features.trakt.TraktCommentsSettings
-import com.rajatsolankii.vortex.features.tracking.TrackingSettingsRepository
-import com.rajatsolankii.vortex.features.tracking.TrackingSettingsUiState
-import com.rajatsolankii.vortex.features.tmdb.TmdbSettings
-import com.rajatsolankii.vortex.features.tmdb.TmdbSettingsRepository
 import com.rajatsolankii.vortex.features.watchprogress.ContinueWatchingPreferencesRepository
 import com.rajatsolankii.vortex.features.watchprogress.ContinueWatchingPreferencesUiState
 import com.rajatsolankii.vortex.navigation.LocalUseNativeNavigation
@@ -121,8 +107,6 @@ private fun SettingsPage.isEnabledByPolicy(): Boolean =
         SettingsPage.ContentDiscovery,
         SettingsPage.MediaServers,
         SettingsPage.MediaServer,
-        SettingsPage.Debrid,
-        SettingsPage.TmdbEnrichment,
         -> false
         else -> true
     }
@@ -186,38 +170,6 @@ fun SettingsScreen(
         val onAppIconSelected: (AppIconOption) -> Unit = { icon ->
             appIconScope.launch { AppIconRepository.select(icon) }
         }
-        val tmdbSettings by remember {
-            TmdbSettingsRepository.ensureLoaded()
-            TmdbSettingsRepository.uiState
-        }.collectAsStateWithLifecycle()
-        val mdbListSettings by remember {
-            MdbListSettingsRepository.ensureLoaded()
-            MdbListSettingsRepository.uiState
-        }.collectAsStateWithLifecycle()
-        val debridSettings by remember {
-            DebridSettingsRepository.ensureLoaded()
-            DebridSettingsRepository.uiState
-        }.collectAsStateWithLifecycle()
-        val traktAuthUiState by remember {
-            TraktAuthRepository.ensureLoaded()
-            TraktAuthRepository.uiState
-        }.collectAsStateWithLifecycle()
-        val simklAuthUiState by remember {
-            SimklAuthRepository.ensureLoaded()
-            SimklAuthRepository.uiState
-        }.collectAsStateWithLifecycle()
-        val traktCommentsEnabled by remember {
-            TraktCommentsSettings.ensureLoaded()
-            TraktCommentsSettings.enabled
-        }.collectAsStateWithLifecycle()
-        val mdbListConnected by remember {
-            MdbListTracker.ensureLoaded()
-            MdbListTracker.isAuthenticated
-        }.collectAsStateWithLifecycle()
-        val trackingSettingsUiState by remember {
-            TrackingSettingsRepository.ensureLoaded()
-            TrackingSettingsRepository.uiState
-        }.collectAsStateWithLifecycle()
         val addonsUiState by remember {
             AddonRepository.initialize()
             AddonRepository.uiState
@@ -413,14 +365,6 @@ fun SettingsScreen(
                         selectedAppLanguage = selectedAppLanguage,
                         onAppLanguageSelected = ThemeSettingsRepository::setAppLanguage,
                         episodeReleaseNotificationsUiState = episodeReleaseNotificationsUiState,
-                        tmdbSettings = tmdbSettings,
-                        mdbListSettings = mdbListSettings,
-                        debridSettings = debridSettings,
-                        traktAuthUiState = traktAuthUiState,
-                        simklAuthUiState = simklAuthUiState,
-                        traktCommentsEnabled = traktCommentsEnabled,
-                        mdbListConnected = mdbListConnected,
-                        trackingSettingsUiState = trackingSettingsUiState,
                         homescreenHeroEnabled = homescreenSettingsUiState.heroEnabled,
                         homescreenShowCatalogType = homescreenSettingsUiState.showCatalogType,
                         homescreenHideUnreleasedContent = homescreenSettingsUiState.hideUnreleasedContent,
@@ -457,14 +401,6 @@ fun SettingsScreen(
                         selectedAppLanguage = selectedAppLanguage,
                         onAppLanguageSelected = ThemeSettingsRepository::setAppLanguage,
                         episodeReleaseNotificationsUiState = episodeReleaseNotificationsUiState,
-                        tmdbSettings = tmdbSettings,
-                        mdbListSettings = mdbListSettings,
-                        debridSettings = debridSettings,
-                        traktAuthUiState = traktAuthUiState,
-                        simklAuthUiState = simklAuthUiState,
-                        traktCommentsEnabled = traktCommentsEnabled,
-                        mdbListConnected = mdbListConnected,
-                        trackingSettingsUiState = trackingSettingsUiState,
                         homescreenHeroEnabled = homescreenSettingsUiState.heroEnabled,
                         homescreenShowCatalogType = homescreenSettingsUiState.showCatalogType,
                         homescreenHideUnreleasedContent = homescreenSettingsUiState.hideUnreleasedContent,
@@ -513,14 +449,6 @@ private fun MobileSettingsScreen(
     selectedAppLanguage: AppLanguage,
     onAppLanguageSelected: (AppLanguage) -> Unit,
     episodeReleaseNotificationsUiState: EpisodeReleaseNotificationsUiState,
-    tmdbSettings: TmdbSettings,
-    mdbListSettings: MdbListSettings,
-    debridSettings: DebridSettings,
-    traktAuthUiState: TraktAuthUiState,
-    simklAuthUiState: SimklAuthUiState,
-    traktCommentsEnabled: Boolean,
-    mdbListConnected: Boolean,
-    trackingSettingsUiState: TrackingSettingsUiState,
     homescreenHeroEnabled: Boolean,
     homescreenShowCatalogType: Boolean,
     homescreenHideUnreleasedContent: Boolean,
@@ -765,36 +693,12 @@ private fun MobileSettingsScreen(
                     isCatalogLoading = homescreenCatalogLoading,
                     catalogErrorMessage = homescreenCatalogErrorMessage,
                 )
+                SettingsPage.Sources -> sourcesSettingsContent(isTablet = false)
+                SettingsPage.Taste -> tasteSettingsContent(isTablet = false)
+                SettingsPage.GenreRows -> genreRowsSettingsContent(isTablet = false)
                 SettingsPage.MetaScreen -> metaScreenSettingsContent(
                     isTablet = false,
                     uiState = metaScreenSettingsUiState,
-                )
-                SettingsPage.Integrations -> integrationsContent(
-                    isTablet = false,
-                    onTmdbClick = { onPageChange(SettingsPage.TmdbEnrichment) },
-                    onMdbListClick = { onPageChange(SettingsPage.MdbListRatings) },
-                    onDebridClick = { onPageChange(SettingsPage.Debrid) },
-                )
-                SettingsPage.TmdbEnrichment -> tmdbSettingsContent(
-                    isTablet = false,
-                    settings = tmdbSettings,
-                )
-                SettingsPage.MdbListRatings -> mdbListSettingsContent(
-                    isTablet = false,
-                    settings = mdbListSettings,
-                )
-                SettingsPage.Debrid -> debridSettingsContent(
-                    isTablet = false,
-                    settings = debridSettings,
-                )
-                SettingsPage.TraktAuthentication -> trackingSettingsContent(
-                    isTablet = false,
-                    traktUiState = traktAuthUiState,
-                    simklUiState = simklAuthUiState,
-                    settingsUiState = trackingSettingsUiState,
-                    commentsEnabled = traktCommentsEnabled,
-                    mdbListConnected = mdbListConnected,
-                    onCommentsEnabledChange = TraktCommentsSettings::setEnabled,
                 )
             }
         }
@@ -862,14 +766,6 @@ private fun TabletSettingsScreen(
     selectedAppLanguage: AppLanguage,
     onAppLanguageSelected: (AppLanguage) -> Unit,
     episodeReleaseNotificationsUiState: EpisodeReleaseNotificationsUiState,
-    tmdbSettings: TmdbSettings,
-    mdbListSettings: MdbListSettings,
-    debridSettings: DebridSettings,
-    traktAuthUiState: TraktAuthUiState,
-    simklAuthUiState: SimklAuthUiState,
-    traktCommentsEnabled: Boolean,
-    mdbListConnected: Boolean,
-    trackingSettingsUiState: TrackingSettingsUiState,
     homescreenHeroEnabled: Boolean,
     homescreenShowCatalogType: Boolean,
     homescreenHideUnreleasedContent: Boolean,
@@ -1167,36 +1063,12 @@ private fun TabletSettingsScreen(
                         isCatalogLoading = homescreenCatalogLoading,
                         catalogErrorMessage = homescreenCatalogErrorMessage,
                     )
+                    SettingsPage.Sources -> sourcesSettingsContent(isTablet = true)
+                    SettingsPage.Taste -> tasteSettingsContent(isTablet = true)
+                    SettingsPage.GenreRows -> genreRowsSettingsContent(isTablet = true)
                     SettingsPage.MetaScreen -> metaScreenSettingsContent(
                         isTablet = true,
                         uiState = metaScreenSettingsUiState,
-                    )
-                    SettingsPage.Integrations -> integrationsContent(
-                        isTablet = true,
-                        onTmdbClick = { onPageChange(SettingsPage.TmdbEnrichment) },
-                        onMdbListClick = { onPageChange(SettingsPage.MdbListRatings) },
-                        onDebridClick = { onPageChange(SettingsPage.Debrid) },
-                    )
-                    SettingsPage.TmdbEnrichment -> tmdbSettingsContent(
-                        isTablet = true,
-                        settings = tmdbSettings,
-                    )
-                    SettingsPage.MdbListRatings -> mdbListSettingsContent(
-                        isTablet = true,
-                        settings = mdbListSettings,
-                    )
-                    SettingsPage.Debrid -> debridSettingsContent(
-                        isTablet = true,
-                        settings = debridSettings,
-                    )
-                    SettingsPage.TraktAuthentication -> trackingSettingsContent(
-                        isTablet = true,
-                        traktUiState = traktAuthUiState,
-                        simklUiState = simklAuthUiState,
-                        settingsUiState = trackingSettingsUiState,
-                        commentsEnabled = traktCommentsEnabled,
-                        mdbListConnected = mdbListConnected,
-                        onCommentsEnabledChange = TraktCommentsSettings::setEnabled,
                     )
                 }
             }

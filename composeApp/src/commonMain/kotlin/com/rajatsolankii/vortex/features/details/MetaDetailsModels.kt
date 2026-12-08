@@ -21,7 +21,6 @@ data class MetaDetails(
     val imdbRating: String? = null,
     val ageRating: String? = null,
     val runtime: String? = null,
-    val externalRatings: List<MetaExternalRating> = emptyList(),
     val genres: List<String> = emptyList(),
     val director: List<String> = emptyList(),
     val writer: List<String> = emptyList(),
@@ -46,16 +45,8 @@ data class MetaDetails(
 
 enum class MoreLikeThisSource {
     TMDB,
-    TRAKT,
-    SIMKL,
     ANILIST,
 }
-
-data class MetaExternalRating(
-    val source: String,
-    val value: Double,
-    val isCertified: Boolean = false,
-)
 
 data class MetaTrailer(
     val id: String,

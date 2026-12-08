@@ -70,11 +70,6 @@ object TrackingRatings {
         saved
     }
 
-    fun setSource(source: TrackingProviderId?) {
-        TrackingSettingsRepository.setRatingSource(source)
-        source?.let(TrackingProviderRegistry::ratingProvider)?.onEnabled()
-    }
-
     private fun provider(media: TrackingMediaReference): TrackingRatingProvider? {
         val source = TrackingSettingsRepository.uiState.value.ratingSource ?: return null
         if (source !in TrackingProviderRegistry.connectedProviderIds.value) return null

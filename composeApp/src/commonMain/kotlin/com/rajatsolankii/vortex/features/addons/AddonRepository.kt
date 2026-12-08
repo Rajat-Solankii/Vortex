@@ -76,14 +76,26 @@ object AddonRepository {
     /** Vortex ships a single, always-on source; user add-ons are not supported. */
     private fun ensureBuiltinAddon() {
         val manifestUrl = VortexBuiltinAddon.MANIFEST_URL
-        val existing = _uiState.value.addons.firstOrNull { it.manifestUrl == manifestUrl }
-        _uiState.value = AddonsUiState(
-            addons = listOf(existing.toPendingAddon(manifestUrl = manifestUrl, enabled = true)),
-        )
-        val addon = _uiState.value.addons.first()
-        if (addon.manifest == null && activeRefreshJobs[manifestUrl]?.isActive != true) {
-            refreshAddon(manifestUrl)
+        val previous = _uiState.value.addons
+        val builtin = previous.firstOrNull { it.manifestUrl == manifestUrl }
+            .toPendingAddon(manifestUrl = manifestUrl, enabled = true)
+        // Optional extra sources the viewer turned on in Settings → Sources.
+        val optional = listOfNotNull(PenguPlaySource.snapshot().activeManifestUrl).map { url ->
+            previous.firstOrNull { it.manifestUrl == url }
+                .toPendingAddon(manifestUrl = url, userSetName = PenguPlaySource.NAME, enabled = true)
         }
+        _uiState.value = AddonsUiState(addons = listOf(builtin) + optional)
+        _uiState.value.addons.forEach { addon ->
+            if (addon.manifest == null && activeRefreshJobs[addon.manifestUrl]?.isActive != true) {
+                refreshAddon(addon.manifestUrl)
+            }
+        }
+    }
+
+    /** Re-reads which optional sources are on (Settings → Sources) and loads them. */
+    fun reloadOptionalSources() {
+        if (!initialized) return
+        ensureBuiltinAddon()
     }
 
     fun onProfileChanged(profileId: Int) {

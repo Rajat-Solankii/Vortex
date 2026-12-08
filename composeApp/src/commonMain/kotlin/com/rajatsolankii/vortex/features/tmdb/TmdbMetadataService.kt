@@ -900,12 +900,7 @@ object TmdbMetadataService {
         }
 
         if (enrichment != null && settings.useMoreLikeThis) {
-            val userMoreLikeThisSource = run {
-                com.rajatsolankii.vortex.features.tracking.TrackingSettingsRepository.ensureLoaded()
-                com.rajatsolankii.vortex.features.tracking.TrackingSettingsRepository.uiState.value.moreLikeThisSource
-            }
-            val tmdbIsPreferredSource = userMoreLikeThisSource == com.rajatsolankii.vortex.features.trakt.MoreLikeThisSourcePreference.TMDB
-            if (tmdbIsPreferredSource || updated.moreLikeThis.isEmpty()) {
+            if (updated.moreLikeThis.isEmpty()) {
                 updated = updated.copy(
                     moreLikeThis = enrichment.moreLikeThis,
                     moreLikeThisSource = MoreLikeThisSource.TMDB.takeIf { enrichment.moreLikeThis.isNotEmpty() },

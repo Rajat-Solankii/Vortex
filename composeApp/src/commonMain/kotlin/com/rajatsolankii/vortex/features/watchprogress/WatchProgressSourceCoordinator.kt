@@ -3,7 +3,6 @@ package com.rajatsolankii.vortex.features.watchprogress
 import co.touchlab.kermit.Logger
 import com.rajatsolankii.vortex.core.auth.AuthRepository
 import com.rajatsolankii.vortex.core.auth.AuthState
-import com.rajatsolankii.vortex.core.tracking.ensureTrackingProvidersRegistered
 import com.rajatsolankii.vortex.features.profiles.ProfileRepository
 import com.rajatsolankii.vortex.features.tracking.DEFAULT_WATCH_PROGRESS_SOURCE
 import com.rajatsolankii.vortex.features.tracking.TrackingProviderId
@@ -262,32 +261,7 @@ object WatchProgressSourceCoordinator {
     }
 
     private fun ensureSourceStateLoaded() {
-        ensureTrackingProvidersRegistered()
         TrackingProviderRegistry.ensureLoaded()
-        TrackingSettingsRepository.ensureLoaded()
-    }
-
-    suspend fun selectSource(
-        profileId: Int,
-        source: WatchProgressSource,
-    ): WatchProgressSourceTransitionResult {
-        val operationGeneration = synchronized(startLock) { lifecycleGeneration }
-        ensureSourceStateLoadedForGeneration(operationGeneration)
-        synchronized(startLock) {
-            ensureCoordinatorGeneration(operationGeneration)
-            TrackingSettingsRepository.setWatchProgressSource(source, profileId)
-        }
-        val context = currentContext(profileId)
-        return try {
-            runTransition(
-                context = context,
-                refreshIfUnchanged = false,
-                forceSnapshot = true,
-                expectedCoordinatorGeneration = operationGeneration,
-            )
-        } finally {
-            ensureStartedForGeneration(operationGeneration)
-        }
     }
 
     suspend fun refreshActiveSource(

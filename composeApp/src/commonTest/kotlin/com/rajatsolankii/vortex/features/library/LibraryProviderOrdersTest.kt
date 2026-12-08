@@ -38,57 +38,6 @@ class LibraryProviderOrdersTest {
     }
 
     @Test
-    fun `release sorts use the provider release order in both directions`() = runTest {
-        val requested = mutableListOf<Boolean>()
-        val sorter = object : TrackingLibrarySorter {
-            override fun observeAddedOrder(listKey: String, descending: Boolean) = error("Unexpected request")
-            override fun observeReleaseOrder(listKey: String, descending: Boolean) = flowOf(
-                if (descending) keys.reversed() else keys
-            ).also { requested += descending }
-        }
-        val sections = listOf(LibrarySection(firstKey, "First", items))
-        for ((option, names) in mapOf(
-            LibrarySortOption.RELEASED_DESC to listOf("Bravo", "Alpha", "Zulu"),
-            LibrarySortOption.RELEASED_ASC to listOf("Zulu", "Alpha", "Bravo"),
-        )) {
-            val orders = observeLibraryProviderOrders(sorter, listOf(firstKey), option).first { it.ranks.isNotEmpty() }
-            val sorted = sortLibrarySections(sections, option, LibrarySourceMode.MDBLIST, orders.ranks)
-            assertEquals(names, sorted[0].items.map { it.name })
-        }
-        assertEquals(listOf(true, false), requested)
-    }
-
-    @Test
-    fun `horizontal lists each use their own server order without added timestamps`() = runTest {
-        val requested = mutableListOf<Pair<String, Boolean>>()
-        val sorter = object : TrackingLibrarySorter {
-            override fun observeAddedOrder(listKey: String, descending: Boolean) = flowOf(
-                if (listKey == firstKey) keys else keys.reversed()
-            ).also { requested += listKey to descending }
-        }
-        val orders = observeLibraryProviderOrders(sorter, listOf(firstKey, secondKey), LibrarySortOption.ADDED_DESC)
-            .first { it.ranks.size == 2 }
-        val sections = listOf(LibrarySection(firstKey, "First", items), LibrarySection(secondKey, "Second", items))
-        val sorted = sortLibrarySections(sections, LibrarySortOption.ADDED_DESC, LibrarySourceMode.MDBLIST, orders.ranks)
-        assertEquals(listOf("Zulu", "Alpha", "Bravo"), sorted[0].items.map { it.name })
-        assertEquals(listOf("Bravo", "Alpha", "Zulu"), sorted[1].items.map { it.name })
-        assertEquals(listOf(firstKey to true, secondKey to true), requested)
-    }
-
-    @Test
-    fun `vertical filtering preserves server positions and title sorting stays local`() {
-        val orders = mapOf(firstKey to keys.withIndex().associate { (index, key) -> key to index })
-        val sections = listOf(LibrarySection(firstKey, "First", items))
-        val projection = buildLibraryVerticalProjection(sections, LibrarySourceMode.MDBLIST, firstKey, "movie",
-            LibrarySortOption.ADDED_ASC, orders)
-        assertEquals(listOf("Zulu", "Bravo"), projection.entries.map { it.item.name })
-        assertEquals(listOf("Alpha", "Bravo", "Zulu"),
-            sortLibraryItems(items, LibrarySortOption.TITLE_ASC, LibrarySourceMode.MDBLIST, firstKey, orders[firstKey]).map { it.name })
-        assertEquals(listOf("Zulu", "Bravo", "Alpha"),
-            sortLibraryItems(items, LibrarySortOption.TITLE_DESC, LibrarySourceMode.MDBLIST, firstKey, orders[firstKey]).map { it.name })
-    }
-
-    @Test
     fun `active orders update when the provider refreshes its cache`() = runTest {
         val keysFlow = MutableStateFlow<List<String>?>(keys)
         val sorter = object : TrackingLibrarySorter {

@@ -102,6 +102,8 @@ internal fun AppEnvironment(content: @Composable () -> Unit) {
     }.collectAsStateWithLifecycle()
 
     val customThemeColors by ThemeSettingsRepository.customThemeColors.collectAsStateWithLifecycle()
+    val statusBarVisible by ThemeSettingsRepository.statusBarVisible.collectAsStateWithLifecycle()
+    com.rajatsolankii.vortex.core.ui.ApplyAppStatusBarVisibility(statusBarVisible)
 
     NuvioTheme(appTheme = selectedTheme, amoled = amoledEnabled, customThemeColors = customThemeColors) {
         content()

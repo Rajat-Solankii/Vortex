@@ -54,7 +54,7 @@ internal object PlayerPlaybackNetworking {
         OkHttpClient.Builder()
             .dispatcher(dispatcher)
             .connectionPool(ConnectionPool(8, 2, TimeUnit.MINUTES))
-            .dns(IPv4FirstDns())
+            .dns(IPv4FirstDns(com.rajatsolankii.vortex.core.network.SecureDns))
             .sslSocketFactory(sslContext.socketFactory, trustAllManager)
             .hostnameVerifier(playbackHostnameVerifier)
             .connectTimeout(3_500, TimeUnit.MILLISECONDS)

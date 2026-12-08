@@ -3,7 +3,6 @@ package com.rajatsolankii.vortex.features.watchprogress
 import co.touchlab.kermit.Logger
 import com.rajatsolankii.vortex.core.auth.AuthRepository
 import com.rajatsolankii.vortex.core.auth.AuthState
-import com.rajatsolankii.vortex.core.tracking.ensureTrackingProvidersRegistered
 import com.rajatsolankii.vortex.features.addons.AddonManifest
 import com.rajatsolankii.vortex.features.addons.AddonRepository
 import com.rajatsolankii.vortex.features.addons.AddonsUiState
@@ -280,7 +279,6 @@ object WatchProgressRepository {
     internal var syncAdapter: ProgressSyncAdapter = SupabaseProgressSyncAdapter
 
     init {
-        ensureTrackingProvidersRegistered()
         TrackingProviderRegistry.progressProviders().forEach { provider ->
             syncScope.launch {
                 provider.changes.collectLatest {
@@ -303,9 +301,7 @@ object WatchProgressRepository {
     }
 
     fun ensureLoaded() {
-        ensureTrackingProvidersRegistered()
         TrackingProviderRegistry.ensureLoaded()
-        TrackingSettingsRepository.ensureLoaded()
         TrackingProviderRegistry.progressProviders().forEach(TrackingProgressProvider::ensureLoaded)
         if (!hasLoaded) {
             updateActiveSource(
@@ -431,10 +427,6 @@ object WatchProgressRepository {
         )
     }
 
-    suspend fun selectWatchProgressSource(profileId: Int, source: WatchProgressSource) {
-        WatchProgressSourceCoordinator.selectSource(profileId = profileId, source = source)
-    }
-
     suspend fun clearLocalAndForceSnapshotRefreshFromServer(profileId: Int) {
         ContinueWatchingEnrichmentCache.clearAll(profileId)
         WatchProgressSourceCoordinator.refreshActiveSource(profileId = profileId, force = true)
@@ -442,7 +434,6 @@ object WatchProgressRepository {
 
     internal fun activateSource(source: WatchProgressSource) {
         TrackingProviderRegistry.ensureLoaded()
-        TrackingSettingsRepository.ensureLoaded()
         TrackingProviderRegistry.progressProviders().forEach(TrackingProgressProvider::ensureLoaded)
         if (!hasLoaded) {
             loadFromDisk(ProfileRepository.activeProfileId)

@@ -72,6 +72,25 @@ internal object DownloadSubtitles {
         Unit
     }
 
+    /** Saves a subtitle that came with the stream itself (an HLS subtitle rendition). */
+    fun addLocalTrack(
+        localVideoUri: String,
+        sourceUrl: String,
+        language: String,
+        name: String?,
+        body: String,
+        extension: String,
+    ) {
+        val storage = DownloadSubtitleStorage(localVideoUri)
+        val manifest = readManifest(storage)
+        if (manifest.tracks.any { it.sourceUrl == sourceUrl }) return
+        val nextIndex = (manifest.tracks.maxOfOrNull { it.fileName.substringBefore('.').toIntOrNull() ?: -1 } ?: -1) + 1
+        val fileName = "$nextIndex.$extension"
+        storage.write(fileName, body)
+        val tracks = manifest.tracks + DownloadedSubtitle(sourceUrl, fileName, language, name)
+        storage.write("manifest.json", json.encodeToString(SubtitleManifest(complete = manifest.complete, tracks = tracks)))
+    }
+
     fun localSubtitles(localVideoUri: String): List<StreamSubtitle> {
         if (!localVideoUri.startsWith("file:")) return emptyList()
         val storage = DownloadSubtitleStorage(localVideoUri)

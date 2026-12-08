@@ -150,7 +150,11 @@ internal fun PlayerScreenRuntime.BindPlayerRuntimeEffects() {
             resolveVortexOrAnilumosWithBackup(
                 requestedUrl = pendingUrl,
                 requestedLabel = expectedServer,
-                preferRequestedFirst = !args.sourceAutoSelected && pendingUrl != VortexMediaExtractor.PENDING_EXTRACT_URL,
+                // Race every server and play the first stream found, unless the viewer picked a
+                // server by hand this session.
+                preferRequestedFirst = VortexServers.userPickedServer != null &&
+                    !args.sourceAutoSelected &&
+                    pendingUrl != VortexMediaExtractor.PENDING_EXTRACT_URL,
                 allowWebFallback = true,
                 onStatusUpdate = { status -> extractionServerLabel = status },
             )

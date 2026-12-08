@@ -4,7 +4,24 @@ import androidx.compose.animation.Crossfade
 import androidx.compose.animation.core.tween
 import androidx.compose.foundation.MutatePriority
 import androidx.compose.foundation.gestures.stopScroll
+import androidx.compose.animation.core.animateFloatAsState
+import androidx.compose.foundation.background
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.material3.MaterialTheme
+import androidx.compose.runtime.derivedStateOf
+import androidx.compose.ui.graphics.Brush
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.graphicsLayer
+import com.rajatsolankii.vortex.core.ui.nuvio
 import androidx.compose.foundation.layout.BoxWithConstraints
+import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.WindowInsets
+import androidx.compose.foundation.layout.asPaddingValues
+import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.statusBars
+import androidx.compose.foundation.layout.statusBarsPadding
+import com.rajatsolankii.vortex.features.home.components.HomeModeSwitcher
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.lazy.LazyListScope
@@ -14,6 +31,7 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.snapshotFlow
 import androidx.compose.runtime.setValue
@@ -21,6 +39,7 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.input.nestedscroll.nestedScroll
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
+import androidx.compose.ui.Alignment
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.rajatsolankii.vortex.core.auth.AuthRepository
 import com.rajatsolankii.vortex.core.auth.AuthState
@@ -150,11 +169,19 @@ fun HomeScreen(
         state.addons.enabledAddons().toHomeAddonSignals()
     }
     val homeUiState by HomeRepository.uiState.collectAsStateWithLifecycle()
-    HomeHeroMetaLoadEffect(homeUiState.heroItems)
     val homeSettingsUiState by remember {
         HomeCatalogSettingsRepository.snapshot()
         HomeCatalogSettingsRepository.uiState
     }.collectAsStateWithLifecycle()
+    val homeMode by remember {
+        HomeContentModeRepository.ensureLoaded()
+        HomeContentModeRepository.mode
+    }.collectAsStateWithLifecycle()
+    val tasteProfile by remember {
+        com.rajatsolankii.vortex.features.taste.TasteRepository.ensureLoaded()
+        com.rajatsolankii.vortex.features.taste.TasteRepository.taste
+    }.collectAsStateWithLifecycle()
+    val homeModeScope = rememberCoroutineScope()
     val homeListState = rememberLazyListState()
     val continueWatchingListState = rememberLazyListState()
     val upcomingListState = rememberLazyListState()
@@ -174,7 +201,6 @@ fun HomeScreen(
     val cloudLibraryUiState by CloudLibraryRepository.uiState.collectAsStateWithLifecycle()
     val networkStatusUiState by NetworkStatusRepository.uiState.collectAsStateWithLifecycle()
     val trackingSettingsUiState by remember {
-        TrackingSettingsRepository.ensureLoaded()
         TrackingSettingsRepository.uiState
     }.collectAsStateWithLifecycle()
     var observedOfflineState by remember { mutableStateOf(false) }
@@ -211,12 +237,9 @@ fun HomeScreen(
     val progressProviderOwnsCompletedHistory = remember(effectiveWatchProgressSource) {
         WatchProgressRepository.activeProviderOwnsCompletedHistoryProjection()
     }
-    val continueWatchingCutoffEpochMs = remember(
-        effectiveWatchProgressSource,
-        trackingSettingsUiState.continueWatchingDaysCap,
-    ) {
+    val continueWatchingCutoffEpochMs = remember(effectiveWatchProgressSource) {
         WatchProgressRepository.activeProviderContinueWatchingCutoffEpochMs(
-            daysCap = trackingSettingsUiState.continueWatchingDaysCap,
+            daysCap = 0,
             nowEpochMs = WatchProgressClock.nowEpochMs(),
         )
     }
@@ -552,9 +575,20 @@ fun HomeScreen(
     val (continueWatchingItems, upcomingItems) = remember(
         shuffledContinueWatchingItems,
         continueWatchingPreferences.sortMode,
+        homeMode,
     ) {
+        // Continue Watching follows the Movies / Series / Anime switch like the rest of Home.
+        val modeItems = shuffledContinueWatchingItems.filter { item ->
+            val isAnime = com.rajatsolankii.vortex.features.vortex.AnilumosAnimeBackend.isAnilistId(item.parentMetaId)
+            val isSeries = item.parentMetaType.equals("series", true) || item.parentMetaType.equals("tv", true)
+            when (homeMode) {
+                HomeContentMode.Anime -> isAnime
+                HomeContentMode.Series -> !isAnime && isSeries
+                HomeContentMode.Movies -> !isAnime && !isSeries
+            }
+        }
         splitUpcomingItems(
-            items = shuffledContinueWatchingItems,
+            items = modeItems,
             mode = continueWatchingPreferences.sortMode,
         )
     }
@@ -900,8 +934,53 @@ fun HomeScreen(
     val sectionsMap = remember(homeUiState.sections) {
         homeUiState.sections.associateBy(HomeCatalogSection::key)
     }
-    val enabledHomeItems = remember(homeSettingsUiState.items) {
-        homeSettingsUiState.items.filter { it.enabled }
+    val enabledHomeItems = remember(homeSettingsUiState.items, homeMode) {
+        homeSettingsUiState.items.filter { item ->
+            if (!item.enabled) return@filter false
+            val itemMode = if (item.isCollection) null else homeModeForCatalogKey(item.key)
+            if (itemMode == null) !homeMode.isAnime else itemMode == homeMode
+        }
+    }
+    val modeHeroItems = remember(homeUiState.heroItems, homeUiState.sections, homeMode) {
+        val fromHero = homeUiState.heroItems.filter { it.homeMode() == homeMode }
+        if (fromHero.size >= 4) {
+            fromHero
+        } else {
+            val preferredRows = listOf(
+                com.rajatsolankii.vortex.features.vortex.VortexBuiltinAddon.TOP10_CATALOG_ID,
+                "vortex.trending",
+                "vortex.anime_season",
+                "vortex.anime",
+            )
+            val source = homeUiState.sections
+                .filter { section ->
+                    section.items.isNotEmpty() &&
+                        homeModeFor(section.target.contentType, section.catalogIdOrNull().orEmpty()) == homeMode
+                }
+                .sortedBy { section -> preferredRows.indexOf(section.catalogIdOrNull()).let { if (it < 0) 99 else it } }
+                .firstOrNull()
+            (fromHero + source?.items.orEmpty())
+                .filter { it.poster != null }
+                .distinctBy { it.stableKey() }
+                .take(10)
+        }
+    }
+    HomeHeroMetaLoadEffect(modeHeroItems)
+    // If a mode has no loaded rows (for example its requests failed while the phone was offline),
+    // reload once when the viewer switches to it instead of leaving the page empty.
+    val modeHasRows = remember(homeUiState.sections, homeMode) {
+        homeUiState.sections.any { section ->
+            section.items.isNotEmpty() &&
+                homeModeFor(section.target.contentType, section.catalogIdOrNull().orEmpty()) == homeMode
+        }
+    }
+    val latestModeHasRows by androidx.compose.runtime.rememberUpdatedState(modeHasRows)
+    val latestHomeLoading by androidx.compose.runtime.rememberUpdatedState(homeUiState.isLoading)
+    LaunchedEffect(homeMode) {
+        kotlinx.coroutines.delay(1_500)
+        if (!latestModeHasRows && !latestHomeLoading) {
+            HomeRepository.refresh(AddonRepository.uiState.value.addons.enabledAddons(), force = true)
+        }
     }
     val keyedEnabledHomeItems = remember(enabledHomeItems) {
         enabledHomeItems.withDuplicateSafeLazyKeys(HomeCatalogSettingsItem::key)
@@ -936,7 +1015,7 @@ fun HomeScreen(
     val hasRenderableHomeRows = homeUiState.sections.isNotEmpty() || hasRenderableCollectionRows
     val showHeroSlot = shouldShowHomeHeroSlot(
         heroEnabled = homeSettingsUiState.heroEnabled,
-        hasHeroItems = homeUiState.heroItems.isNotEmpty(),
+        hasHeroItems = homeUiState.heroItems.isNotEmpty() || modeHeroItems.isNotEmpty(),
         isResolvingHeroSources = isResolvingHeroSources,
         hasRenderableHomeRows = hasRenderableHomeRows,
     )
@@ -955,6 +1034,8 @@ fun HomeScreen(
     )
 
     BoxWithConstraints(modifier = modifier.fillMaxSize()) {
+        val useDeckHero = maxWidth < 600.dp
+        val modeSwitcherInset = WindowInsets.statusBars.asPaddingValues().calculateTopPadding() + 64.dp
         val homeSectionPadding = homeSectionHorizontalPaddingForWidth(maxWidth.value)
         val posterCardStyle = rememberPosterCardStyleUiState()
         val continueWatchingLayout = rememberContinueWatchingLayout(maxWidth.value, posterCardStyle)
@@ -1003,7 +1084,7 @@ fun HomeScreen(
         ) {
             if (showHeroSlot) {
                 item(key = "home_hero", contentType = "hero") {
-                    val homeHeroState = rememberHomeHeroState(homeUiState.heroItems)
+                    val homeHeroState = rememberHomeHeroState(modeHeroItems)
                     Crossfade(
                         targetState = showHeroSkeleton,
                         modifier = Modifier.nuvioHorizontalScrollBleed(LocalVerticalBarPadding.current),
@@ -1017,7 +1098,7 @@ fun HomeScreen(
                                 mobileBelowSectionHeightHint = mobileHeroBelowSectionHeightHint,
                             )
 
-                            homeUiState.heroItems.isNotEmpty() -> HomeHeroSection(
+                            modeHeroItems.isNotEmpty() -> HomeHeroSection(
                                 items = homeHeroState.items,
                                 modifier = Modifier,
                                 viewportHeight = maxHeight,
@@ -1025,7 +1106,6 @@ fun HomeScreen(
                                 listState = homeListState,
                                 stretchPx = { heroStretchState.stretchPx },
                                 showImdbRating = homeHeroState.showImdbRating,
-                                showMdbListRatings = homeHeroState.showMdbListRatings,
                                 onItemClick = onPosterClick,
                             )
 
@@ -1036,6 +1116,12 @@ fun HomeScreen(
                             )
                         }
                     }
+                }
+            }
+
+            if (!showHeroSlot) {
+                item(key = "home_mode_switcher_space", contentType = "spacer") {
+                    Spacer(Modifier.height(modeSwitcherInset))
                 }
             }
 
@@ -1171,6 +1257,12 @@ fun HomeScreen(
                         disintegrationRequest = continueWatchingDisintegrationRequest,
                     )
 
+                    homeGenreTilesItem(
+                        mode = homeMode,
+                        sectionPadding = homeSectionPadding,
+                        onCatalogClick = onCatalogClick,
+                    )
+
                     keyedEnabledHomeItems.forEach { keyedSettingsItem ->
                         val settingsItem = keyedSettingsItem.value
                         if (settingsItem.isCollection) {
@@ -1190,8 +1282,19 @@ fun HomeScreen(
                             val section = sectionsMap[settingsItem.key]
                             if (section != null && section.items.isNotEmpty()) {
                                 item(key = keyedSettingsItem.lazyKey, contentType = "catalog") {
+                                    if (
+                                        useDeckHero &&
+                                        HomeShowcaseRow(
+                                            section = section,
+                                            sectionPadding = homeSectionPadding,
+                                            onPosterClick = onPosterClick,
+                                            onCatalogClick = onCatalogClick,
+                                        )
+                                    ) {
+                                        return@item
+                                    }
                                     HomeCatalogRowSection(
-                                        section = section,
+                                        section = section.copy(title = section.modeTitle()),
                                         entries = section.items.take(HOME_CATALOG_PREVIEW_LIMIT),
                                         modifier = Modifier.padding(bottom = 12.dp),
                                         sectionPadding = homeSectionPadding,
@@ -1209,9 +1312,62 @@ fun HomeScreen(
                             }
                         }
                     }
+
+                    homeBrowseByGenreItem(
+                        mode = homeMode,
+                        preferredGenres = if (homeMode == HomeContentMode.Series) tasteProfile.seriesGenreRows else tasteProfile.movieGenreRows,
+                        sectionPadding = homeSectionPadding,
+                        onPosterClick = onPosterClick,
+                    )
+                    homeGenreRowItems(
+                        mode = homeMode,
+                        genres = when (homeMode) {
+                            HomeContentMode.Movies -> tasteProfile.movieGenreRows
+                            HomeContentMode.Series -> tasteProfile.seriesGenreRows
+                            HomeContentMode.Anime -> emptyList()
+                        },
+                        sectionPadding = homeSectionPadding,
+                        onPosterClick = onPosterClick,
+                        onCatalogClick = onCatalogClick,
+                    )
+                    item(key = "home_bottom_space", contentType = "spacer") {
+                        Spacer(Modifier.height(24.dp))
+                    }
                 }
             }
         }
+
+        val switcherScrimVisible by remember {
+            derivedStateOf { homeListState.firstVisibleItemIndex > 0 || homeListState.firstVisibleItemScrollOffset > 120 }
+        }
+        val switcherScrimAlpha by animateFloatAsState(if (switcherScrimVisible) 1f else 0f, label = "mode_scrim")
+        Box(
+            modifier = Modifier
+                .align(Alignment.TopCenter)
+                .fillMaxWidth()
+                .height(modeSwitcherInset + 12.dp)
+                .graphicsLayer { alpha = switcherScrimAlpha }
+                .background(
+                    Brush.verticalGradient(
+                        0f to MaterialTheme.nuvio.colors.background,
+                        0.7f to MaterialTheme.nuvio.colors.background.copy(alpha = 0.92f),
+                        1f to Color.Transparent,
+                    ),
+                ),
+        )
+        HomeModeSwitcher(
+            mode = homeMode,
+            onModeSelected = { selectedMode ->
+                if (selectedMode != homeMode) {
+                    HomeContentModeRepository.setMode(selectedMode)
+                    homeModeScope.launch { homeListState.scrollToItem(0) }
+                }
+            },
+            modifier = Modifier
+                .align(Alignment.TopCenter)
+                .statusBarsPadding()
+                .padding(top = 10.dp),
+        )
     }
 }
 

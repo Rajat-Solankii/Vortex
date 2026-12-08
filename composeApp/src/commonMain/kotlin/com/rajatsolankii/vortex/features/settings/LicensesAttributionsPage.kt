@@ -26,29 +26,21 @@ import androidx.compose.ui.graphics.painter.Painter
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalUriHandler
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
-import coil3.compose.AsyncImage
 import com.rajatsolankii.vortex.core.ui.NuvioScreen
 import com.rajatsolankii.vortex.core.ui.NuvioScreenHeader
-import com.rajatsolankii.vortex.features.cloud.PremiumizeCloudLibraryPosterUrl
-import com.rajatsolankii.vortex.features.cloud.TorboxCloudLibraryPosterUrl
-import com.rajatsolankii.vortex.features.cloud.cloudLibraryDisplayArtworkUrl
 import com.rajatsolankii.vortex.isIos
 import com.rajatsolankii.vortex.generated.resources.*
 import org.jetbrains.compose.resources.StringResource
 import org.jetbrains.compose.resources.stringResource
 
-private const val TmdbUrl = "https://www.themoviedb.org"
 private const val ImdbDatasetsUrl = "https://developer.imdb.com/non-commercial-datasets/"
-private const val TraktUrl = "https://trakt.tv"
-private const val SimklUrl = "https://simkl.com"
-private const val PremiumizeUrl = "https://www.premiumize.me"
-private const val TorboxUrl = "https://torbox.app"
-private const val MdbListUrl = "https://mdblist.com"
 private const val IntroDbUrl = "https://introdb.app/"
 private const val VortexApiUrl = "https://watchvortex.me"
-private const val VortexRepositoryUrl = "https://github.com/Rajat-Solankii/Vortex"
+private const val VortexRepositoryUrl = "https://github.com/Rajat-Solankii/VortexApp"
+private const val NuvioRepositoryUrl = "https://github.com/NuvioMedia/NuvioMobile"
 private const val MpvKitUrl = "https://github.com/mpvkit/MPVKit"
 private const val ApacheLicenseUrl = "https://www.apache.org/licenses/LICENSE-2.0"
 private const val HazeLicenseUrl = "https://github.com/chrisbanes/haze/blob/1.7.2/LICENSE"
@@ -57,7 +49,6 @@ private data class AttributionItem(
     val titleRes: StringResource,
     val bodyRes: StringResource,
     val logo: IntegrationLogo?,
-    val logoUrl: String? = null,
     val link: String,
 )
 
@@ -112,6 +103,16 @@ private fun LicensesAttributionsBody(
         }
 
         PlainSettingsStack(
+            title = stringResource(Res.string.settings_licenses_attributions_section_upstream),
+            isTablet = isTablet,
+        ) {
+            LicenseRow(
+                item = upstreamLicenseItem(),
+                isTablet = isTablet,
+            )
+        }
+
+        PlainSettingsStack(
             title = stringResource(Res.string.settings_licenses_attributions_section_data),
             isTablet = isTablet,
         ) {
@@ -151,6 +152,33 @@ private fun LicensesAttributionsBody(
                 isTablet = isTablet,
             )
         }
+
+        MadeWithLoveFooter()
+    }
+}
+
+@Composable
+private fun MadeWithLoveFooter() {
+    Column(
+        modifier = Modifier
+            .fillMaxWidth()
+            .padding(top = 8.dp, bottom = 24.dp),
+        horizontalAlignment = Alignment.CenterHorizontally,
+        verticalArrangement = Arrangement.spacedBy(4.dp),
+    ) {
+        Text(
+            text = stringResource(Res.string.settings_licenses_attributions_made_with_love),
+            style = MaterialTheme.typography.bodyMedium,
+            color = MaterialTheme.colorScheme.onSurface,
+            fontWeight = FontWeight.SemiBold,
+            textAlign = TextAlign.Center,
+        )
+        Text(
+            text = stringResource(Res.string.settings_licenses_attributions_version),
+            style = MaterialTheme.typography.bodySmall,
+            color = MaterialTheme.colorScheme.onSurfaceVariant,
+            textAlign = TextAlign.Center,
+        )
     }
 }
 
@@ -195,15 +223,6 @@ private fun AttributionRow(
                 {
                     IntegrationLogoImage(
                         painter = integrationLogoPainter(logo),
-                        contentDescription = title,
-                        isTablet = isTablet,
-                    )
-                }
-            }
-            item.logoUrl != null -> item.logoUrl.let { logoUrl ->
-                {
-                    ProviderLogoImage(
-                        url = logoUrl,
                         contentDescription = title,
                         isTablet = isTablet,
                     )
@@ -312,22 +331,6 @@ private fun IntegrationLogoImage(
 }
 
 @Composable
-private fun ProviderLogoImage(
-    url: String,
-    contentDescription: String,
-    isTablet: Boolean,
-) {
-    AsyncImage(
-        model = url,
-        contentDescription = contentDescription,
-        modifier = Modifier
-            .padding(top = 2.dp)
-            .size(if (isTablet) 46.dp else 40.dp),
-        contentScale = ContentScale.Fit,
-    )
-}
-
-@Composable
 private fun PlainStackDivider() {
     HorizontalDivider(
         thickness = 0.5.dp,
@@ -341,44 +344,6 @@ private fun attributionItems(): List<AttributionItem> = listOf(
         bodyRes = Res.string.settings_licenses_attributions_vortex_api_body,
         logo = null,
         link = VortexApiUrl,
-    ),
-    AttributionItem(
-        titleRes = Res.string.settings_licenses_attributions_tmdb_title,
-        bodyRes = Res.string.settings_licenses_attributions_tmdb_body,
-        logo = IntegrationLogo.Tmdb,
-        link = TmdbUrl,
-    ),
-    AttributionItem(
-        titleRes = Res.string.settings_licenses_attributions_trakt_title,
-        bodyRes = Res.string.settings_licenses_attributions_trakt_body,
-        logo = IntegrationLogo.Trakt,
-        link = TraktUrl,
-    ),
-    AttributionItem(
-        titleRes = Res.string.settings_licenses_attributions_simkl_title,
-        bodyRes = Res.string.settings_licenses_attributions_simkl_body,
-        logo = IntegrationLogo.Simkl,
-        link = SimklUrl,
-    ),
-    AttributionItem(
-        titleRes = Res.string.settings_licenses_attributions_premiumize_title,
-        bodyRes = Res.string.settings_licenses_attributions_premiumize_body,
-        logo = null,
-        logoUrl = PremiumizeCloudLibraryPosterUrl,
-        link = PremiumizeUrl,
-    ),
-    AttributionItem(
-        titleRes = Res.string.settings_licenses_attributions_torbox_title,
-        bodyRes = Res.string.settings_licenses_attributions_torbox_body,
-        logo = null,
-        logoUrl = cloudLibraryDisplayArtworkUrl(TorboxCloudLibraryPosterUrl),
-        link = TorboxUrl,
-    ),
-    AttributionItem(
-        titleRes = Res.string.settings_licenses_attributions_mdblist_title,
-        bodyRes = Res.string.settings_licenses_attributions_mdblist_body,
-        logo = IntegrationLogo.MdbList,
-        link = MdbListUrl,
     ),
     AttributionItem(
         titleRes = Res.string.settings_licenses_attributions_introdb_title,
@@ -400,6 +365,14 @@ private fun appLicenseItem(): LicenseItem =
         bodyRes = Res.string.settings_licenses_attributions_nuvio_body,
         licenseRes = Res.string.settings_licenses_attributions_nuvio_license,
         link = VortexRepositoryUrl,
+    )
+
+private fun upstreamLicenseItem(): LicenseItem =
+    LicenseItem(
+        titleRes = Res.string.settings_licenses_attributions_upstream_title,
+        bodyRes = Res.string.settings_licenses_attributions_upstream_body,
+        licenseRes = Res.string.settings_licenses_attributions_upstream_license,
+        link = NuvioRepositoryUrl,
     )
 
 private fun platformLicenseItem(): LicenseItem =

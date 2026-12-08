@@ -80,6 +80,7 @@ internal fun ProfilePopupContent(
     onAddProfileRequested: () -> Unit,
     onPinCancelled: () -> Unit,
     onPinVerified: (NuvioProfile) -> Unit,
+    onForgotPin: ((NuvioProfile) -> Unit)? = null,
 ) {
     val tokens = MaterialTheme.nuvio
     val shape = RoundedCornerShape(22.dp)
@@ -146,6 +147,7 @@ internal fun ProfilePopupContent(
                                 onVerified = { onPinVerified(lockedProfile) },
                                 onCancel = onPinCancelled,
                                 verifyPin = { ProfileRepository.verifyPin(lockedProfile.profileIndex, it) },
+                                onForgotPin = onForgotPin?.let { handler -> { handler(lockedProfile) } },
                             )
                         } else {
                             Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {

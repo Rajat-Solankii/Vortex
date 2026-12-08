@@ -22,10 +22,4 @@ class WatchedModelsTest {
         assertEquals(1_778_060_222_000L, normalizeWatchedMarkedAtEpochMs(1_778_060_222_000L))
     }
 
-    @Test
-    fun `remote watched sources carry provider identity`() {
-        assertEquals(TrackingProviderId.TRAKT, WatchProgressSource.TRAKT.providerId)
-        assertEquals(TrackingProviderId.SIMKL, WatchProgressSource.SIMKL.providerId)
-        assertEquals(null, WatchProgressSource.NUVIO_SYNC.providerId)
-    }
 }

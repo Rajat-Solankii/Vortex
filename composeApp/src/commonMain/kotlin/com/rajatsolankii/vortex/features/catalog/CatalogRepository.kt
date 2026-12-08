@@ -10,7 +10,6 @@ import com.rajatsolankii.vortex.features.servers.ServerCatalog
 import com.rajatsolankii.vortex.features.servers.serverMessage
 import com.rajatsolankii.vortex.features.home.HomeCatalogSettingsRepository
 import com.rajatsolankii.vortex.features.home.filterReleasedItems
-import com.rajatsolankii.vortex.features.trakt.TraktPublicListSourceResolver
 import com.rajatsolankii.vortex.features.watchprogress.CurrentDateProvider
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CoroutineScope
@@ -234,7 +233,6 @@ private suspend fun fetchCollectionSourcePage(
 
     return when {
         source.isTmdb -> TmdbCollectionSourceResolver.resolve(source = source, page = page)
-        source.isTrakt -> TraktPublicListSourceResolver.resolve(source = source, page = page)
         else -> error(getString(Res.string.catalog_load_failed))
     }
 }

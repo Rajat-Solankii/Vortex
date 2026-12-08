@@ -39,6 +39,11 @@ object VortexBuiltinAddon {
         get() = MANIFEST_URL.removeSuffix("/manifest.json")
     private val log = Logger.withTag("VortexBuiltinAddon")
 
+    const val FOR_YOU_CATALOG_ID = "vortex.for_you"
+    const val TOP10_CATALOG_ID = "vortex.top10"
+    const val FEATURED_CATALOG_ID = "vortex.featured"
+    const val NEW_THIS_YEAR_CATALOG_ID = "vortex.new_this_year"
+
     private const val TMDB_PAGE_SIZE = 20
     private const val PAGES_PER_REQUEST = 2
 
@@ -74,11 +79,42 @@ object VortexBuiltinAddon {
         val isSearch: Boolean = false,
     )
 
+    private val currentYear = com.rajatsolankii.vortex.core.time.CalendarMath.currentYear()
+    private val thisAnimeSeason = com.rajatsolankii.vortex.core.time.CalendarMath.animeSeason()
+    private val nextAnimeSeason = com.rajatsolankii.vortex.core.time.CalendarMath.nextAnimeSeason()
+
+    private fun seasonLabel(season: Pair<String, Int>): String =
+        season.first.lowercase().replaceFirstChar { it.uppercase() } + " " + season.second
+
     private val catalogs = listOf(
+        CatalogDef("movie", FOR_YOU_CATALOG_ID, "For You", "taste/for_you"),
+        CatalogDef("series", FOR_YOU_CATALOG_ID, "For You", "taste/for_you"),
+        CatalogDef("movie", TOP10_CATALOG_ID, "Top 10 Today", "trending/movie/day"),
+        CatalogDef("series", TOP10_CATALOG_ID, "Top 10 Today", "trending/tv/day"),
         CatalogDef("movie", "vortex.trending", "Trending", "trending/movie/week"),
         CatalogDef("series", "vortex.trending", "Trending", "trending/tv/week"),
+        CatalogDef(
+            "movie", FEATURED_CATALOG_ID, "Featured", "discover/movie",
+            mapOf(
+                "sort_by" to "popularity.desc",
+                "vote_average.gte" to "7",
+                "vote_count.gte" to "300",
+                "primary_release_date.gte" to "${currentYear - 2}-01-01",
+            ),
+        ),
+        CatalogDef("series", FEATURED_CATALOG_ID, "Featured", "tv/on_the_air"),
+        CatalogDef(
+            "movie", NEW_THIS_YEAR_CATALOG_ID, "New This Year", "discover/movie",
+            mapOf("primary_release_year" to currentYear.toString(), "sort_by" to "popularity.desc", "vote_count.gte" to "20"),
+        ),
+        CatalogDef(
+            "series", NEW_THIS_YEAR_CATALOG_ID, "New This Year", "discover/tv",
+            mapOf("first_air_date_year" to currentYear.toString(), "sort_by" to "popularity.desc", "vote_count.gte" to "10"),
+        ),
         CatalogDef("movie", "vortex.popular", "Popular", "movie/popular", supportsGenre = true),
         CatalogDef("series", "vortex.popular", "Popular", "tv/popular", supportsGenre = true),
+        CatalogDef("anime", "vortex.anime_season", "This Season · ${seasonLabel(thisAnimeSeason)}", "anilumos/season"),
+        CatalogDef("anime", "vortex.anime_airing", "New Episodes", "anilumos/airing"),
         CatalogDef("series", "vortex.anime", "Anime", "anilumos/trending", supportsGenre = true),
         CatalogDef("movie", "vortex.bollywood", "Bollywood", "discover/movie", mapOf("with_original_language" to "hi", "sort_by" to "popularity.desc")),
         CatalogDef("movie", "vortex.hollywood", "Hollywood", "discover/movie", mapOf("with_original_language" to "en", "sort_by" to "popularity.desc")),
@@ -88,7 +124,9 @@ object VortexBuiltinAddon {
         CatalogDef("movie", "vortex.top_rated", "Top Rated", "movie/top_rated", supportsGenre = true),
         CatalogDef("series", "vortex.top_rated", "Top Rated", "tv/top_rated", supportsGenre = true),
         CatalogDef("anime", "vortex.anime_popular", "Popular Anime", "anilumos/popular", supportsGenre = true),
+        CatalogDef("anime", "vortex.anime_upcoming", "Coming Next · ${seasonLabel(nextAnimeSeason)}", "anilumos/upcoming"),
         CatalogDef("anime", "vortex.anime_top_rated", "Top Rated Anime", "anilumos/top_rated", supportsGenre = true),
+        CatalogDef("anime", "vortex.anime_movies", "Anime Movies", "anilumos/movies"),
         CatalogDef("movie", "vortex.search", "Movies", "search/movie", isSearch = true),
         CatalogDef("series", "vortex.search", "TV Shows", "search/tv", isSearch = true),
         CatalogDef("anime", "vortex.search", "Anime", "anilumos/search", isSearch = true),
@@ -142,6 +180,7 @@ object VortexBuiltinAddon {
         val genreName = extra["genre"]
         val search = extra["search"]?.trim().orEmpty()
         if (def.isSearch && search.isBlank()) return buildJsonObject { putJsonArray("metas") {} }
+        if (def.id == FOR_YOU_CATALOG_ID) return forYouCatalog(type, skip)
         if (def.path.startsWith("anilumos/")) {
             return AnilumosAnimeBackend.catalog(
                 catalogId = def.id,
@@ -166,7 +205,9 @@ object VortexBuiltinAddon {
             else -> def.path to def.query
         }
 
-        val pageCount = if (def.isSearch) 1 else PAGES_PER_REQUEST
+        val isTop10 = def.id == TOP10_CATALOG_ID
+        if (isTop10 && skip > 0) return buildJsonObject { putJsonArray("metas") {} }
+        val pageCount = if (def.isSearch || isTop10) 1 else PAGES_PER_REQUEST
         val results = coroutineScope {
             (firstPage until firstPage + pageCount).map { page ->
                 async {
@@ -182,13 +223,39 @@ object VortexBuiltinAddon {
 
         val seen = mutableSetOf<Int>()
         val excludeJapaneseAnime = def.id != "vortex.now_playing"
+        val limited = if (isTop10) results.take(14) else results
+        var added = 0
         return buildJsonObject {
             putJsonArray("metas") {
-                results.forEach { element ->
+                limited.forEach { element ->
+                    if (isTop10 && added >= 10) return@forEach
                     val item = element as? JsonObject ?: return@forEach
                     val tmdbId = item.int("id") ?: return@forEach
                     if (!seen.add(tmdbId)) return@forEach
                     if (excludeJapaneseAnime && isTmdbJapaneseAnime(item)) return@forEach
+                    add(previewMeta(item, type))
+                    added++
+                }
+            }
+        }
+    }
+
+    private const val FOR_YOU_PAGE_SIZE = 40
+
+    /** For You: titles recommended from the profile's taste picks, or trending when there are none. */
+    private suspend fun forYouCatalog(type: String, skip: Int): JsonObject {
+        val picks = com.rajatsolankii.vortex.features.taste.TasteRepository.snapshot().picks
+        val ranked = if (picks.any { it.type == type }) {
+            com.rajatsolankii.vortex.features.taste.TasteTmdb.recommendedRaw(type, picks)
+        } else {
+            val kind = if (type == "series") "tv" else "movie"
+            runCatching { VortexApi.tmdb("trending/$kind/week", mapOf("page" to "1")) }
+                .getOrNull()?.array("results").orEmpty().mapNotNull { it as? JsonObject }
+        }
+        return buildJsonObject {
+            putJsonArray("metas") {
+                ranked.drop(skip).take(FOR_YOU_PAGE_SIZE).forEach { item ->
+                    if (item.int("id") == null || isTmdbJapaneseAnime(item)) return@forEach
                     add(previewMeta(item, type))
                 }
             }
@@ -527,21 +594,7 @@ object VortexBuiltinAddon {
             key to pair.substringAfter('=').percentDecode()
         }.toMap()
 
-    private fun genresFor(type: String): Map<Int, String> = if (type == "series") TV_GENRES else MOVIE_GENRES
-
-    private val MOVIE_GENRES = linkedMapOf(
-        28 to "Action", 12 to "Adventure", 16 to "Animation", 35 to "Comedy", 80 to "Crime",
-        99 to "Documentary", 18 to "Drama", 10751 to "Family", 14 to "Fantasy", 36 to "History",
-        27 to "Horror", 10402 to "Music", 9648 to "Mystery", 10749 to "Romance",
-        878 to "Science Fiction", 53 to "Thriller", 10752 to "War", 37 to "Western",
-    )
-
-    private val TV_GENRES = linkedMapOf(
-        10759 to "Action & Adventure", 16 to "Animation", 35 to "Comedy", 80 to "Crime",
-        99 to "Documentary", 18 to "Drama", 10751 to "Family", 10762 to "Kids", 9648 to "Mystery",
-        10764 to "Reality", 10765 to "Sci-Fi & Fantasy", 10766 to "Soap", 10767 to "Talk",
-        10768 to "War & Politics", 37 to "Western",
-    )
+    private fun genresFor(type: String): Map<Int, String> = TmdbGenres.forType(type)
 }
 
 private fun JsonObject.string(name: String): String? =

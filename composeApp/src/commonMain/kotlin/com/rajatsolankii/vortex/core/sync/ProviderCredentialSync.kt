@@ -7,8 +7,6 @@ import com.rajatsolankii.vortex.core.network.SupabaseProvider
 import com.rajatsolankii.vortex.features.debrid.DebridProviders
 import com.rajatsolankii.vortex.features.debrid.DebridSettings
 import com.rajatsolankii.vortex.features.debrid.DebridSettingsRepository
-import com.rajatsolankii.vortex.features.mdblist.MdbListSettings
-import com.rajatsolankii.vortex.features.mdblist.MdbListSettingsRepository
 import com.rajatsolankii.vortex.features.player.PlayerSettingsRepository
 import com.rajatsolankii.vortex.features.player.PlayerSettingsUiState
 import com.rajatsolankii.vortex.features.profiles.ProfileRepository
@@ -154,14 +152,12 @@ object ProviderCredentialSync {
         ProfileRepository.state,
         DebridSettingsRepository.uiState,
         TmdbSettingsRepository.uiState,
-        MdbListSettingsRepository.uiState,
         PlayerSettingsRepository.uiState,
-    ) { _, debrid, tmdb, mdbList, player ->
+    ) { _, debrid, tmdb, player ->
         buildSnapshot(
             profileId = ProfileRepository.activeProfileId,
             debrid = debrid,
             tmdb = tmdb,
-            mdbList = mdbList,
             player = player,
         )
     }
@@ -172,7 +168,6 @@ object ProviderCredentialSync {
             profileId = profileId,
             debrid = DebridSettingsRepository.snapshot(),
             tmdb = TmdbSettingsRepository.snapshot(),
-            mdbList = MdbListSettingsRepository.snapshot(),
             player = PlayerSettingsRepository.uiState.value,
         )
         check(ProfileRepository.activeProfileId == profileId)
@@ -183,7 +178,6 @@ object ProviderCredentialSync {
         profileId: Int,
         debrid: DebridSettings,
         tmdb: TmdbSettings,
-        mdbList: MdbListSettings,
         player: PlayerSettingsUiState,
     ): ProviderCredentialSnapshot = ProviderCredentialSnapshot(
         profileId = profileId,
@@ -198,7 +192,6 @@ object ProviderCredentialSync {
                 )
             }
             add(ProviderCredentialValue(ProviderCredentialIds.TMDB, PROVIDER_API_KEY_FIELD, tmdb.apiKey.trim()))
-            add(ProviderCredentialValue(ProviderCredentialIds.MDBLIST, PROVIDER_API_KEY_FIELD, mdbList.apiKey.trim()))
             add(
                 ProviderCredentialValue(
                     ProviderCredentialIds.ANIMESKIP,
@@ -231,9 +224,6 @@ object ProviderCredentialSync {
                 }
                 credential.provider == ProviderCredentialIds.TMDB -> {
                     TmdbSettingsRepository.setApiKey(credential.value)
-                }
-                credential.provider == ProviderCredentialIds.MDBLIST -> {
-                    MdbListSettingsRepository.setApiKey(credential.value)
                 }
                 credential.provider == ProviderCredentialIds.ANIMESKIP -> {
                     PlayerSettingsRepository.setAnimeSkipClientId(credential.value)
@@ -297,7 +287,6 @@ object ProviderCredentialSync {
     private fun ensureRepositoriesLoaded() {
         DebridSettingsRepository.ensureLoaded()
         TmdbSettingsRepository.ensureLoaded()
-        MdbListSettingsRepository.ensureLoaded()
         PlayerSettingsRepository.ensureLoaded()
     }
 }

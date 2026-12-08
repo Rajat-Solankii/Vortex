@@ -87,16 +87,8 @@ object DebridSettingsRepository {
         DebridSettingsStorage.saveProviderApiKey(provider.id, normalized)
     }
 
-    fun setTorboxApiKey(value: String) {
-        setProviderApiKey(DebridProviders.TORBOX_ID, value)
-    }
-
     fun setRealDebridApiKey(value: String) {
         setProviderApiKey(DebridProviders.REAL_DEBRID_ID, value)
-    }
-
-    fun setPremiumizeApiKey(value: String) {
-        setProviderApiKey(DebridProviders.PREMIUMIZE_ID, value)
     }
 
     fun setPreferredResolverProviderId(providerId: String) {

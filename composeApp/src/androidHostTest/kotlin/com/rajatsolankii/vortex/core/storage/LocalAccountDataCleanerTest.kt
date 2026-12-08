@@ -81,11 +81,11 @@ class LocalAccountDataCleanerTest {
     }
 
     private fun snapshots(): List<CachedNextUpItem> =
-        ContinueWatchingEnrichmentCache.getNextUpSnapshot(1, WatchProgressSource.SIMKL)
+        ContinueWatchingEnrichmentCache.getNextUpSnapshot(1, WatchProgressSource.NUVIO_SYNC)
 
     private fun save(name: String, generation: Int): Boolean = ContinueWatchingEnrichmentCache.saveSnapshots(
         profileId = 1,
-        source = WatchProgressSource.SIMKL,
+        source = WatchProgressSource.NUVIO_SYNC,
         generation = generation,
         nextUp = listOf(
             CachedNextUpItem(

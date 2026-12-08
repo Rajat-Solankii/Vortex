@@ -85,6 +85,7 @@ fun ProfileSelectionScreen(
     val profileState by ProfileRepository.state.collectAsStateWithLifecycle()
     val scope = rememberCoroutineScope()
     var pinDialogProfile by remember { mutableStateOf<NuvioProfile?>(null) }
+    var forgotPinProfile by remember { mutableStateOf<NuvioProfile?>(null) }
     var isEditMode by remember { mutableStateOf(false) }
 
     val titleAlpha = remember { Animatable(0f) }
@@ -361,7 +362,19 @@ fun ProfileSelectionScreen(
                     onProfileSelected(profile)
                 }
             },
+            onForgotPin = {
+                pinDialogProfile = null
+                forgotPinProfile = profile
+            },
             onDismiss = { pinDialogProfile = null },
+        )
+    }
+
+    forgotPinProfile?.let { profile ->
+        ForgotPinDialog(
+            profile = profile,
+            onDismiss = { forgotPinProfile = null },
+            onReset = { forgotPinProfile = null },
         )
     }
 }

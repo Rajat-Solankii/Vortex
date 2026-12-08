@@ -45,7 +45,8 @@ internal data class SemanticVersion(
 
 internal object VersionUtils {
     private val versionPattern = Regex(
-        "^(\\d+)\\.(\\d+)\\.(\\d+)" +
+        // Patch is optional so short versions like "1.4" or "1.4-beta" parse as 1.4.0.
+        "^(\\d+)\\.(\\d+)(?:\\.(\\d+))?" +
             "(?:-([0-9A-Za-z-]+(?:\\.[0-9A-Za-z-]+)*))?" +
             "(?:\\+[0-9A-Za-z-]+(?:\\.[0-9A-Za-z-]+)*)?$"
     )
@@ -60,7 +61,7 @@ internal object VersionUtils {
         return SemanticVersion(
             major = match.groupValues[1].toLongOrNull() ?: return null,
             minor = match.groupValues[2].toLongOrNull() ?: return null,
-            patch = match.groupValues[3].toLongOrNull() ?: return null,
+            patch = match.groupValues[3].ifEmpty { "0" }.toLongOrNull() ?: return null,
             prerelease = match.groupValues[4]
                 .takeIf(String::isNotEmpty)
                 ?.split('.')

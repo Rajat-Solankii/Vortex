@@ -8,7 +8,6 @@ import com.rajatsolankii.vortex.core.network.SupabaseProvider
 import com.rajatsolankii.vortex.core.poster.CustomPosterUrlRepository
 import com.rajatsolankii.vortex.core.sync.ProfileSettingsSync
 import com.rajatsolankii.vortex.core.sync.putSyncOriginClientId
-import com.rajatsolankii.vortex.core.tracking.ensureTrackingProvidersRegistered
 import com.rajatsolankii.vortex.features.addons.AddonRepository
 import com.rajatsolankii.vortex.features.collection.CollectionMobileSettingsRepository
 import com.rajatsolankii.vortex.features.collection.CollectionRepository
@@ -20,7 +19,6 @@ import com.rajatsolankii.vortex.core.ui.CardDepthStyleRepository
 import com.rajatsolankii.vortex.core.ui.PosterCardStyleRepository
 import com.rajatsolankii.vortex.features.library.LibraryRepository
 import com.rajatsolankii.vortex.features.library.LibraryDisplaySettingsRepository
-import com.rajatsolankii.vortex.features.mdblist.MdbListSettingsRepository
 import com.rajatsolankii.vortex.features.notifications.EpisodeReleaseNotificationsRepository
 import com.rajatsolankii.vortex.features.p2p.P2pSettingsRepository
 import com.rajatsolankii.vortex.features.player.PlayerSettingsRepository
@@ -79,6 +77,10 @@ object ProfileRepository {
     private var loadedCacheForUserId: String? = null
 
     val activeProfileId: Int get() = activeProfileIndex
+
+    /** Local (no account) mode keeps profiles, and therefore PINs, on this device only. */
+    private val usesLocalPins: Boolean
+        get() = AuthRepository.state.value.let { it !is AuthState.Authenticated || it.isAnonymous }
 
     fun setRememberLastProfileEnabled(enabled: Boolean) {
         if (_state.value.rememberLastProfileEnabled == enabled) return
@@ -160,8 +162,6 @@ object ProfileRepository {
         )
         persist()
         WatchedRepository.onProfileChanged(profileIndex)
-        TrackingSettingsRepository.onProfileChanged()
-        ensureTrackingProvidersRegistered()
         TrackingProviderRegistry.onProfileChanged()
         LibraryRepository.onProfileChanged(profileIndex)
         LibraryDisplaySettingsRepository.onProfileChanged()
@@ -184,7 +184,7 @@ object ProfileRepository {
         com.rajatsolankii.vortex.features.watchprogress.ContinueWatchingEnrichmentCache.onProfileChanged()
         EpisodeReleaseNotificationsRepository.onProfileChanged()
         TmdbSettingsRepository.onProfileChanged()
-        MdbListSettingsRepository.onProfileChanged()
+        com.rajatsolankii.vortex.features.taste.TasteRepository.onProfileChanged()
         SearchHistoryRepository.onProfileChanged()
         SearchRepository.reset()
         CollectionRepository.onProfileChanged()
@@ -291,6 +291,7 @@ object ProfileRepository {
         if (AuthRepository.state.value.isAnonymous) {
             val remaining = _state.value.profiles.filter { it.profileIndex != profileIndex }
             ProfilePinCacheStorage.removePayload(profileIndex)
+            ProfilePinCacheStorage.removeSecurityPayload(profileIndex)
             ServerRepository.removeProfile(profileIndex)
             _state.value = _state.value.copy(
                 profiles = remaining,
@@ -308,6 +309,7 @@ object ProfileRepository {
                 putSyncOriginClientId()
             }
             SupabaseProvider.client.postgrest.rpc("sync_delete_profile_data", params)
+            ProfilePinCacheStorage.removeSecurityPayload(profileIndex)
             ServerRepository.removeProfile(profileIndex)
             pullProfiles()
         } catch (e: Throwable) {
@@ -317,7 +319,7 @@ object ProfileRepository {
     }
 
     suspend fun verifyPin(profileIndex: Int, pin: String): PinVerifyResult {
-        if (AuthRepository.state.value !is AuthState.Authenticated) {
+        if (usesLocalPins) {
             return verifyPinLocally(profileIndex, pin)
         }
 
@@ -340,8 +342,18 @@ object ProfileRepository {
     }
 
     suspend fun setPin(profileIndex: Int, pin: String, currentPin: String? = null): PinVerifyResult {
-        if (AuthRepository.state.value !is AuthState.Authenticated) {
-            return PinVerifyResult(unlocked = false, message = getString(Res.string.profile_pin_set_requires_internet))
+        if (pin.length != 4 || !pin.all { it.isDigit() }) {
+            return PinVerifyResult(unlocked = false, message = getString(Res.string.profile_pin_set_failed))
+        }
+        if (usesLocalPins) {
+            val profile = _state.value.profiles.find { it.profileIndex == profileIndex }
+                ?: return PinVerifyResult(unlocked = false, message = getString(Res.string.profile_pin_set_failed))
+            if (profile.pinEnabled && currentPin != null && !verifyPinLocally(profileIndex, currentPin).unlocked) {
+                return PinVerifyResult(unlocked = false, message = getString(Res.string.pin_incorrect))
+            }
+            setLocalPinEnabled(profileIndex, enabled = true)
+            rememberVerifiedPin(profileIndex = profileIndex, pin = pin)
+            return PinVerifyResult(unlocked = true)
         }
 
         return runCatching {
@@ -362,8 +374,14 @@ object ProfileRepository {
     }
 
     suspend fun clearPin(profileIndex: Int, currentPin: String? = null): PinVerifyResult {
-        if (AuthRepository.state.value !is AuthState.Authenticated) {
-            return PinVerifyResult(unlocked = false, message = getString(Res.string.profile_pin_clear_requires_internet))
+        if (usesLocalPins) {
+            if (currentPin != null && !verifyPinLocally(profileIndex, currentPin).unlocked) {
+                return PinVerifyResult(unlocked = false, message = getString(Res.string.pin_incorrect))
+            }
+            ProfilePinCacheStorage.removePayload(profileIndex)
+            ProfilePinCacheStorage.removeSecurityPayload(profileIndex)
+            setLocalPinEnabled(profileIndex, enabled = false)
+            return PinVerifyResult(unlocked = true)
         }
 
         return runCatching {
@@ -374,6 +392,7 @@ object ProfileRepository {
             SupabaseProvider.client.postgrest.rpc("clear_profile_pin", params)
             pullProfiles()
             ProfilePinCacheStorage.removePayload(profileIndex)
+            ProfilePinCacheStorage.removeSecurityPayload(profileIndex)
             PinVerifyResult(unlocked = true)
         }.onFailure { e ->
             log.e(e) { "Failed to clear pin" }
@@ -382,8 +401,8 @@ object ProfileRepository {
         }
     }
 
-    suspend fun clearPinWithPassword(profileIndex: Int, accountPassword: String) {
-        runCatching {
+    suspend fun clearPinWithPassword(profileIndex: Int, accountPassword: String): PinVerifyResult {
+        return runCatching {
             val params = buildJsonObject {
                 put("p_account_password", accountPassword)
                 put("p_profile_id", profileIndex)
@@ -391,9 +410,85 @@ object ProfileRepository {
             SupabaseProvider.client.postgrest.rpc("clear_profile_pin_with_account_password", params)
             pullProfiles()
             ProfilePinCacheStorage.removePayload(profileIndex)
+            ProfilePinCacheStorage.removeSecurityPayload(profileIndex)
+            PinVerifyResult(unlocked = true)
         }.onFailure { e ->
             log.e(e) { "Failed to clear pin with password" }
+        }.getOrElse {
+            PinVerifyResult(unlocked = false, message = "Couldn't remove the PIN. Check your account password and connection.")
         }
+    }
+
+    /** True when the account can fall back to its password to remove a forgotten PIN. */
+    val canResetPinWithAccountPassword: Boolean
+        get() = !usesLocalPins
+
+    /** The security question saved for this profile's PIN on this device, if any. */
+    fun pinSecurityQuestion(profileIndex: Int): String? = loadSecurityPayload(profileIndex)?.question
+
+    /** Saves (or replaces) the security question used to reset [pin] if it is forgotten. */
+    fun savePinSecurityQuestion(profileIndex: Int, question: String, answer: String, pin: String) {
+        val userId = AuthRepository.state.value.let { (it as? AuthState.Authenticated)?.userId }.orEmpty()
+        val salt = generateProfilePinSalt()
+        val payload = ProfilePinSecurityPayload(
+            userId = userId,
+            question = question.trim(),
+            salt = salt,
+            answerDigest = hashSecurityAnswer(profileIndex, salt, answer),
+            maskedPin = maskPinWithAnswer(profileIndex, salt, answer, pin),
+        )
+        ProfilePinCacheStorage.saveSecurityPayload(profileIndex, json.encodeToString(payload))
+    }
+
+    /** Returns the stored PIN when [answer] matches the security question, otherwise null. */
+    fun recoverPinWithSecurityAnswer(profileIndex: Int, answer: String): String? {
+        val payload = loadSecurityPayload(profileIndex) ?: return null
+        if (hashSecurityAnswer(profileIndex, payload.salt, answer) != payload.answerDigest) return null
+        return unmaskPinWithAnswer(profileIndex, payload.salt, answer, payload.maskedPin)
+    }
+
+    /**
+     * Replaces a forgotten PIN after the security answer checked out. Uses the recovered PIN as the
+     * current one; if the server no longer accepts it (changed elsewhere) the old PIN is cleared first.
+     */
+    suspend fun resetPinWithSecurityAnswer(profileIndex: Int, answer: String, newPin: String): PinVerifyResult {
+        val payload = loadSecurityPayload(profileIndex)
+            ?: return PinVerifyResult(unlocked = false, message = "No security question is set for this profile.")
+        val recoveredPin = recoverPinWithSecurityAnswer(profileIndex, answer)
+            ?: return PinVerifyResult(unlocked = false, message = "That answer doesn't match.")
+        var result = setPin(profileIndex = profileIndex, pin = newPin, currentPin = recoveredPin)
+        if (!result.unlocked && usesLocalPins) {
+            ProfilePinCacheStorage.removePayload(profileIndex)
+            setLocalPinEnabled(profileIndex, enabled = false)
+            result = setPin(profileIndex = profileIndex, pin = newPin, currentPin = null)
+        } else if (!result.unlocked && clearPin(profileIndex, currentPin = recoveredPin).unlocked) {
+            result = setPin(profileIndex = profileIndex, pin = newPin, currentPin = null)
+        }
+        if (result.unlocked) {
+            savePinSecurityQuestion(profileIndex, payload.question, answer, newPin)
+        }
+        return result
+    }
+
+    private fun loadSecurityPayload(profileIndex: Int): ProfilePinSecurityPayload? {
+        val raw = ProfilePinCacheStorage.loadSecurityPayload(profileIndex).orEmpty().trim()
+        if (raw.isEmpty()) return null
+        val payload = runCatching { json.decodeFromString<ProfilePinSecurityPayload>(raw) }.getOrNull()
+            ?: return null
+        val userId = (AuthRepository.state.value as? AuthState.Authenticated)?.userId.orEmpty()
+        // Ignore a question left behind by a different account on this device.
+        return payload.takeIf { it.userId.isEmpty() || userId.isEmpty() || it.userId == userId }
+    }
+
+    private fun setLocalPinEnabled(profileIndex: Int, enabled: Boolean) {
+        val profiles = _state.value.profiles.map { profile ->
+            if (profile.profileIndex == profileIndex) profile.copy(pinEnabled = enabled) else profile
+        }
+        _state.value = _state.value.copy(
+            profiles = profiles,
+            activeProfile = profiles.find { it.profileIndex == activeProfileIndex } ?: _state.value.activeProfile,
+        )
+        persist()
     }
 
     suspend fun pullProfileLocks(): List<ProfileLockState> {
@@ -408,6 +503,7 @@ object ProfileRepository {
 
     private fun applyPayloadsLocally(payloads: List<ProfilePushPayload>) {
         val authState = AuthRepository.state.value as? AuthState.Authenticated ?: return
+        val existingByIndex = _state.value.profiles.associateBy { it.profileIndex }
         val profiles = payloads.map { p ->
             NuvioProfile(
                 id = "",
@@ -421,6 +517,8 @@ object ProfileRepository {
                 profileBackgroundUrl = p.profileBackgroundUrl,
                 usesPrimaryAddons = p.usesPrimaryAddons,
                 usesPrimaryPlugins = p.usesPrimaryPlugins,
+                // Local profiles keep their PIN lock across edits (it is not part of the push payload).
+                pinEnabled = existingByIndex[p.profileIndex]?.pinEnabled == true,
             )
         }.sortedBy { it.profileIndex }
         _state.value = _state.value.copy(

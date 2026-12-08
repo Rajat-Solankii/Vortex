@@ -124,7 +124,6 @@ private val ReleaseSortOptions = setOf(LibrarySortOption.RELEASED_DESC, LibraryS
 
 internal fun availableLibrarySortOptions(sourceMode: LibrarySourceMode): List<LibrarySortOption> =
     when {
-        sourceMode == LibrarySourceMode.MDBLIST -> LibrarySortOption.entries
         sourceMode.isRemoteTrackingSource -> LibrarySortOption.entries.filterNot { it in ReleaseSortOptions }
         else -> LibrarySortOption.entries.filterNot { it == LibrarySortOption.DEFAULT || it in ReleaseSortOptions }
     }

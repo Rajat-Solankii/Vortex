@@ -3,7 +3,6 @@ package com.rajatsolankii.vortex.core.storage
 import com.rajatsolankii.vortex.core.build.AppFeaturePolicy
 import com.rajatsolankii.vortex.core.sync.SyncManager
 import com.rajatsolankii.vortex.core.sync.ProfileSettingsSync
-import com.rajatsolankii.vortex.core.tracking.ensureTrackingProvidersRegistered
 import com.rajatsolankii.vortex.features.addons.AddonRepository
 import com.rajatsolankii.vortex.features.catalog.CatalogRepository
 import com.rajatsolankii.vortex.features.collection.CollectionMobileSettingsRepository
@@ -42,7 +41,6 @@ import com.rajatsolankii.vortex.features.watched.WatchedRepository
 
 internal object LocalAccountDataCleaner {
     fun wipe() {
-        ensureTrackingProvidersRegistered()
         TrackingProviderRegistry.removeStoredProfiles(1..MAX_PROFILES)
         SyncManager.cancelAccountSync()
         WatchProgressSourceCoordinator.clearLocalState()
@@ -75,7 +73,6 @@ internal object LocalAccountDataCleaner {
         PosterCardStyleRepository.clearLocalState()
         CardDepthStyleRepository.clearLocalState()
         TrackingProviderRegistry.clearLocalState()
-        TrackingSettingsRepository.clearLocalState()
         PlayerSettingsRepository.clearLocalState()
         StreamBadgeSettingsRepository.clearLocalState()
         P2pSettingsRepository.clearLocalState()

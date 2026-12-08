@@ -36,7 +36,7 @@ import okhttp3.ConnectionPool
 
 internal class AndroidDownloadScheduler(val context: Context) {
     val store = AndroidDownloadStore(File(context.filesDir, "download-transfers"))
-    val directory = File(context.filesDir, "downloads")
+    val directory: File get() = androidDownloadsDirectory(context)
     private val locks = ConcurrentHashMap<String, Mutex>()
     private val cleanupScope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
 
@@ -125,6 +125,7 @@ internal class AndroidDownloadScheduler(val context: Context) {
                 if (store.get(fileName) == null) {
                     File(directory, "$fileName.part").delete()
                     hlsCheckpointFile(directory, fileName).delete()
+                    hlsWorkDirectory(directory, fileName).deleteRecursively()
                     DownloadSubtitleStorage(File(directory, fileName).toURI().toString()).remove()
                 }
             }
@@ -180,6 +181,8 @@ internal class AndroidDownloadScheduler(val context: Context) {
                     throw IOException("Could not finalize the downloaded file")
                 }
                 val bytes = destination.length()
+                hlsWorkDirectory(directory, fileName).deleteRecursively()
+                scanCompletedDownload(context, destination)
                 current.copy(item = current.item.copy(
                     status = DownloadStatus.Completed,
                     localFileUri = destination.toURI().toString(),

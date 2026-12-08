@@ -8,8 +8,6 @@
     <string name="settings_licenses_attributions_exoplayer_title">AndroidX Media3 ExoPlayer 1.8.0</string>
     <string name="settings_licenses_attributions_exoplayer_body">Android பதிப்புகளில் பிளேபேக்கிற்குப் பயன்படுத்தப்படுகிறது.</string>
     <string name="settings_licenses_attributions_exoplayer_license">Apache License, Version 2.0-இன் கீழ் உரிமம் பெற்றது.</string>
-    <string name="compose_trakt_list_picker_loading">உங்கள் Trakt பட்டியல்களை ஏற்றுகிறது…</string>
-    <string name="compose_trakt_list_picker_subtitle">இந்தத் தலைப்பை Trakt-இல் எங்கு சேமிக்க வேண்டும் என்பதைத் தேர்ந்தெடுக்கவும்</string>
     <string name="compose_tracking_list_picker_loading">பட்டியல்களை ஏற்றுகிறது…</string>
     <string name="compose_tracking_list_picker_subtitle">இந்தத் தலைப்பை எங்கு சேமிக்க வேண்டும் என்பதைத் தேர்ந்தெடுக்கவும்</string>
     <string name="action_donate">நன்கொடை</string>
@@ -18,14 +16,6 @@
     <string name="cw_action_remove">அகற்று</string>
     <string name="cw_action_start_from_beginning">தொடக்கத்திலிருந்து தொடங்கு</string>
     <string name="detail_btn_play">இயக்கு</string>
-    <string name="detail_comments_badge_rating">%1$d/10</string>
-    <string name="detail_comments_badge_review">விமர்சனம்</string>
-    <string name="detail_comments_badge_spoiler">கதை வெளிப்பாடு</string>
-    <string name="detail_comments_empty">இதுவரை Trakt விமர்சனங்கள் இல்லை.</string>
-    <string name="detail_comments_likes">%1$d விருப்பங்கள்</string>
-    <string name="detail_comments_spoiler_card">இந்தக் கருத்தில் கதையின் முக்கிய விவரங்கள் உள்ளன.</string>
-    <string name="detail_comments_spoiler_hidden_sheet">கதையின் முக்கிய விவரங்கள் உள்ளதால் இந்தக் கருத்து மறைக்கப்பட்டுள்ளது.</string>
-    <string name="detail_comments_title">கருத்துகள்</string>
     <string name="detail_tab_trailer">டிரெய்லர்</string>
     <string name="detail_trailer_category_count">%1$s (%2$d)</string>
     <string name="detail_trailers_title">டிரெய்லர்கள்</string>

@@ -60,7 +60,7 @@ class DirectDebridStreamPreparerTest {
             addonId = "addon:test",
             clientResolve = StreamClientResolve(
                 type = "debrid",
-                service = DebridProviders.TORBOX_ID,
+                service = DebridProviders.REAL_DEBRID_ID,
                 isCached = true,
                 infoHash = infoHash,
                 fileIdx = 1,

@@ -18,7 +18,6 @@ enum class MetaScreenSectionKey {
     OVERVIEW,
     PRODUCTION,
     CAST,
-    COMMENTS,
     TRAILERS,
     EPISODES,
     DETAILS,
@@ -176,11 +175,6 @@ object MetaScreenSettingsRepository {
             key = MetaScreenSectionKey.TRAILERS,
             titleRes = Res.string.settings_meta_trailers,
             descriptionRes = Res.string.meta_section_trailers_description,
-        ),
-        MetaScreenSectionDefinition(
-            key = MetaScreenSectionKey.COMMENTS,
-            titleRes = Res.string.settings_meta_comments,
-            descriptionRes = Res.string.meta_section_comments_description,
         ),
         MetaScreenSectionDefinition(
             key = MetaScreenSectionKey.DETAILS,

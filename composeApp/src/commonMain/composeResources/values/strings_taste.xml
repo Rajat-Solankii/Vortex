@@ -1,0 +1,119 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <!-- First-run setup -->
+    <string name="setup_terms_title">Before you continue</string>
+    <string name="setup_terms_subtitle">Read and accept the Terms of Service to use Vortex.</string>
+    <string name="setup_terms_body_heading_1">1. Accepting these terms</string>
+    <string name="setup_terms_body_1">By using Vortex on any device you agree to these Terms of Service. If you do not agree, do not use Vortex.</string>
+    <string name="setup_terms_body_heading_2">2. What Vortex is</string>
+    <string name="setup_terms_body_2">Vortex is a media browser and player. It shows titles, artwork and information from public catalogues such as TMDB and AniList, and it plays links provided by third-party sources. Vortex does not host, upload or control any of the media it plays.</string>
+    <string name="setup_terms_body_heading_3">3. Your responsibility</string>
+    <string name="setup_terms_body_3">You alone are responsible for what you watch and for following the copyright laws of your country. Only watch content you have the right to access.</string>
+    <string name="setup_terms_body_heading_4">4. Copyright</string>
+    <string name="setup_terms_body_4">Vortex respects copyright. Since it hosts no media, takedown requests belong with the site that hosts the file. Vortex removes any reference it shows to infringing content when notified.</string>
+    <string name="setup_terms_body_heading_5">5. No warranty</string>
+    <string name="setup_terms_body_5">Vortex is provided as is, without any warranty. Sources may stop working at any time, and Vortex is not liable for any loss arising from its use.</string>
+    <string name="setup_terms_checkbox">I have read and agree to the Terms of Service</string>
+    <string name="setup_terms_accept">Accept and continue</string>
+    <string name="setup_terms_decline">Decline and exit</string>
+    <string name="setup_language_title">Select language</string>
+    <string name="setup_language_subtitle">Choose the language for the app interface.</string>
+    <string name="setup_subtitles_title">Subtitle language</string>
+    <string name="setup_subtitles_subtitle">Pick the language you want subtitles in. You can change it later in Settings.</string>
+    <string name="setup_done_title">You're all set!</string>
+    <string name="setup_done_subtitle">Next, tell us what you love and Home will be built around it.</string>
+    <string name="setup_get_started">Get started</string>
+
+    <!-- Pick your taste -->
+    <string name="taste_title">Pick your taste</string>
+    <string name="taste_subtitle">Choose at least %1$d movies and %1$d series you love. We'll build a For You row from them.</string>
+    <string name="taste_tab_movies">Movies (%1$d/%2$d)</string>
+    <string name="taste_tab_series">Series (%1$d/%2$d)</string>
+    <string name="taste_tab_movies_done">Movies ✓</string>
+    <string name="taste_tab_series_done">Series ✓</string>
+    <string name="taste_search_movies">Search for a movie…</string>
+    <string name="taste_search_series">Search for a series…</string>
+    <string name="taste_pick_more">Pick %1$d of each to continue</string>
+    <string name="taste_skip">Skip for now</string>
+    <string name="taste_your_picks">Your picks</string>
+    <string name="taste_more_like_this">More like your picks</string>
+    <string name="taste_no_results">Nothing found</string>
+    <string name="taste_load_failed">Couldn't load titles. Check your connection.</string>
+    <string name="taste_settings_title">Your taste</string>
+    <string name="taste_settings_summary">%1$d movies, %2$d series picked</string>
+    <string name="taste_settings_description">The titles behind your For You row.</string>
+    <string name="taste_save">Save</string>
+
+    <!-- Home -->
+    <string name="home_tab_all">All</string>
+    <string name="home_tab_movies">Movies</string>
+    <string name="home_tab_series">Series</string>
+    <string name="home_tab_anime">Anime</string>
+    <string name="home_hero_view_details">View Details</string>
+    <string name="home_hero_counter">%1$02d / %2$02d</string>
+    <string name="home_for_you_subtitle">Personalised picks based on your taste</string>
+    <string name="home_browse_by_genre">Browse by genre</string>
+    <string name="home_genres_title">Genres</string>
+    <string name="home_show_more">Show more</string>
+
+    <!-- Genre rows settings -->
+    <string name="genre_rows_title">Customize genre rows</string>
+    <string name="genre_rows_description">Choose and reorder the genre rows on Home</string>
+    <string name="genre_rows_on_home">On Home, in this order</string>
+    <string name="genre_rows_available">Available genres</string>
+
+    <!-- Discover -->
+    <string name="discover_title">Discover</string>
+    <string name="discover_surprise_me">Surprise me</string>
+    <string name="discover_search_hint">Search movies, series, anime…</string>
+    <string name="discover_sort_popularity">Popularity</string>
+    <string name="discover_sort_rating">Top rated</string>
+    <string name="discover_sort_newest">Newest</string>
+    <string name="discover_any_year">Any year</string>
+    <string name="discover_popular_movies">Popular Movies</string>
+    <string name="discover_popular_series">Popular Series</string>
+    <string name="discover_popular_anime">Popular Anime</string>
+
+    <!-- Calendar -->
+    <string name="calendar_title">Episode calendar</string>
+    <string name="calendar_open">Calendar</string>
+    <string name="calendar_explore">Explore</string>
+    <string name="calendar_my_list">My List</string>
+    <string name="calendar_episode_count">%1$d episodes</string>
+    <string name="calendar_episode_line">Episode %1$d  •  %2$s</string>
+    <string name="calendar_episode_line_series">S%1$d E%2$d  •  %3$s</string>
+    <string name="calendar_empty">No episodes on this day</string>
+    <string name="calendar_empty_my_list">Nothing from your list airs on this day</string>
+    <string name="calendar_refresh">Refresh calendar</string>
+    <string name="calendar_full_month">Show full month</string>
+    <string name="calendar_previous">Previous</string>
+    <string name="calendar_next">Next</string>
+
+    <!-- About -->
+    <string name="about_website_title">Website</string>
+    <string name="about_website_description">watchvortex.me</string>
+    <string name="about_telegram_title">Telegram channel</string>
+    <string name="about_telegram_description">News, updates and help</string>
+
+    <!-- Sources -->
+    <string name="settings_sources_title">Sources</string>
+    <string name="settings_sources_description">Where Vortex finds streams</string>
+    <string name="sources_vortex_title">Vortex servers</string>
+    <string name="sources_vortex_description">Built in · always on</string>
+    <string name="sources_pengu_disabled">Disabled · add your PenguPlay link to enable</string>
+    <string name="sources_pengu_enabled">Enabled · streams show as a separate group</string>
+    <string name="sources_pengu_off">Off · your link is saved</string>
+    <string name="sources_pengu_link_label">PenguPlay addon link</string>
+    <string name="sources_pengu_help">Sign in to PenguPlay, copy your personal addon link (it ends in manifest.json) and paste it here. Without a signed-in link PenguPlay only returns a "You must sign in" stream.</string>
+    <string name="sources_pengu_open_site">Open pengu.uk</string>
+    <string name="sources_pengu_save">Save link</string>
+    <string name="sources_pengu_remove">Remove link</string>
+    <string name="sources_pengu_invalid">That isn't a pengu.uk link</string>
+    <string name="sources_pengu_saved">Saved. Your link is hidden for privacy.</string>
+
+    <!-- Settings root -->
+    <string name="settings_root_settings_label">Settings</string>
+    <string name="settings_root_profile_switch">Switch profile</string>
+    <string name="settings_root_playback_tile">Playback</string>
+    <string name="settings_root_subtitles_tile">Subtitles</string>
+</resources>

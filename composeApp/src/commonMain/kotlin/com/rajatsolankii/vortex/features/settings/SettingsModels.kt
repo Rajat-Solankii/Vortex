@@ -201,40 +201,25 @@ internal enum class SettingsPage(
         category = SettingsCategory.Look,
         parentPage = Layout,
     ),
-    Integrations(
-        titleRes = Res.string.compose_settings_page_integrations,
-        category = SettingsCategory.Services,
+    Sources(
+        titleRes = Res.string.settings_sources_title,
+        category = SettingsCategory.Watch,
         parentPage = Root,
     ),
-    TmdbEnrichment(
-        titleRes = Res.string.compose_settings_page_tmdb_enrichment,
-        category = SettingsCategory.Services,
-        parentPage = Integrations,
+    Taste(
+        titleRes = Res.string.taste_settings_title,
+        category = SettingsCategory.You,
+        parentPage = Root,
     ),
-    MdbListRatings(
-        titleRes = Res.string.compose_settings_page_mdblist_ratings,
-        category = SettingsCategory.Services,
-        parentPage = Integrations,
-    ),
-    Debrid(
-        titleRes = Res.string.compose_settings_page_debrid,
-        category = SettingsCategory.Services,
-        parentPage = Integrations,
-    ),
-    TraktAuthentication(
-        titleRes = Res.string.compose_settings_page_tracking,
-        category = SettingsCategory.Services,
+    GenreRows(
+        titleRes = Res.string.genre_rows_title,
+        category = SettingsCategory.Look,
         parentPage = Root,
     ),
 }
 
 /** Pages removed from Vortex settings navigation and search. */
 internal val VortexHiddenSettingsPages: Set<SettingsPage> = setOf(
-    SettingsPage.Integrations,
-    SettingsPage.TmdbEnrichment,
-    SettingsPage.MdbListRatings,
-    SettingsPage.Debrid,
-    SettingsPage.TraktAuthentication,
     SettingsPage.Notifications,
 )
 
@@ -276,11 +261,6 @@ internal val SettingsPage.icon: ImageVector
         SettingsPage.MediaServer -> Icons.Default.Dns
         SettingsPage.Homescreen -> Icons.Default.Dashboard
         SettingsPage.MetaScreen -> Icons.Default.Description
-        SettingsPage.Integrations -> Icons.Default.Link
-        SettingsPage.TmdbEnrichment -> Icons.Default.Link
-        SettingsPage.MdbListRatings -> Icons.Default.Link
-        SettingsPage.Debrid -> Icons.Default.Link
-        SettingsPage.TraktAuthentication -> Icons.Default.Sync
         SettingsPage.PlaybackPlayer -> Icons.Default.SmartDisplay
         SettingsPage.PlaybackStreamSelection -> Icons.AutoMirrored.Filled.PlaylistPlay
         SettingsPage.PlaybackUpNext -> Icons.Default.QueuePlayNext
@@ -291,4 +271,7 @@ internal val SettingsPage.icon: ImageVector
         SettingsPage.PlaybackVideo -> Icons.Default.VideoSettings
         SettingsPage.PlaybackBuffer -> Icons.Default.NetworkCheck
         SettingsPage.PlaybackP2p -> Icons.Default.Hub
+        SettingsPage.Sources -> Icons.Default.Dns
+        SettingsPage.Taste -> Icons.Default.Favorite
+        SettingsPage.GenreRows -> Icons.Default.Dashboard
     }

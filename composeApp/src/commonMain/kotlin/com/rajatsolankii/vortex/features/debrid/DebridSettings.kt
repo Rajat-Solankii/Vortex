@@ -18,14 +18,9 @@ data class DebridSettings(
     val streamNameTemplate: String = DebridStreamFormatterDefaults.NAME_TEMPLATE,
     val streamDescriptionTemplate: String = DebridStreamFormatterDefaults.DESCRIPTION_TEMPLATE,
 ) {
-    val torboxApiKey: String
-        get() = apiKeyFor(DebridProviders.TORBOX_ID)
 
     val realDebridApiKey: String
         get() = apiKeyFor(DebridProviders.REAL_DEBRID_ID)
-
-    val premiumizeApiKey: String
-        get() = apiKeyFor(DebridProviders.PREMIUMIZE_ID)
 
     val hasAnyApiKey: Boolean
         get() = DebridProviders.configuredServices(this).isNotEmpty()

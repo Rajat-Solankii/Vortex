@@ -12,6 +12,7 @@ import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.statusBarsPadding
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.lazy.LazyListState
@@ -29,6 +30,7 @@ import androidx.compose.runtime.derivedStateOf
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.snapshotFlow
 import androidx.compose.runtime.setValue
@@ -65,6 +67,9 @@ import com.rajatsolankii.vortex.features.home.components.HomeSkeletonRow
 import com.rajatsolankii.vortex.features.home.components.posterGridColumnCountForWidth
 import com.rajatsolankii.vortex.features.watched.WatchedRepository
 import kotlinx.coroutines.delay
+import kotlinx.coroutines.launch
+import com.rajatsolankii.vortex.features.home.HomeContentModeRepository
+import com.rajatsolankii.vortex.generated.resources.discover_search_hint
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.distinctUntilChanged
 import kotlinx.coroutines.flow.emptyFlow
@@ -130,6 +135,12 @@ fun SearchScreen(
     val watchedUiState by WatchedRepository.uiState.collectAsStateWithLifecycle()
     val fullyWatchedSeriesKeys by WatchedRepository.fullyWatchedSeriesKeys.collectAsStateWithLifecycle()
     val networkStatusUiState by NetworkStatusRepository.uiState.collectAsStateWithLifecycle()
+    val contentMode by remember {
+        HomeContentModeRepository.ensureLoaded()
+        HomeContentModeRepository.mode
+    }.collectAsStateWithLifecycle()
+    val browseState by DiscoverBrowseRepository.state.collectAsStateWithLifecycle()
+    val surpriseScope = rememberCoroutineScope()
     var query by rememberSaveable { mutableStateOf("") }
     var lastRequestedQuery by rememberSaveable { mutableStateOf<String?>(null) }
     var observedOfflineState by remember { mutableStateOf(false) }
@@ -151,17 +162,22 @@ fun SearchScreen(
     }
     val addonManifestsLoading = addonsUiState.addons.hasPendingEnabledManifests()
 
-    ScreenActivityEffect(addonRefreshKey, homeCatalogSettingsUiState.hideUnreleasedContent) { screenActive ->
+    ScreenActivityEffect(contentMode) { screenActive ->
         if (!screenActive) return@ScreenActivityEffect
-        SearchRepository.refreshDiscover(addonsUiState.addons)
+        DiscoverBrowseRepository.ensureFor(contentMode)
     }
 
-    ScreenActivityEffect(query, addonRefreshKey, homeCatalogSettingsUiState.hideUnreleasedContent) { screenActive ->
+    ScreenActivityEffect(query, addonRefreshKey, homeCatalogSettingsUiState.hideUnreleasedContent, contentMode) { screenActive ->
         if (!screenActive) return@ScreenActivityEffect
         val normalizedQuery = query.trim()
         if (normalizedQuery.isBlank()) {
             lastRequestedQuery = null
             SearchRepository.clear()
+            DiscoverBrowseRepository.searchAnime("")
+        } else if (contentMode.isAnime) {
+            delay(350)
+            lastRequestedQuery = normalizedQuery
+            DiscoverBrowseRepository.searchAnime(normalizedQuery)
         } else {
             delay(350)
             lastRequestedQuery = normalizedQuery
@@ -172,7 +188,7 @@ fun SearchScreen(
         }
     }
 
-    ScreenActivityEffect(listState, query, discoverUiState.canLoadMore, discoverUiState.isLoading) { screenActive ->
+    ScreenActivityEffect(listState, query, browseState.canLoadMore, browseState.isLoading) { screenActive ->
         if (!screenActive || query.isNotBlank()) return@ScreenActivityEffect
 
         snapshotFlow { listState.layoutInfo }
@@ -181,9 +197,9 @@ fun SearchScreen(
                 lastVisible >= layoutInfo.totalItemsCount - 4
             }
             .distinctUntilChanged()
-            .filter { it && discoverUiState.canLoadMore && !discoverUiState.isLoading }
+            .filter { it && browseState.canLoadMore && !browseState.isLoading }
             .collect {
-                SearchRepository.loadMoreDiscover()
+                DiscoverBrowseRepository.loadMore()
             }
     }
 
@@ -211,10 +227,7 @@ fun SearchScreen(
 
                 val normalizedQuery = query.trim()
                 if (normalizedQuery.isBlank()) {
-                    SearchRepository.refreshDiscover(
-                        addons = addonsUiState.addons,
-                        forceRefresh = true,
-                    )
+                    DiscoverBrowseRepository.retry()
                 } else {
                     SearchRepository.search(
                         query = normalizedQuery,
@@ -261,16 +274,23 @@ fun SearchScreen(
                 androidx.compose.foundation.layout.Column(
                     modifier = Modifier.fillMaxWidth(),
                 ) {
-                    NuvioScreenHeader(
-                        title = headerTitle,
-                        modifier = Modifier.padding(horizontal = 16.dp),
+                    DiscoverTitleRow(
+                        onSurprise = {
+                            surpriseScope.launch {
+                                DiscoverBrowseRepository.surprise(contentMode)?.let { onPosterClick?.invoke(it) }
+                            }
+                        },
+                        modifier = Modifier
+                            .statusBarsPadding()
+                            .padding(horizontal = 16.dp)
+                            .padding(top = 8.dp, bottom = 6.dp),
                     )
                     androidx.compose.foundation.layout.Spacer(modifier = Modifier.height(6.dp))
                     androidx.compose.foundation.layout.Box(modifier = Modifier.padding(horizontal = 16.dp)) {
                         NuvioInputField(
                             value = query,
                             onValueChange = { query = it },
-                            placeholder = stringResource(Res.string.compose_search_placeholder),
+                            placeholder = stringResource(Res.string.discover_search_hint),
                             textStyle = MaterialTheme.typography.bodyLarge.copy(textDirection = TextDirection.Content),
                             shape = RoundedCornerShape(NuvioTokens.Radius.xl),
                             modifier = Modifier
@@ -306,34 +326,27 @@ fun SearchScreen(
                     )
                 }
             }
-                discoverContent(
-                    state = discoverUiState,
-                    isSourceLoading = addonManifestsLoading,
-                    columns = discoverColumns,
-                    networkCondition = networkStatusUiState.condition,
-                    onTypeSelected = SearchRepository::selectDiscoverType,
-                    onCatalogSelected = SearchRepository::selectDiscoverCatalog,
-                    onGenreSelected = SearchRepository::selectDiscoverGenre,
-                    onRetry = {
-                        NetworkStatusRepository.requestRefresh(force = true)
-                        if (addonsUiState.addons.firstEnabledManifestError() != null) {
-                            AddonRepository.refreshAll()
-                        } else {
-                            SearchRepository.refreshDiscover(
-                                addons = addonsUiState.addons,
-                                forceRefresh = true,
-                            )
-                        }
-                    },
-                    watchedKeys = watchedUiState.watchedKeys,
-                    fullyWatchedSeriesKeys = fullyWatchedSeriesKeys,
+                discoverBrowseContent(
+                    state = browseState,
+                    columns = discoverColumns.coerceAtLeast(3),
+                    sectionPadding = homeSectionPadding,
+                    onModeSelected = HomeContentModeRepository::setMode,
                     onPosterClick = onPosterClick,
-                    onPosterLongClick = onPosterLongClick,
                 )
             } else {
                 val normalizedQuery = query.trim()
                 val isWaitingForSearch = normalizedQuery.isNotBlank() && lastRequestedQuery != normalizedQuery
+                val visibleSections = uiState.sections.filterNot { section -> section.target.contentType == "anime" }
                 when {
+                    contentMode.isAnime -> {
+                        discoverAnimeSearchContent(
+                            state = browseState,
+                            columns = discoverColumns.coerceAtLeast(3),
+                            sectionPadding = homeSectionPadding,
+                            onPosterClick = onPosterClick,
+                        )
+                    }
+
                     isWaitingForSearch -> {
                         items(2) {
                             HomeSkeletonRow(
@@ -342,7 +355,7 @@ fun SearchScreen(
                         }
                     }
 
-                    (uiState.isLoading || addonManifestsLoading) && uiState.sections.isEmpty() -> {
+                    (uiState.isLoading || addonManifestsLoading) && visibleSections.isEmpty() -> {
                         items(2) {
                             HomeSkeletonRow(
                                 horizontalPadding = homeSectionPadding,
@@ -350,7 +363,7 @@ fun SearchScreen(
                         }
                     }
 
-                    uiState.sections.isEmpty() -> {
+                    visibleSections.isEmpty() -> {
                         item {
                             SearchEmptyStateCard(
                                 reason = uiState.emptyStateReason,
@@ -377,7 +390,7 @@ fun SearchScreen(
 
                     else -> {
                         items(
-                            items = uiState.sections.withDuplicateSafeLazyKeys { section -> section.key },
+                            items = visibleSections.withDuplicateSafeLazyKeys { section -> section.key },
                             key = { section -> section.lazyKey },
                         ) { keyedSection ->
                             val section = keyedSection.value

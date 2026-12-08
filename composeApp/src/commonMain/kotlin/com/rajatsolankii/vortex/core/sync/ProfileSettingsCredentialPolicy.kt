@@ -5,7 +5,6 @@ import kotlinx.serialization.json.JsonObject
 internal const val PROFILE_PLAYER_SETTINGS_FEATURE = "player_settings"
 internal const val PROFILE_DEBRID_SETTINGS_FEATURE = "debrid_settings"
 internal const val PROFILE_TMDB_SETTINGS_FEATURE = "tmdb_settings"
-internal const val PROFILE_MDBLIST_SETTINGS_FEATURE = "mdblist_settings"
 
 private val profileCredentialKeys = mapOf(
     PROFILE_PLAYER_SETTINGS_FEATURE to setOf(
@@ -13,12 +12,12 @@ private val profileCredentialKeys = mapOf(
         "introdb_api_key",
     ),
     PROFILE_DEBRID_SETTINGS_FEATURE to setOf(
+        // Keys from removed providers stay listed so old local values are never synced.
         "debrid_torbox_api_key",
         "debrid_premiumize_api_key",
         "debrid_real_debrid_api_key",
     ),
     PROFILE_TMDB_SETTINGS_FEATURE to setOf("tmdb_api_key"),
-    PROFILE_MDBLIST_SETTINGS_FEATURE to setOf("mdblist_api_key"),
 )
 
 internal fun withoutProfileCredentials(feature: String, payload: JsonObject): JsonObject {

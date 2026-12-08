@@ -8,53 +8,6 @@ import kotlin.test.assertEquals
 import kotlin.test.assertNull
 
 class WatchProgressMetadataProjectionTest {
-    @Test
-    fun `provider metadata enriches display fields without replacing progress ownership`() {
-        val raw = entry(source = WatchProgressSourceSimklPlayback)
-        val overlay = ProviderProgressMetadataOverlay()
-        overlay.put(
-            source = WatchProgressSource.SIMKL,
-            key = raw.metadataKey(),
-            metadata = metadata(),
-        )
-
-        val enriched = overlay.project(
-            source = WatchProgressSource.SIMKL,
-            entries = listOf(raw),
-        ).single()
-
-        assertEquals("Addon title", enriched.title)
-        assertEquals("addon-poster", enriched.poster)
-        assertEquals("addon-background", enriched.background)
-        assertEquals("addon-logo", enriched.logo)
-        assertEquals("Episode title", enriched.episodeTitle)
-        assertEquals("episode-thumbnail", enriched.episodeThumbnail)
-        assertEquals("Episode overview", enriched.pauseDescription)
-        assertEquals(raw.progressKey, enriched.progressKey)
-        assertEquals(raw.progressPercent, enriched.progressPercent)
-        assertEquals(raw.lastPositionMs, enriched.lastPositionMs)
-        assertEquals(raw.source, enriched.source)
-    }
-
-    @Test
-    fun `provider metadata never crosses source boundaries`() {
-        val raw = entry(source = WatchProgressSourceSimklPlayback)
-        val overlay = ProviderProgressMetadataOverlay()
-        overlay.put(
-            source = WatchProgressSource.SIMKL,
-            key = raw.metadataKey(),
-            metadata = metadata(),
-        )
-
-        val projected = overlay.project(
-            source = WatchProgressSource.TRAKT,
-            entries = listOf(raw),
-        ).single()
-
-        assertEquals(raw, projected)
-        assertNull(projected.background)
-        assertNull(projected.episodeThumbnail)
-    }
 
     private fun entry(source: String): WatchProgressEntry = WatchProgressEntry(
         contentType = "series",

@@ -183,25 +183,6 @@ class CloudLibraryStoreTest {
         assertEquals("https://resolved.example/movie.mkv", target.file.playbackUrl)
     }
 
-    @Test
-    fun `provider poster urls are mapped for cloud services`() {
-        assertEquals(
-            TorboxCloudLibraryPosterUrl,
-            cloudLibraryProviderPosterUrl("torbox:Torrent:29773238"),
-        )
-        assertEquals(
-            PremiumizeCloudLibraryPosterUrl,
-            cloudLibraryProviderPosterUrl("cloud:premiumize"),
-        )
-        assertTrue(
-            cloudLibraryDisplayArtworkUrl(TorboxCloudLibraryPosterUrl)
-                ?.startsWith("data:image/svg+xml;base64,") == true,
-        )
-        assertEquals(
-            PremiumizeCloudLibraryPosterUrl,
-            cloudLibraryDisplayArtworkUrl(PremiumizeCloudLibraryPosterUrl),
-        )
-    }
 }
 
 private class FakeCloudProviderApi(

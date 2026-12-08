@@ -110,49 +110,6 @@ abstract class GenerateRuntimeConfigsTask : DefaultTask() {
             )
         }
 
-        outDir.resolve("com/rajatsolankii/vortex/features/trakt").apply {
-            mkdirs()
-            resolve("TraktConfig.kt").writeText(
-                """
-                |package com.rajatsolankii.vortex.features.trakt
-                |
-                |object TraktConfig {
-                |    const val CLIENT_ID = "${props.getProperty("TRAKT_CLIENT_ID", "")}" 
-                |    const val CLIENT_SECRET = "${props.getProperty("TRAKT_CLIENT_SECRET", "")}" 
-                |    const val REDIRECT_URI = "${props.getProperty("TRAKT_REDIRECT_URI", "vortex://auth/trakt")}" 
-                |}
-                """.trimMargin()
-            )
-        }
-
-        outDir.resolve("com/rajatsolankii/vortex/features/simkl").apply {
-            mkdirs()
-            resolve("SimklConfig.kt").writeText(
-                """
-                |package com.rajatsolankii.vortex.features.simkl
-                |
-                |object SimklConfig {
-                |    const val CLIENT_ID = "${props.getProperty("SIMKL_CLIENT_ID", "")}"
-                |    const val REDIRECT_URI = "${props.getProperty("SIMKL_REDIRECT_URI", "vortex://auth/simkl")}"
-                |    const val APP_NAME = "${props.getProperty("SIMKL_APP_NAME", "vortex")}"
-                |}
-                """.trimMargin()
-            )
-        }
-
-        outDir.resolve("com/rajatsolankii/vortex/features/mdblist").apply {
-            mkdirs()
-            resolve("MdbListConfig.kt").writeText(
-                """
-                |package com.rajatsolankii.vortex.features.mdblist
-                |
-                |object MdbListConfig {
-                |    const val CLIENT_ID = "${props.getProperty("MDBLIST_CLIENT_ID", "")}"
-                |}
-                """.trimMargin()
-            )
-        }
-
         outDir.resolve("com/rajatsolankii/vortex/features/player/skip").apply {
             mkdirs()
             resolve("IntroDbConfig.kt").writeText(
@@ -175,19 +132,6 @@ abstract class GenerateRuntimeConfigsTask : DefaultTask() {
                 |object ImdbEpisodeRatingsConfig {
                 |    const val IMDB_RATINGS_API_BASE_URL = "${props.getProperty("IMDB_RATINGS_API_BASE_URL", "")}" 
                 |    const val IMDB_TAPFRAME_API_BASE_URL = "${props.getProperty("IMDB_TAPFRAME_API_BASE_URL", "")}" 
-                |}
-                """.trimMargin()
-            )
-        }
-
-        outDir.resolve("com/rajatsolankii/vortex/features/debrid").apply {
-            mkdirs()
-            resolve("PremiumizeConfig.kt").writeText(
-                """
-                |package com.rajatsolankii.vortex.features.debrid
-                |
-                |object PremiumizeConfig {
-                |    const val CLIENT_ID = "${props.getProperty("PREMIUMIZE_CLIENT_ID", "")}"
                 |}
                 """.trimMargin()
             )

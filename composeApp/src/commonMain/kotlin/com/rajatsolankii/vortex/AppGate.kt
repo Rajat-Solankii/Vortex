@@ -45,6 +45,8 @@ import com.rajatsolankii.vortex.features.profiles.ProfileRepository
 import com.rajatsolankii.vortex.features.profiles.ProfileSelectionScreen
 import com.rajatsolankii.vortex.features.profiles.profileAvatarImageUrl
 import com.rajatsolankii.vortex.navigation.AppRoute
+import com.rajatsolankii.vortex.features.taste.SetupFlowOverlay
+import com.rajatsolankii.vortex.features.taste.TasteRepository
 
 private enum class AppGateScreen {
     Loading,
@@ -525,6 +527,34 @@ internal fun AppGate(
         ) {
             AppLaunchOverlay(
                 profile = profileState.activeProfile ?: profileState.profiles.firstOrNull(),
+                modifier = Modifier.fillMaxSize(),
+            )
+        }
+
+        val setupState by remember {
+            TasteRepository.ensureLoaded()
+            TasteRepository.setup
+        }.collectAsStateWithLifecycle()
+        val tasteState by TasteRepository.taste.collectAsStateWithLifecycle()
+        // App-wide setup (terms, languages) comes first, even before a profile exists;
+        // the per-profile taste step comes once a profile is in use.
+        val needsSetup = !setupState.setupCompleted &&
+            gateScreen != AppGateScreen.Loading.name &&
+            gateScreen != AppGateScreen.Auth.name
+        val needsTaste = !tasteState.completed &&
+            gateScreen == AppGateScreen.Main.name &&
+            !profileSelectionLoading
+        androidx.compose.animation.AnimatedVisibility(
+            visible = needsSetup || needsTaste,
+            enter = fadeIn(tween(300)),
+            exit = fadeOut(tween(400)),
+            modifier = Modifier
+                .fillMaxSize()
+                .zIndex(NuvioTokens.Z.dialog + 1f),
+        ) {
+            SetupFlowOverlay(
+                needsSetup = needsSetup,
+                needsTaste = needsTaste,
                 modifier = Modifier.fillMaxSize(),
             )
         }

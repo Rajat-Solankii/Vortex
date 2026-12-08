@@ -29,7 +29,6 @@ import com.rajatsolankii.vortex.features.membership.MemberAssetStorage
 import com.rajatsolankii.vortex.features.library.LibraryStorage
 import com.rajatsolankii.vortex.features.details.MetaScreenSettingsStorage
 import com.rajatsolankii.vortex.features.home.HomeCatalogSettingsStorage
-import com.rajatsolankii.vortex.features.mdblist.MdbListSettingsStorage
 import com.rajatsolankii.vortex.features.notifications.EpisodeReleaseNotificationPlatform
 import com.rajatsolankii.vortex.features.notifications.EpisodeReleaseNotificationsStorage
 import com.rajatsolankii.vortex.features.player.PlayerSettingsStorage
@@ -50,15 +49,7 @@ import com.rajatsolankii.vortex.features.search.SearchHistoryStorage
 import com.rajatsolankii.vortex.features.settings.SentrySettingsStorage
 import com.rajatsolankii.vortex.features.settings.AppIconPlatform
 import com.rajatsolankii.vortex.features.settings.ThemeSettingsStorage
-import com.rajatsolankii.vortex.features.trakt.TraktAuthStorage
-import com.rajatsolankii.vortex.features.trakt.TraktCommentsStorage
-import com.rajatsolankii.vortex.features.trakt.TraktLibraryStorage
-import com.rajatsolankii.vortex.features.trakt.TraktSettingsStorage
-import com.rajatsolankii.vortex.features.mdblist.PlatformMdbListAuthPersistence
-import com.rajatsolankii.vortex.features.mdblist.PlatformMdbListSyncStorage
 import com.rajatsolankii.vortex.features.servers.ServerStorage
-import com.rajatsolankii.vortex.features.simkl.SimklAuthStorage
-import com.rajatsolankii.vortex.features.simkl.SimklSyncStorage
 import com.rajatsolankii.vortex.features.tmdb.TmdbSettingsStorage
 import com.rajatsolankii.vortex.features.updater.AndroidAppUpdaterPlatform
 import com.rajatsolankii.vortex.core.ui.CardDepthStyleStorage
@@ -114,22 +105,15 @@ open class MainActivity : AppCompatActivity() {
         MemberAssetStorage.initialize(applicationContext)
         DiscoverSelectionStorage.initialize(applicationContext)
         SearchHistoryStorage.initialize(applicationContext)
+        com.rajatsolankii.vortex.features.taste.TasteStorage.initialize(applicationContext)
+        com.rajatsolankii.vortex.features.addons.CatalogDiskStore.initialize(applicationContext)
         SeasonViewModeStorage.initialize(applicationContext)
         PosterCardStyleStorage.initialize(applicationContext)
         CustomPosterUrlStorage.initialize(applicationContext)
         CardDepthStyleStorage.initialize(applicationContext)
         DebridSettingsStorage.initialize(applicationContext)
         TmdbSettingsStorage.initialize(applicationContext)
-        MdbListSettingsStorage.initialize(applicationContext)
-        TraktAuthStorage.initialize(applicationContext)
-        TraktCommentsStorage.initialize(applicationContext)
-        TraktLibraryStorage.initialize(applicationContext)
-        TraktSettingsStorage.initialize(applicationContext)
-        PlatformMdbListAuthPersistence.initialize(applicationContext)
         ServerStorage.initialize(applicationContext)
-        PlatformMdbListSyncStorage.initialize(applicationContext)
-        SimklAuthStorage.initialize(applicationContext)
-        SimklSyncStorage.initialize(applicationContext)
         LibraryDisplaySettingsStorage.initialize(applicationContext)
         ContinueWatchingPreferencesStorage.initialize(applicationContext)
         ResumePromptStorage.initialize(applicationContext)

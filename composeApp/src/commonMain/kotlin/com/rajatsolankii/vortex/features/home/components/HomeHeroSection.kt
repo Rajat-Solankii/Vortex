@@ -107,7 +107,6 @@ fun HomeHeroSection(
     listState: LazyListState? = null,
     stretchPx: () -> Float = { 0f },
     showImdbRating: Boolean = true,
-    showMdbListRatings: Boolean = false,
     onItemClick: ((MetaPreview) -> Unit)? = null,
 ) {
     if (items.isEmpty()) return
@@ -315,7 +314,6 @@ fun HomeHeroSection(
                                         item = item,
                                         layout = layout,
                                         showImdbRating = showImdbRating,
-                                        showMdbListRatings = showMdbListRatings,
                                         onItemClick = onItemClick,
                                     )
                                 }
@@ -428,7 +426,6 @@ private fun HeroContentBlock(
     item: MetaPreview,
     layout: HomeHeroLayout,
     showImdbRating: Boolean,
-    showMdbListRatings: Boolean,
     onItemClick: ((MetaPreview) -> Unit)?,
 ) {
     var logoLoadError by remember(item.type, item.id, item.logo) {
@@ -482,7 +479,6 @@ private fun HeroContentBlock(
             item = item,
             isTablet = layout.isTablet,
             showImdbRating = showImdbRating,
-            showMdbListRatings = showMdbListRatings,
         )
     }
 }

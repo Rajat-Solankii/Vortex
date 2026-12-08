@@ -1,5 +1,7 @@
 package com.rajatsolankii.vortex.features.vortex
 
+import kotlinx.coroutines.delay
+import kotlinx.coroutines.sync.withPermit
 import co.touchlab.kermit.Logger
 import com.rajatsolankii.vortex.core.time.isEpisodeReleaseAired
 import com.rajatsolankii.vortex.features.addons.httpRequestRaw
@@ -371,14 +373,26 @@ object AnilumosAnimeBackend {
             trimmedSearch.isNotBlank() -> listOf("SEARCH_MATCH")
             catalogId == "vortex.anime_top_rated" -> listOf("SCORE_DESC", "POPULARITY_DESC")
             catalogId == "vortex.anime_popular" || normalizedGenre != null -> listOf("POPULARITY_DESC")
+            catalogId == "vortex.anime_season" || catalogId == "vortex.anime_upcoming" ||
+                catalogId == "vortex.anime_movies" -> listOf("POPULARITY_DESC")
             else -> listOf("TRENDING_DESC", "POPULARITY_DESC")
         }
+        val (seasonFilter, seasonYearFilter) = when (catalogId) {
+            "vortex.anime_season" -> com.rajatsolankii.vortex.core.time.CalendarMath.animeSeason()
+            "vortex.anime_upcoming" -> com.rajatsolankii.vortex.core.time.CalendarMath.nextAnimeSeason()
+            else -> null to null
+        }
+        val statusFilter = when (catalogId) {
+            "vortex.anime_airing" -> "RELEASING"
+            else -> null
+        }
+        val formatFilter = if (catalogId == "vortex.anime_movies") "MOVIE" else null
 
         val gql = """
-            query (${'$'}page: Int, ${'$'}perPage: Int, ${'$'}search: String, ${'$'}genres: [String], ${'$'}sort: [MediaSort]) {
+            query (${'$'}page: Int, ${'$'}perPage: Int, ${'$'}search: String, ${'$'}genres: [String], ${'$'}sort: [MediaSort], ${'$'}season: MediaSeason, ${'$'}seasonYear: Int, ${'$'}status: MediaStatus, ${'$'}format: MediaFormat) {
               Page(page: ${'$'}page, perPage: ${'$'}perPage) {
                 pageInfo { hasNextPage currentPage }
-                media(type: ANIME, search: ${'$'}search, genre_in: ${'$'}genres, sort: ${'$'}sort, isAdult: false) {
+                media(type: ANIME, search: ${'$'}search, genre_in: ${'$'}genres, sort: ${'$'}sort, season: ${'$'}season, seasonYear: ${'$'}seasonYear, status: ${'$'}status, format: ${'$'}format, isAdult: false) {
                   id
                   idMal
                   title { romaji english native userPreferred }
@@ -417,9 +431,14 @@ object AnilumosAnimeBackend {
                 putJsonArray("genres") { add(normalizedGenre) }
             }
             putJsonArray("sort") { sortList.forEach(::add) }
+            seasonFilter?.let { put("season", it) }
+            seasonYearFilter?.let { put("seasonYear", it) }
+            statusFilter?.let { put("status", it) }
+            formatFilter?.let { put("format", it) }
         }
 
-        val root = postAniList(gql, variables) ?: return@withContext buildJsonObject { putJsonArray("metas") {} }
+        // Failing loudly lets the catalog cache serve the last good copy instead of an empty row.
+        val root = postAniList(gql, variables) ?: error("AniList unavailable for $catalogId")
         val rawItems = root.obj("data")?.obj("Page")?.array("media").orEmpty()
             .mapNotNull { it as? JsonObject }
         val items = deduplicateAnimeCatalogEntries(rawItems)
@@ -1279,7 +1298,30 @@ object AnilumosAnimeBackend {
         return list
     }
 
-    private suspend fun postAniList(query: String, variables: JsonObject): JsonObject? {
+    // AniList throttles bursts (Home alone asks for eight rows at once), so calls are spaced out
+    // and a rate-limited call waits and retries instead of coming back empty.
+    private val aniListGate = kotlinx.coroutines.sync.Semaphore(2)
+    private const val ANILIST_MAX_RETRIES = 2
+
+    internal suspend fun postAniList(query: String, variables: JsonObject): JsonObject? {
+        repeat(ANILIST_MAX_RETRIES + 1) { attempt ->
+            val outcome = aniListGate.withPermit { postAniListOnce(query, variables) }
+            when (outcome) {
+                is AniListOutcome.Ok -> return outcome.body
+                is AniListOutcome.RateLimited -> if (attempt < ANILIST_MAX_RETRIES) delay(outcome.waitMs)
+                AniListOutcome.Failed -> if (attempt < ANILIST_MAX_RETRIES) delay(600L * (attempt + 1))
+            }
+        }
+        return null
+    }
+
+    private sealed interface AniListOutcome {
+        data class Ok(val body: JsonObject) : AniListOutcome
+        data class RateLimited(val waitMs: Long) : AniListOutcome
+        data object Failed : AniListOutcome
+    }
+
+    private suspend fun postAniListOnce(query: String, variables: JsonObject): AniListOutcome {
         val body = buildJsonObject {
             put("query", query)
             put("variables", variables)
@@ -1299,9 +1341,16 @@ object AnilumosAnimeBackend {
                     maxResponseBodyBytes = MAX_LARGE_RESPONSE_BYTES,
                 )
             }
-        }.onFailure { if (it is CancellationException) throw it }.getOrNull() ?: return null
-        if (resp.status !in 200..299 || resp.body.isBlank()) return null
-        return runCatching { json.parseToJsonElement(resp.body) as? JsonObject }.getOrNull()
+        }.onFailure { if (it is CancellationException) throw it }.getOrNull() ?: return AniListOutcome.Failed
+        if (resp.status == 429) {
+            val retryAfterSec = resp.headers.entries
+                .firstOrNull { it.key.equals("Retry-After", ignoreCase = true) }
+                ?.value?.trim()?.toLongOrNull()
+            return AniListOutcome.RateLimited(((retryAfterSec ?: 2L) * 1000L).coerceIn(1_000L, 4_000L))
+        }
+        if (resp.status !in 200..299 || resp.body.isBlank()) return AniListOutcome.Failed
+        val parsed = runCatching { json.parseToJsonElement(resp.body) as? JsonObject }.getOrNull()
+        return if (parsed != null) AniListOutcome.Ok(parsed) else AniListOutcome.Failed
     }
 
     private data class SeasonEntryData(

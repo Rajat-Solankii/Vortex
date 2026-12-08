@@ -36,6 +36,16 @@ class VersionUtilsTest {
     }
 
     @Test
+    fun `two part versions are understood`() {
+        assertTrue(VersionUtils.isRemoteNewer("v1.4", "1.3"))
+        assertTrue(VersionUtils.isRemoteNewer("v1.4-beta", "1.3"))
+        assertTrue(VersionUtils.isPrerelease("1.4-beta"))
+        assertFalse(VersionUtils.isRemoteNewer("v1.4-beta", "1.4-beta"))
+        assertFalse(VersionUtils.isRemoteNewer("v1.3", "1.4-beta"))
+        assertTrue(VersionUtils.isRemoteNewer("v1.4", "1.4-beta"))
+    }
+
+    @Test
     fun `current beta naming is recognized as prerelease`() {
         assertTrue(VersionUtils.isPrerelease("0.8.12-beta"))
     }

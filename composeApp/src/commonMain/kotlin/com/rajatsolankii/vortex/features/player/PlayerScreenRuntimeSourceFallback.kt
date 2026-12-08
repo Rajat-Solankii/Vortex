@@ -93,11 +93,39 @@ internal fun PlayerScreenRuntime.clearWebEmbedFallback() {
     webFallbackBlockedCount = 0
 }
 
+private const val MAX_ADDON_FALLBACK_TRIES = 3
+
+/**
+ * A direct stream from another source (PenguPlay) to try when Vortex's own servers fail, before
+ * dropping to the web player. Torrents and already-tried links are skipped.
+ */
+internal fun PlayerScreenRuntime.nextAddonFallbackStream(): StreamItem? {
+    if (triedAddonFallbackUrls.size >= MAX_ADDON_FALLBACK_TRIES) return null
+    return sourceStreamsState.groups
+        .filter { it.addonId != VortexBuiltinAddon.ADDON_ID }
+        .flatMap { it.streams }
+        .firstOrNull { stream ->
+            val url = stream.playableDirectUrl ?: return@firstOrNull false
+            url.startsWith("http", ignoreCase = true) &&
+                !VortexMediaExtractor.isResolvableUrl(url) &&
+                url !in triedAddonFallbackUrls
+        }
+}
+
 internal fun PlayerScreenRuntime.activateWebEmbedFallback(
     embedUrl: String,
     serverLabel: String,
     showToast: Boolean = true,
 ) {
+    // Before the web player, try a direct stream from another source such as PenguPlay.
+    nextAddonFallbackStream()?.let { backup ->
+        backup.playableDirectUrl?.let(triedAddonFallbackUrls::add)
+        isExtractingStream = false
+        extractionServerLabel = null
+        NuvioToastController.show("$serverLabel unavailable — playing ${backup.addonName}")
+        switchToSource(backup)
+        return
+    }
     stopActiveP2pStream()
     errorMessage = null
     isExtractingStream = false

@@ -17,9 +17,7 @@ enum class TrackingProviderId(
     val storageId: String,
     val displayName: String,
 ) {
-    TRAKT("trakt", "Trakt"),
-    SIMKL("simkl", "Simkl"),
-    MDBLIST("mdblist", "MDBList");
+    ;
 
     companion object {
         fun fromStorage(value: String?): TrackingProviderId? =

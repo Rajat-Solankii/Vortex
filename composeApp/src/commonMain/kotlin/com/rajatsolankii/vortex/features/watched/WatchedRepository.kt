@@ -3,7 +3,6 @@ package com.rajatsolankii.vortex.features.watched
 import co.touchlab.kermit.Logger
 import com.rajatsolankii.vortex.core.auth.AuthRepository
 import com.rajatsolankii.vortex.core.auth.AuthState
-import com.rajatsolankii.vortex.core.tracking.ensureTrackingProvidersRegistered
 import com.rajatsolankii.vortex.features.addons.ADDON_LIBRARY_RESOURCE
 import com.rajatsolankii.vortex.features.addons.AddonEventDispatcher
 import com.rajatsolankii.vortex.features.addons.AddonLibraryAction
@@ -162,9 +161,7 @@ object WatchedRepository {
     private var extraKeysObserverJob: Job? = null
 
     fun ensureLoaded() {
-        ensureTrackingProvidersRegistered()
         TrackingProviderRegistry.ensureLoaded()
-        TrackingSettingsRepository.ensureLoaded()
         if (!hasLoaded) {
             loadFromDisk(ProfileRepository.activeProfileId)
             activateEffectiveSource(
@@ -340,7 +337,6 @@ object WatchedRepository {
 
     suspend fun pullFromServer(profileId: Int) {
         TrackingProviderRegistry.ensureLoaded()
-        TrackingSettingsRepository.ensureLoaded()
         refreshForSource(
             profileId = profileId,
             source = effectiveWatchedSource(
@@ -353,7 +349,6 @@ object WatchedRepository {
 
     suspend fun forceSnapshotRefreshFromServer(profileId: Int) {
         TrackingProviderRegistry.ensureLoaded()
-        TrackingSettingsRepository.ensureLoaded()
         refreshForSource(
             profileId = profileId,
             source = effectiveWatchedSource(
@@ -370,7 +365,6 @@ object WatchedRepository {
         forceSnapshot: Boolean = true,
     ): Boolean {
         TrackingProviderRegistry.ensureLoaded()
-        TrackingSettingsRepository.ensureLoaded()
         if (ProfileRepository.activeProfileId != profileId) {
             log.d { "Skipping watched refresh for inactive profile $profileId" }
             return false
@@ -990,16 +984,7 @@ object WatchedRepository {
         todayIsoDate: String,
         isEpisodeWatched: (MetaVideo) -> Boolean = { episode ->
             val keys = watchedItemKeys(meta.type, meta.id, episode.season, episode.episode)
-            if (keys.any(_uiState.value.watchedKeys::contains)) {
-                true
-            } else {
-                val episodeNumber = episode.episode
-                if (episodeNumber != null) {
-                    com.rajatsolankii.vortex.features.simkl.SimklAnimeWatchedFallback.isWatched(episode.id, episodeNumber)
-                } else {
-                    false
-                }
-            }
+            keys.any(_uiState.value.watchedKeys::contains)
         },
         isEpisodeCompleted: (MetaVideo) -> Boolean = { false },
     ): Boolean {

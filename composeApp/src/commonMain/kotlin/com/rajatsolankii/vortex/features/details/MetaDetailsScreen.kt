@@ -109,10 +109,8 @@ import com.rajatsolankii.vortex.core.ui.rememberHeroStretchState
 import dev.chrisbanes.haze.hazeSource
 import dev.chrisbanes.haze.rememberHazeState
 import com.rajatsolankii.vortex.features.details.components.DetailActions
-import com.rajatsolankii.vortex.features.details.components.CommentDetailSheet
 import com.rajatsolankii.vortex.features.details.components.DetailAdditionalInfoSection
 import com.rajatsolankii.vortex.features.details.components.DetailCastSection
-import com.rajatsolankii.vortex.features.details.components.DetailCommentsSection
 import com.rajatsolankii.vortex.features.details.components.CinematicHeaderBackdrop
 import com.rajatsolankii.vortex.features.details.components.DetailFloatingHeader
 import com.rajatsolankii.vortex.features.details.components.DetailHero
@@ -134,7 +132,6 @@ import com.rajatsolankii.vortex.features.details.components.TabletDetailBackdrop
 import com.rajatsolankii.vortex.features.details.components.TabletDetailHero
 import com.rajatsolankii.vortex.features.details.components.TrailerPlayerPopup
 import com.rajatsolankii.vortex.features.home.MetaPreview
-import com.rajatsolankii.vortex.features.mdblist.MdbListSettingsRepository
 import com.rajatsolankii.vortex.features.library.LibraryRepository
 import com.rajatsolankii.vortex.features.library.PendingTrackingMembershipRemoval
 import com.rajatsolankii.vortex.features.library.TrackingMembershipRemovalConfirmationHost
@@ -152,15 +149,9 @@ import com.rajatsolankii.vortex.features.streams.rememberPlaybackAvailability
 import com.rajatsolankii.vortex.features.streams.StreamAutoPlayPolicy
 import com.rajatsolankii.vortex.features.tmdb.TmdbSettingsRepository
 import com.rajatsolankii.vortex.features.tmdb.TmdbService
-import com.rajatsolankii.vortex.features.trakt.TraktAuthRepository
-import com.rajatsolankii.vortex.features.trakt.TraktCommentReview
-import com.rajatsolankii.vortex.features.trakt.TraktCommentsRepository
-import com.rajatsolankii.vortex.features.trakt.TraktCommentsSettings
-import com.rajatsolankii.vortex.features.trakt.TraktConnectionMode
 import com.rajatsolankii.vortex.features.tracking.TrackingLibraryTab
 import com.rajatsolankii.vortex.features.tracking.TrackingMembershipApplyResult
 import com.rajatsolankii.vortex.features.tracking.toggleTrackingLibraryMembership
-import com.rajatsolankii.vortex.features.tracking.TrackingSettingsRepository
 import com.rajatsolankii.vortex.features.tracking.TrackingProviderId
 import com.rajatsolankii.vortex.features.tracking.TrackingRatings
 import com.rajatsolankii.vortex.features.trailer.TrailerPlaybackResolver
@@ -203,6 +194,12 @@ fun MetaDetailsScreen(
     animatedVisibilityScope: AnimatedVisibilityScope? = null,
     modifier: Modifier = Modifier,
 ) {
+    // Start resolving a movie's stream while the viewer reads the page, so Play starts sooner.
+    androidx.compose.runtime.LaunchedEffect(type, id) {
+        if (!type.equals("series", ignoreCase = true) && !type.equals("tv", ignoreCase = true)) {
+            com.rajatsolankii.vortex.features.streams.PlaybackPrewarm.prewarmPlayback(type, id, season = null, episode = null)
+        }
+    }
     val playbackAvailability = rememberPlaybackAvailability()
     val shuffleProfile by remember {
         EpisodeShuffleRepository.ensureLoaded()
@@ -222,18 +219,6 @@ fun MetaDetailsScreen(
     val metaScreenSettingsUiState by remember {
         MetaScreenSettingsRepository.ensureLoaded()
         MetaScreenSettingsRepository.uiState
-    }.collectAsStateWithLifecycle()
-    val mdbListSettings by remember {
-        MdbListSettingsRepository.ensureLoaded()
-        MdbListSettingsRepository.uiState
-    }.collectAsStateWithLifecycle()
-    val traktAuthUiState by remember {
-        TraktAuthRepository.ensureLoaded()
-        TraktAuthRepository.uiState
-    }.collectAsStateWithLifecycle()
-    val trackingSettingsUiState by remember {
-        TrackingSettingsRepository.ensureLoaded()
-        TrackingSettingsRepository.uiState
     }.collectAsStateWithLifecycle()
     val tmdbSettingsUiState by remember {
         TmdbSettingsRepository.ensureLoaded()
@@ -268,17 +253,6 @@ fun MetaDetailsScreen(
     val episodeOverlayHazeState = rememberHazeState()
     var selectedSeasonForActions by remember(type, id) { mutableStateOf<Int?>(null) }
     var pendingDownloadRequest by remember(type, id) { mutableStateOf<DownloadRequest?>(null) }
-    val commentsEnabled by remember {
-        TraktCommentsSettings.ensureLoaded()
-        TraktCommentsSettings.enabled
-    }.collectAsStateWithLifecycle()
-    var comments by remember(type, id) { mutableStateOf<List<TraktCommentReview>>(emptyList()) }
-    var commentsCurrentPage by remember(type, id) { mutableIntStateOf(0) }
-    var commentsPageCount by remember(type, id) { mutableIntStateOf(0) }
-    var isCommentsLoading by remember(type, id) { mutableStateOf(false) }
-    var isCommentsLoadingMore by remember(type, id) { mutableStateOf(false) }
-    var commentsError by remember(type, id) { mutableStateOf<String?>(null) }
-    var selectedComment by remember(type, id) { mutableStateOf<TraktCommentReview?>(null) }
     val detailsScope = rememberCoroutineScope()
     var showLibraryListPicker by remember(type, id) { mutableStateOf(false) }
     var pickerTabs by remember(type, id) { mutableStateOf<List<TrackingLibraryTab>>(emptyList()) }
@@ -302,7 +276,6 @@ fun MetaDetailsScreen(
         watchedUiState.hasLoadedRemoteItems,
         fullyWatchedSeriesKeys,
         watchProgressUiState.entries,
-        trackingSettingsUiState.watchProgressSource,
     ) {
         val meta = displayedMeta ?: return@LaunchedEffect
         val posterKey = watchedItemKey(meta.type, meta.id)
@@ -334,7 +307,7 @@ fun MetaDetailsScreen(
                 watchedItemKey(item.type, item.id, item.season, item.episode)
             }
         watchedMarkerDiagnosticLog.i {
-            "marker state requestedSource=${trackingSettingsUiState.watchProgressSource} " +
+            "marker state " +
                 "content=${meta.type}:${meta.id} repositoryLoaded=${watchedUiState.isLoaded} " +
                 "remoteLoaded=${watchedUiState.hasLoadedRemoteItems} repositoryItems=${watchedUiState.items.size} " +
                 "posterKey=$posterKey posterInWatched=${posterKey in watchedUiState.watchedKeys} " +
@@ -346,10 +319,6 @@ fun MetaDetailsScreen(
         }
     }
 
-    val shouldShowComments = commentsEnabled &&
-        traktAuthUiState.mode == TraktConnectionMode.CONNECTED &&
-        displayedMeta != null &&
-        displayedMeta.type.lowercase().let { it == "movie" || it == "series" || it == "show" || it == "tv" }
 
     LaunchedEffect(displayedMeta?.id) {
         deferredMetaWorkAllowed = false
@@ -359,27 +328,6 @@ fun MetaDetailsScreen(
         }
     }
 
-    LaunchedEffect(displayedMeta?.id, shouldShowComments, deferredMetaWorkAllowed) {
-        if (displayedMeta == null || !shouldShowComments) {
-            comments = emptyList()
-            commentsCurrentPage = 0
-            commentsPageCount = 0
-            commentsError = null
-            return@LaunchedEffect
-        }
-        if (!deferredMetaWorkAllowed) return@LaunchedEffect
-        isCommentsLoading = true
-        commentsError = null
-        try {
-            val result = TraktCommentsRepository.getCommentsPage(displayedMeta, page = 1)
-            comments = result.items
-            commentsCurrentPage = result.currentPage
-            commentsPageCount = result.pageCount
-        } catch (e: Exception) {
-            commentsError = e.message ?: getString(Res.string.details_comments_load_failed)
-        }
-        isCommentsLoading = false
-    }
 
     LaunchedEffect(
         displayedMeta?.id,
@@ -428,12 +376,9 @@ fun MetaDetailsScreen(
         id,
         displayedMeta?.id,
         uiState.isLoading,
-        trackingSettingsUiState.moreLikeThisSource,
-        traktAuthUiState.mode,
         tmdbSettingsUiState.enabled,
         tmdbSettingsUiState.useMoreLikeThis,
         tmdbSettingsUiState.language,
-        mdbListSettings,
     ) {
         if (displayedMeta != null && !uiState.isLoading) {
             MetaDetailsRepository.load(type, id)
@@ -1194,7 +1139,6 @@ fun MetaDetailsScreen(
                                                 meta = meta,
                                                 showOverview = isSectionEnabled(MetaScreenSectionKey.OVERVIEW),
                                                 showOverallRatings = metaScreenSettingsUiState.showOverallRatings,
-                                                isMdbListActive = mdbListSettings.isActive,
                                                 horizontalPadding = contentHorizontalPadding,
                                                 heroTrailerSourceUrl = heroTrailerSourceUrl,
                                                 heroTrailerReady = heroTrailerReady,
@@ -1256,7 +1200,6 @@ fun MetaDetailsScreen(
                                         } else {
                                             metaScreenSettingsUiState
                                         },
-                                        isMdbListActive = mdbListSettings.isActive,
                                         meta = meta,
                                         isTablet = isTablet,
                                         contentHorizontalPadding = contentHorizontalPadding,
@@ -1282,49 +1225,11 @@ fun MetaDetailsScreen(
                                         hasAdditionalInfoSection = hasAdditionalInfoSection,
                                         hasCollectionSection = hasCollectionSection,
                                         hasMoreLikeThisSection = hasMoreLikeThisSection,
-                                        shouldShowComments = shouldShowComments,
-                                        comments = comments,
-                                        isCommentsLoading = isCommentsLoading,
-                                        isCommentsLoadingMore = isCommentsLoadingMore,
-                                        commentsCurrentPage = commentsCurrentPage,
-                                        commentsPageCount = commentsPageCount,
-                                        commentsError = commentsError,
                                         episodeImdbRatings = episodeImdbRatings,
                                         episodeListGroupedEpisodes = episodeListGroupedEpisodes,
                                         episodeListSeasons = episodeListSeasons,
                                         episodeListCurrentSeason = currentEpisodeListSeason,
                                         onEpisodeListSeasonSelect = { selectedEpisodeListSeason = it },
-                                        onRetryComments = {
-                                            detailsScope.launch {
-                                                isCommentsLoading = true
-                                                commentsError = null
-                                                try {
-                                                    val result = TraktCommentsRepository.getCommentsPage(meta, page = 1, forceRefresh = true)
-                                                    comments = result.items
-                                                    commentsCurrentPage = result.currentPage
-                                                    commentsPageCount = result.pageCount
-                                                } catch (e: Exception) {
-                                                    commentsError = e.message ?: getString(Res.string.details_comments_load_failed)
-                                                }
-                                                isCommentsLoading = false
-                                            }
-                                        },
-                                        onLoadMoreComments = {
-                                            detailsScope.launch {
-                                                isCommentsLoadingMore = true
-                                                try {
-                                                    val nextPage = commentsCurrentPage + 1
-                                                    val result = TraktCommentsRepository.getCommentsPage(meta, page = nextPage)
-                                                    val existingIds = comments.map { it.id }.toSet()
-                                                    val newComments = result.items.filter { it.id !in existingIds }
-                                                    comments = comments + newComments
-                                                    commentsCurrentPage = result.currentPage
-                                                    commentsPageCount = result.pageCount
-                                                } catch (_: Exception) { }
-                                                isCommentsLoadingMore = false
-                                            }
-                                        },
-                                        onCommentClick = { review -> selectedComment = review },
                                         onTrailerClick = resolveTrailer,
                                         progressByVideoId = progressByVideoId,
                                         watchedKeys = watchedUiState.watchedKeys,
@@ -1632,44 +1537,6 @@ fun MetaDetailsScreen(
                             pending = pendingTrackingRemoval,
                             onPendingChange = { pendingTrackingRemoval = it },
                         )
-
-                        selectedComment?.let { comment ->
-                            val commentIndex = comments.indexOfFirst { it.id == comment.id }.coerceAtLeast(0)
-                            CommentDetailSheet(
-                                comment = comment,
-                                currentIndex = commentIndex,
-                                totalCount = comments.size,
-                                canGoBack = commentIndex > 0,
-                                canGoForward = commentIndex < comments.size - 1,
-                                onPrevious = {
-                                    if (commentIndex > 0) {
-                                        selectedComment = comments[commentIndex - 1]
-                                    }
-                                },
-                                onNext = {
-                                    val nextIndex = commentIndex + 1
-                                    if (nextIndex < comments.size) {
-                                        selectedComment = comments[nextIndex]
-                                    }
-                                    if (nextIndex >= comments.size - 3 && commentsCurrentPage < commentsPageCount) {
-                                        detailsScope.launch {
-                                            isCommentsLoadingMore = true
-                                            try {
-                                                val nextPage = commentsCurrentPage + 1
-                                                val result = TraktCommentsRepository.getCommentsPage(meta, page = nextPage)
-                                                val existingIds = comments.map { it.id }.toSet()
-                                                val newComments = result.items.filter { it.id !in existingIds }
-                                                comments = comments + newComments
-                                                commentsCurrentPage = result.currentPage
-                                                commentsPageCount = result.pageCount
-                                            } catch (_: Exception) { }
-                                            isCommentsLoadingMore = false
-                                        }
-                                    }
-                                },
-                                onDismiss = { selectedComment = null },
-                            )
-                        }
                     }
                 }
             }
@@ -2028,7 +1895,6 @@ private fun MetaDetails.toMetaPreview(): MetaPreview =
 
 private fun LazyListScope.configuredMetaSectionItems(
     settings: MetaScreenSettingsUiState,
-    isMdbListActive: Boolean,
     meta: MetaDetails,
     isTablet: Boolean,
     contentHorizontalPadding: Dp,
@@ -2054,21 +1920,11 @@ private fun LazyListScope.configuredMetaSectionItems(
     hasAdditionalInfoSection: Boolean,
     hasCollectionSection: Boolean,
     hasMoreLikeThisSection: Boolean,
-    shouldShowComments: Boolean,
-    comments: List<TraktCommentReview>,
-    isCommentsLoading: Boolean,
-    isCommentsLoadingMore: Boolean,
-    commentsCurrentPage: Int,
-    commentsPageCount: Int,
-    commentsError: String?,
     episodeImdbRatings: Map<Pair<Int, Int>, Double>,
     episodeListGroupedEpisodes: Map<Int, List<MetaVideo>>,
     episodeListSeasons: List<Int>,
     episodeListCurrentSeason: Int?,
     onEpisodeListSeasonSelect: (Int) -> Unit,
-    onRetryComments: () -> Unit,
-    onLoadMoreComments: () -> Unit,
-    onCommentClick: (TraktCommentReview) -> Unit,
     onTrailerClick: (MetaTrailer) -> Unit,
     progressByVideoId: Map<String, WatchProgressEntry>,
     watchedKeys: Set<String>,
@@ -2094,10 +1950,6 @@ private fun LazyListScope.configuredMetaSectionItems(
             hasAdditionalInfoSection = hasAdditionalInfoSection,
             hasCollectionSection = hasCollectionSection,
             hasMoreLikeThisSection = hasMoreLikeThisSection,
-            shouldShowComments = shouldShowComments,
-            comments = comments,
-            isCommentsLoading = isCommentsLoading,
-            commentsError = commentsError,
         )
 
     fun addSectionItem(
@@ -2115,7 +1967,6 @@ private fun LazyListScope.configuredMetaSectionItems(
                         items = sectionItems,
                         tabLayout = forceTabLayout,
                     ),
-                    isMdbListActive = isMdbListActive,
                     meta = meta,
                     isTablet = isTablet,
                     horizontalScrollPadding = contentHorizontalPadding,
@@ -2140,17 +1991,7 @@ private fun LazyListScope.configuredMetaSectionItems(
                     hasAdditionalInfoSection = hasAdditionalInfoSection,
                     hasCollectionSection = hasCollectionSection,
                     hasMoreLikeThisSection = hasMoreLikeThisSection,
-                    shouldShowComments = shouldShowComments,
-                    comments = comments,
-                    isCommentsLoading = isCommentsLoading,
-                    isCommentsLoadingMore = isCommentsLoadingMore,
-                    commentsCurrentPage = commentsCurrentPage,
-                    commentsPageCount = commentsPageCount,
-                    commentsError = commentsError,
                     episodeImdbRatings = episodeImdbRatings,
-                    onRetryComments = onRetryComments,
-                    onLoadMoreComments = onLoadMoreComments,
-                    onCommentClick = onCommentClick,
                     onTrailerClick = onTrailerClick,
                     progressByVideoId = progressByVideoId,
                     watchedKeys = watchedKeys,
@@ -2323,17 +2164,12 @@ private fun metaSectionHasContent(
     hasAdditionalInfoSection: Boolean,
     hasCollectionSection: Boolean,
     hasMoreLikeThisSection: Boolean,
-    shouldShowComments: Boolean,
-    comments: List<TraktCommentReview>,
-    isCommentsLoading: Boolean,
-    commentsError: String?,
 ): Boolean =
     when (key) {
         MetaScreenSectionKey.ACTIONS -> true
         MetaScreenSectionKey.OVERVIEW -> true
         MetaScreenSectionKey.PRODUCTION -> hasProductionSection
         MetaScreenSectionKey.CAST -> meta.cast.isNotEmpty()
-        MetaScreenSectionKey.COMMENTS -> shouldShowComments && (isCommentsLoading || comments.isNotEmpty() || !commentsError.isNullOrBlank())
         MetaScreenSectionKey.TRAILERS -> hasTrailersSection
         MetaScreenSectionKey.EPISODES -> hasEpisodes
         MetaScreenSectionKey.DETAILS -> hasAdditionalInfoSection
@@ -2345,7 +2181,6 @@ private fun metaSectionHasContent(
 @OptIn(ExperimentalSharedTransitionApi::class)
 private fun ConfiguredMetaSections(
     settings: MetaScreenSettingsUiState,
-    isMdbListActive: Boolean,
     meta: MetaDetails,
     isTablet: Boolean,
     horizontalScrollPadding: Dp,
@@ -2370,17 +2205,7 @@ private fun ConfiguredMetaSections(
     hasAdditionalInfoSection: Boolean,
     hasCollectionSection: Boolean,
     hasMoreLikeThisSection: Boolean,
-    shouldShowComments: Boolean,
-    comments: List<TraktCommentReview>,
-    isCommentsLoading: Boolean,
-    isCommentsLoadingMore: Boolean,
-    commentsCurrentPage: Int,
-    commentsPageCount: Int,
-    commentsError: String?,
     episodeImdbRatings: Map<Pair<Int, Int>, Double>,
-    onRetryComments: () -> Unit,
-    onLoadMoreComments: () -> Unit,
-    onCommentClick: (TraktCommentReview) -> Unit,
     onTrailerClick: (MetaTrailer) -> Unit,
     progressByVideoId: Map<String, WatchProgressEntry>,
     watchedKeys: Set<String>,
@@ -2404,7 +2229,6 @@ private fun ConfiguredMetaSections(
             MetaScreenSectionKey.OVERVIEW -> true
             MetaScreenSectionKey.PRODUCTION -> hasProductionSection
             MetaScreenSectionKey.CAST -> meta.cast.isNotEmpty()
-            MetaScreenSectionKey.COMMENTS -> shouldShowComments && (isCommentsLoading || comments.isNotEmpty() || !commentsError.isNullOrBlank())
             MetaScreenSectionKey.TRAILERS -> hasTrailersSection
             MetaScreenSectionKey.EPISODES -> hasEpisodes
             MetaScreenSectionKey.DETAILS -> hasAdditionalInfoSection
@@ -2438,7 +2262,6 @@ private fun ConfiguredMetaSections(
                 DetailMetaInfo(
                     meta = meta,
                     showOverallRatings = settings.showOverallRatings,
-                    isMdbListActive = isMdbListActive,
                     horizontalScrollPadding = horizontalScrollPadding,
                 )
             }
@@ -2456,22 +2279,6 @@ private fun ConfiguredMetaSections(
                     sharedTransitionScope = sharedTransitionScope,
                     animatedVisibilityScope = animatedVisibilityScope,
                 )
-            }
-            MetaScreenSectionKey.COMMENTS -> {
-                if (shouldShowComments && (isCommentsLoading || comments.isNotEmpty() || !commentsError.isNullOrBlank())) {
-                    DetailCommentsSection(
-                        comments = comments,
-                        isLoading = isCommentsLoading,
-                        isLoadingMore = isCommentsLoadingMore,
-                        canLoadMore = commentsCurrentPage < commentsPageCount,
-                        error = commentsError,
-                        onRetry = onRetryComments,
-                        onLoadMore = onLoadMoreComments,
-                        onCommentClick = onCommentClick,
-                        showHeader = showHeader,
-                        horizontalScrollPadding = horizontalScrollPadding,
-                    )
-                }
             }
             MetaScreenSectionKey.TRAILERS -> {
                 if (hasTrailersSection) {
@@ -2525,8 +2332,6 @@ private fun ConfiguredMetaSections(
                 if (hasMoreLikeThisSection) {
                     val sourceLabel = when (meta.moreLikeThisSource) {
                         MoreLikeThisSource.TMDB -> stringResource(Res.string.detail_more_like_this_powered_by_tmdb)
-                        MoreLikeThisSource.TRAKT -> stringResource(Res.string.detail_more_like_this_powered_by_trakt)
-                        MoreLikeThisSource.SIMKL -> stringResource(Res.string.detail_more_like_this_powered_by_simkl)
                         MoreLikeThisSource.ANILIST -> "Powered by AniList"
                         null -> null
                     }

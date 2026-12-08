@@ -15,6 +15,10 @@ internal fun LazyListScope.settingsRootContent(
     onWatchPartyClick: (() -> Unit)? = null,
     category: SettingsCategory? = null,
 ) {
+    if (!isTablet && category == null) {
+        settingsHubContent(onPageClick = onPageClick, onSwitchProfileClick = onSwitchProfileClick)
+        return
+    }
     VortexVisibleSettingsCategories.filter { category == null || it == category }.forEach { group ->
         item(key = group.name) {
             SettingsGroup(isTablet = isTablet) {

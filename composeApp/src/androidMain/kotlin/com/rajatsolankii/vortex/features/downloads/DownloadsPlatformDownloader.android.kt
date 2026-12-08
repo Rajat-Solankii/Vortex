@@ -2,7 +2,8 @@ package com.rajatsolankii.vortex.features.downloads
 
 import android.content.Context
 import android.content.Intent
-import androidx.core.content.FileProvider
+import android.os.Environment
+import android.provider.DocumentsContract
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.SupervisorJob
@@ -96,46 +97,38 @@ internal actual object DownloadsPlatformDownloader {
                 ?.name
                 ?.takeIf { it.isNotBlank() }
             ?: return null
-        val downloadsDir = File(context.filesDir, "downloads")
-        val localFile = File(downloadsDir, fileName)
-        return localFile.takeIf { it.exists() }?.toURI()?.toString()
+        return listOfNotNull(publicDownloadsDirectory(), privateDownloadsDirectory(context))
+            .map { File(it, fileName) }
+            .firstOrNull { it.exists() }
+            ?.toURI()
+            ?.toString()
     }
 
     actual fun openDownloadsDirectory(): Boolean {
         val context = appContext ?: return false
-        val downloadsDir = File(context.filesDir, "downloads").apply { mkdirs() }
-        val uri = runCatching {
-            FileProvider.getUriForFile(
-                context,
-                "${context.packageName}.fileprovider",
-                downloadsDir,
-            )
-        }.getOrNull() ?: return false
-
-        val intents = listOf(
-            Intent(Intent.ACTION_VIEW).apply {
-                setDataAndType(uri, "resource/folder")
-            },
-            Intent(Intent.ACTION_VIEW).apply {
-                setDataAndType(uri, "vnd.android.document/directory")
-            },
-            Intent(Intent.ACTION_VIEW).apply {
-                data = uri
-            },
+        // Private app storage cannot be shown by file managers; only the public folder can be opened.
+        publicDownloadsDirectory() ?: return false
+        val folderUri = DocumentsContract.buildDocumentUri(
+            EXTERNAL_STORAGE_AUTHORITY,
+            "primary:${Environment.DIRECTORY_DOWNLOADS}/$PUBLIC_DOWNLOADS_FOLDER",
         )
-
+        val intents = listOf(
+            Intent(Intent.ACTION_VIEW).setDataAndType(folderUri, DocumentsContract.Document.MIME_TYPE_DIR),
+            Intent(Intent.ACTION_VIEW).setDataAndType(folderUri, DocumentsContract.Document.MIME_TYPE_DIR)
+                .setPackage("com.google.android.documentsui"),
+            Intent(Intent.ACTION_VIEW).setDataAndType(folderUri, DocumentsContract.Document.MIME_TYPE_DIR)
+                .setPackage("com.android.documentsui"),
+        )
         return intents.any { intent ->
-            intent.addCategory(Intent.CATEGORY_DEFAULT)
             intent.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
-            intent.addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION)
-            intent.addFlags(Intent.FLAG_GRANT_PREFIX_URI_PERMISSION)
-
             runCatching {
                 context.startActivity(intent)
                 true
             }.getOrDefault(false)
         }
     }
+
+    private const val EXTERNAL_STORAGE_AUTHORITY = "com.android.externalstorage.documents"
 }
 
 private fun String.toLocalFileOrNull(): File? {

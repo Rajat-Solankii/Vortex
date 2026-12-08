@@ -111,7 +111,7 @@ private fun buildAddonHttpClient(cache: Cache? = null): OkHttpClient {
     return OkHttpClient.Builder()
         .dispatcher(dispatcher)
         .connectionPool(ConnectionPool(16, 5, TimeUnit.MINUTES))
-        .dns(IPv4FirstDns())
+        .dns(IPv4FirstDns(com.rajatsolankii.vortex.core.network.SecureDns))
         .connectTimeout(12, TimeUnit.SECONDS)
         .readTimeout(25, TimeUnit.SECONDS)
         .writeTimeout(20, TimeUnit.SECONDS)

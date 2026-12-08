@@ -15,7 +15,6 @@ import com.rajatsolankii.vortex.features.collection.TmdbCollectionSourceResolver
 import com.rajatsolankii.vortex.features.collection.catalogRouteKey
 import com.rajatsolankii.vortex.features.collection.findCollectionCatalog
 import com.rajatsolankii.vortex.features.servers.ServerCatalog
-import com.rajatsolankii.vortex.features.trakt.TraktPublicListSourceResolver
 import com.rajatsolankii.vortex.features.watchprogress.CurrentDateProvider
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
@@ -404,7 +403,6 @@ object HomeRepository {
     ): List<MetaPreview> {
         val page = when {
             isTmdb -> TmdbCollectionSourceResolver.resolve(source = this, page = 1)
-            isTrakt -> TraktPublicListSourceResolver.resolve(source = this, page = 1)
             else -> {
                 val catalogSource = addonCatalogSource() ?: return emptyList()
                 val resolvedCatalog = addons.findCollectionCatalog(catalogSource) ?: return emptyList()

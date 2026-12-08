@@ -14,8 +14,6 @@
     <string name="server_error_session_clear">தற்போதைய அமர்வை பாதுகாப்பாக அழிக்க முடியவில்லை. சேவையகம் மாற்றப்படவில்லை.</string>
     <string name="server_error_restart">சேவையகம் சேமிக்கப்பட்டது; ஆனால் பயன்பாட்டைத் தானாக மறுதொடக்கம் செய்ய முடியவில்லை. கைமுறையாக மறுதொடக்கம் செய்யவும்.</string>
     <string name="compose_catalog_subtitle_library">நூலகம்</string>
-    <string name="compose_catalog_subtitle_trakt_library">Trakt நூலகம்</string>
-    <string name="compose_catalog_subtitle_simkl_library">Simkl பார்க்கும் பட்டியல்</string>
     <string name="compose_nav_home">முகப்பு</string>
     <string name="compose_nav_library">நூலகம்</string>
     <string name="compose_nav_profile">சுயவிவரம்</string>

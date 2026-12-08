@@ -2,7 +2,6 @@ package com.rajatsolankii.vortex.features.home
 
 import com.rajatsolankii.vortex.features.addons.ManagedAddon
 import com.rajatsolankii.vortex.features.catalog.CatalogTarget
-import com.rajatsolankii.vortex.features.details.MetaExternalRating
 
 data class MetaPreview(
     val id: String,
@@ -26,7 +25,6 @@ data class MetaPreview(
     val status: String? = null,
     val ageRating: String? = null,
     val language: String? = null,
-    val externalRatings: List<MetaExternalRating> = emptyList(),
 )
 
 fun MetaPreview.stableKey(): String = "$type:$id"

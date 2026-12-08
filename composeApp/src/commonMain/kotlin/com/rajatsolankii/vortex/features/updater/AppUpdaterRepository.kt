@@ -33,7 +33,7 @@ internal class NoChannelReleaseException : IllegalStateException()
 
 internal object AppUpdaterRepository {
     /** GitHub repository that hosts Vortex release APKs (owner/name). */
-    internal const val RELEASE_REPOSITORY = "Rajat-Solankii/Vortex"
+    internal const val RELEASE_REPOSITORY = "Rajat-Solankii/VortexApp"
 
     private val json = Json {
         ignoreUnknownKeys = true

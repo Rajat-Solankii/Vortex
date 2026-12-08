@@ -1,25 +1,11 @@
 <?xml version="1.0" encoding="utf-8"?>
 <resources>
-    <string name="trakt_more_like_this_source_title">இதைப் போன்றவற்றுக்கான ஆதாரம்</string>
-    <string name="trakt_more_like_this_source_subtitle">விவரப் பக்கங்களில் பரிந்துரைகள் எங்கிருந்து வர வேண்டும் என்பதைத் தேர்ந்தெடுக்கவும்</string>
-    <string name="trakt_more_like_this_source_dialog_title">இதைப் போன்றவற்றுக்கான ஆதாரம்</string>
-    <string name="trakt_more_like_this_source_dialog_subtitle">விவரப் பக்கங்களில் காட்டப்படும் பரிந்துரைகளுக்கான ஆதாரத்தைத் தேர்ந்தெடுக்கவும்.</string>
-    <string name="trakt_more_like_this_source_trakt">Trakt</string>
-    <string name="trakt_more_like_this_source_tmdb">TMDB</string>
-    <string name="trakt_more_like_this_source_simkl">Simkl</string>
-    <string name="trakt_continue_watching_window">தொடர்ந்து பார்ப்பதற்கான கால வரம்பு</string>
-    <string name="trakt_continue_watching_subtitle">தொடர்ந்து பார்ப்பதற்குக் கணக்கில் கொள்ளப்படும் Trakt வரலாறு</string>
-    <string name="trakt_cw_window_title">தொடர்ந்து பார்ப்பதற்கான கால வரம்பு</string>
-    <string name="trakt_cw_window_subtitle">தொடர்ந்து பார்ப்பதில் எவ்வளவு Trakt செயல்பாடு தோன்ற வேண்டும் என்பதைத் தேர்ந்தெடுக்கவும்.</string>
-    <string name="trakt_all_history">முழு வரலாறு</string>
-    <string name="trakt_days_format">%1$d நாட்கள்</string>
     <string name="source_audience_score">பார்வையாளர் மதிப்பெண்</string>
     <string name="source_imdb">IMDb</string>
     <string name="source_letterboxd">Letterboxd</string>
     <string name="source_metacritic">Metacritic</string>
     <string name="source_rotten_tomatoes">Rotten Tomatoes</string>
     <string name="source_tmdb">TMDB</string>
-    <string name="source_trakt">Trakt</string>
     <string name="source_mal">MyAnimeList</string>
     <string name="subtitle_language_unknown">தெரியவில்லை</string>
     <string name="theme_amber">அம்பர்</string>

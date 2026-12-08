@@ -535,7 +535,6 @@ object SyncManager {
                 }
 
                 TrackingProviderRegistry.ensureLoaded()
-                TrackingSettingsRepository.ensureLoaded()
 
                 val settings = TrackingSettingsRepository.uiState.value
                 val shouldPullLibrary = effectiveLibrarySourceMode(

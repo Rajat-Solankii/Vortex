@@ -51,9 +51,6 @@ internal fun librarySectionItemKey(sectionType: String, item: LibraryItem): Stri
 
 enum class LibrarySourceMode {
     LOCAL,
-    TRAKT,
-    SIMKL,
-    MDBLIST,
 }
 
 data class LibraryUiState(

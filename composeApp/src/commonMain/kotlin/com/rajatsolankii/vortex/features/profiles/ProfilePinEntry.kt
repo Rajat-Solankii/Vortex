@@ -52,6 +52,7 @@ internal fun InlinePinEntry(
     onVerified: () -> Unit,
     onCancel: () -> Unit,
     verifyPin: suspend (String) -> PinVerifyResult,
+    onForgotPin: (() -> Unit)? = null,
 ) {
     val tokens = MaterialTheme.nuvio
     var pin by remember { mutableStateOf("") }
@@ -161,16 +162,30 @@ internal fun InlinePinEntry(
 
         Spacer(modifier = Modifier.height(tokens.spacing.controlGap))
 
-        Text(
-            text = stringResource(Res.string.pin_cancel),
-            style = MaterialTheme.typography.labelMedium,
-            color = tokens.colors.accent,
-            fontWeight = FontWeight.SemiBold,
-            modifier = Modifier
-                .clip(tokens.shapes.compactCard)
-                .clickable(onClick = onCancel)
-                .padding(horizontal = tokens.spacing.cardPadding, vertical = NuvioTokens.Space.s6),
-        )
+        Row(verticalAlignment = Alignment.CenterVertically) {
+            if (onForgotPin != null) {
+                Text(
+                    text = stringResource(Res.string.pin_forgot),
+                    style = MaterialTheme.typography.labelMedium,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    fontWeight = FontWeight.Medium,
+                    modifier = Modifier
+                        .clip(tokens.shapes.compactCard)
+                        .clickable(onClick = onForgotPin)
+                        .padding(horizontal = tokens.spacing.cardPadding, vertical = NuvioTokens.Space.s6),
+                )
+            }
+            Text(
+                text = stringResource(Res.string.pin_cancel),
+                style = MaterialTheme.typography.labelMedium,
+                color = tokens.colors.accent,
+                fontWeight = FontWeight.SemiBold,
+                modifier = Modifier
+                    .clip(tokens.shapes.compactCard)
+                    .clickable(onClick = onCancel)
+                    .padding(horizontal = tokens.spacing.cardPadding, vertical = NuvioTokens.Space.s6),
+            )
+        }
     }
 }
 

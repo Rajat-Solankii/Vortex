@@ -72,6 +72,10 @@ actual fun HidePlayerSystemBars() {
         onDispose {
             controller.show(WindowInsetsCompat.Type.systemBars())
             controller.systemBarsBehavior = previousBehavior
+            // Leaving the player must not undo the user's "hide status bar" choice.
+            if (!com.rajatsolankii.vortex.features.settings.ThemeSettingsRepository.statusBarVisible.value) {
+                com.rajatsolankii.vortex.core.ui.applyAppStatusBarVisibility(activity.window, visible = false)
+            }
         }
     }
 }

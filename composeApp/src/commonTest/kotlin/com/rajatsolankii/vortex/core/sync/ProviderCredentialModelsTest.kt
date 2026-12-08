@@ -1,7 +1,6 @@
 package com.rajatsolankii.vortex.core.sync
 
 import com.rajatsolankii.vortex.features.debrid.DebridSettings
-import com.rajatsolankii.vortex.features.mdblist.MdbListSettings
 import com.rajatsolankii.vortex.features.player.PlayerSettingsUiState
 import com.rajatsolankii.vortex.features.tmdb.TmdbSettings
 import kotlin.test.Test
@@ -131,7 +130,6 @@ class ProviderCredentialModelsTest {
         profileId = 1,
         debrid = DebridSettings(),
         tmdb = tmdb,
-        mdbList = MdbListSettings(),
         player = PlayerSettingsUiState(),
     )
 }

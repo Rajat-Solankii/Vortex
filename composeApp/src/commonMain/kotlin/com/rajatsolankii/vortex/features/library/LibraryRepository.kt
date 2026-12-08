@@ -3,7 +3,6 @@ package com.rajatsolankii.vortex.features.library
 import co.touchlab.kermit.Logger
 import com.rajatsolankii.vortex.core.auth.AuthRepository
 import com.rajatsolankii.vortex.core.auth.AuthState
-import com.rajatsolankii.vortex.core.tracking.ensureTrackingProvidersRegistered
 import com.rajatsolankii.vortex.features.addons.ADDON_LIBRARY_RESOURCE
 import com.rajatsolankii.vortex.features.addons.AddonEventDispatcher
 import com.rajatsolankii.vortex.features.addons.AddonLibraryAction
@@ -70,7 +69,6 @@ object LibraryRepository {
     internal var syncAdapter: LibrarySyncAdapter = SupabaseLibrarySyncAdapter
 
     init {
-        ensureTrackingProvidersRegistered()
         syncScope.launch {
             TrackingProviderRegistry.connectedProviderIds.collectLatest {
                 TrackingProviderRegistry.connectedLibraryProviders().forEach(TrackingLibraryProvider::prepare)
@@ -117,9 +115,7 @@ object LibraryRepository {
     }
 
     fun ensureLoaded() {
-        ensureTrackingProvidersRegistered()
         TrackingProviderRegistry.ensureLoaded()
-        TrackingSettingsRepository.ensureLoaded()
         TrackingProviderRegistry.libraryProviders().forEach(TrackingLibraryProvider::ensureLoaded)
         while (true) {
             val activeProfileId = ProfileRepository.activeProfileId
@@ -427,19 +423,6 @@ object LibraryRepository {
             item == null || (tab.supportsContentType(item.type) && (!item.isServerItem || tab.key == LOCAL_LIBRARY_LIST_KEY))
         }
 
-    internal fun listManagementContext(): LibraryManagementContext? {
-        val source = effectiveLibrarySourceMode()
-        val provider = activeLibraryProvider(source) ?: return null
-        if (provider.listManager == null) return null
-        val account = TrackingProviderRegistry.authProvider(provider.providerId) ?: return null
-        return LibraryManagementContext(ProfileRepository.activeProfileId, source, account.accountGeneration)
-    }
-
-    internal fun listManager(context: LibraryManagementContext): com.rajatsolankii.vortex.features.tracking.TrackingListManager {
-        check(context == listManagementContext()) { "Library account changed" }
-        return requireNotNull(activeLibraryProvider(context.source)?.listManager)
-    }
-
     suspend fun getMembershipSnapshot(item: LibraryItem): Map<String, Boolean> {
         ensureLoaded()
         val inLocal = localState.contains(item.id, item.type)
@@ -738,7 +721,6 @@ object LibraryRepository {
     }
 
     private fun selectedLibrarySourceMode(): LibrarySourceMode {
-        TrackingSettingsRepository.ensureLoaded()
         return TrackingSettingsRepository.uiState.value.librarySourceMode
     }
 

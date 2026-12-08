@@ -306,6 +306,8 @@ internal fun PlayerScreenRuntime.switchToP2pEpisodeStream(
 internal fun PlayerScreenRuntime.switchToSource(
     stream: StreamItem,
     saveForReuse: Boolean = true,
+    /** True for a stream that came out of extraction: it is a video, never another page to extract. */
+    alreadyExtracted: Boolean = false,
 ) {
     if (prepareServerForPlayer(stream) { switchToSource(it) }) return
     // The resolved URL expires after a few hours, so it isn't kept for reuse.
@@ -335,7 +337,7 @@ internal fun PlayerScreenRuntime.switchToSource(
         switchToP2pSourceStream(stream)
         return
     }
-    val pendingEmbedUrl = stream.playableDirectUrl?.takeIf { VortexMediaExtractor.isResolvableUrl(it) }
+    val pendingEmbedUrl = stream.playableDirectUrl?.takeIf { !alreadyExtracted && VortexMediaExtractor.isResolvableUrl(it) }
     if (pendingEmbedUrl != null) {
         vortexExtractionJob?.cancel()
         showSourcesPanel = false
@@ -369,7 +371,7 @@ internal fun PlayerScreenRuntime.switchToSource(
                         NuvioToastController.show("$fromLabel unavailable — playing ${resolution.serverLabel}")
                     }
                     val resolvedStream = VortexMediaExtractor.applyExtractedMedia(stream, resolution.media)
-                    switchToSource(resolvedStream, saveForReuse = false)
+                    switchToSource(resolvedStream, saveForReuse = false, alreadyExtracted = true)
                 }
                 is VortexBackupResolution.WebEmbedFallback -> {
                     activateWebEmbedFallback(

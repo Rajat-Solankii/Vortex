@@ -1,8 +1,6 @@
 package com.rajatsolankii.vortex.features.watchprogress
 
-import com.rajatsolankii.vortex.features.cloud.TorboxCloudLibraryPosterUrl
 import com.rajatsolankii.vortex.features.details.MetaVideo
-import com.rajatsolankii.vortex.features.trakt.parseTraktIsoDateTimeToEpochMs
 import kotlin.test.Test
 import kotlin.test.assertEquals
 import kotlin.test.assertFalse
@@ -130,23 +128,6 @@ class WatchProgressRulesTest {
         val result = listOf(m1, m2).continueWatchingEntries()
 
         assertEquals(2, result.size)
-    }
-
-    @Test
-    fun `cloud continue watching uses provider poster fallback`() {
-        val item = WatchProgressEntry(
-            contentType = "cloud",
-            parentMetaId = "torbox:Torrent:29773238",
-            parentMetaType = "cloud",
-            videoId = "torbox:Torrent:29773238:8",
-            title = "Cloud file",
-            lastPositionMs = 120_000L,
-            durationMs = 1_000_000L,
-            lastUpdatedEpochMs = 1L,
-        ).toContinueWatchingItem()
-
-        assertEquals(TorboxCloudLibraryPosterUrl, item.poster)
-        assertEquals(TorboxCloudLibraryPosterUrl, item.imageUrl)
     }
 
     @Test
@@ -478,19 +459,6 @@ class WatchProgressRulesTest {
         )
 
         assertEquals("kitsu:244:2", item.videoId)
-    }
-
-    @Test
-    fun `parseReleaseDateToEpochMs handles ISO and date-only formats`() {
-        val t1 = parseReleaseDateToEpochMs("2026-05-24T15:00:00Z")
-        assertEquals(1779634800000L, t1)
-
-        val t2 = parseReleaseDateToEpochMs("2026-05-24")
-        assertEquals(parseTraktIsoDateTimeToEpochMs("2026-05-24T00:00:00Z"), t2)
-
-        assertNull(parseReleaseDateToEpochMs(null))
-        assertNull(parseReleaseDateToEpochMs("   "))
-        assertNull(parseReleaseDateToEpochMs("invalid-date"))
     }
 
     private fun entry(

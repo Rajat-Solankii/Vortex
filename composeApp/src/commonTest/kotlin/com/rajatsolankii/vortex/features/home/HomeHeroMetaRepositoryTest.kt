@@ -1,7 +1,6 @@
 package com.rajatsolankii.vortex.features.home
 
 import com.rajatsolankii.vortex.features.details.MetaDetails
-import com.rajatsolankii.vortex.features.details.MetaExternalRating
 import kotlin.test.Test
 import kotlin.test.assertEquals
 
@@ -64,14 +63,4 @@ class HomeHeroMetaRepositoryTest {
         assertEquals(null, merged.ageRating)
     }
 
-    @Test
-    fun `ratings attach without full meta`() {
-        val ratings = listOf(MetaExternalRating(source = "imdb", value = 8.4))
-
-        val merged = preview.withHeroMeta(HomeHeroMeta(ratings = ratings))
-
-        assertEquals(ratings, merged.externalRatings)
-        assertEquals("7.1", merged.imdbRating)
-        assertEquals("52 min", merged.runtime)
-    }
 }

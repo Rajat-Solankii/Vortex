@@ -9,7 +9,6 @@ import com.rajatsolankii.vortex.core.ui.NuvioTheme
 import com.rajatsolankii.vortex.features.details.components.DetailMetaInfo
 import com.rajatsolankii.vortex.features.details.components.DetailSeriesContent
 import com.rajatsolankii.vortex.features.details.components.DetailSeriesListEpisode
-import com.rajatsolankii.vortex.features.mdblist.MdbListMetadataService.PROVIDER_TMDB
 import com.rajatsolankii.vortex.features.watched.watchedItemKeys
 import com.rajatsolankii.vortex.features.watchprogress.WatchProgressEntry
 import org.junit.Rule
@@ -23,41 +22,6 @@ import kotlin.test.Test
 class RatingsVisibilityTest {
     @get:Rule
     val compose = createComposeRule()
-
-    @Test
-    fun overallVisibilityRespectsMdbListProvidersWithoutStandardRatingFallback() {
-        val overall = mutableStateOf(true)
-        val mdbActive = mutableStateOf(false)
-        val externalRatings = mutableStateOf(listOf(MetaExternalRating(PROVIDER_TMDB, 65.0)))
-        compose.setContent {
-            NuvioTheme {
-                DetailMetaInfo(
-                    meta = MetaDetails("tt1234567", "movie", "Movie", imdbRating = "7.8", externalRatings = externalRatings.value),
-                    showOverallRatings = overall.value,
-                    isMdbListActive = mdbActive.value,
-                )
-            }
-        }
-        compose.onNodeWithText("7.8").assertIsDisplayed()
-        compose.onNodeWithText("65").assertDoesNotExist()
-
-        compose.runOnIdle { overall.value = false }
-        compose.onNodeWithText("7.8").assertDoesNotExist()
-
-        compose.runOnIdle { mdbActive.value = true }
-        compose.onNodeWithText("65").assertIsDisplayed()
-        compose.onNodeWithText("7.8").assertDoesNotExist()
-
-        compose.runOnIdle {
-            externalRatings.value = emptyList()
-            overall.value = true
-        }
-        compose.onNodeWithText("7.8").assertDoesNotExist()
-        compose.onNodeWithText("65").assertDoesNotExist()
-
-        compose.runOnIdle { mdbActive.value = false }
-        compose.onNodeWithText("7.8").assertIsDisplayed()
-    }
 
     @Test
     fun allEpisodeLayoutsRespectVisibilityForFetchedAndAddonRatings() {

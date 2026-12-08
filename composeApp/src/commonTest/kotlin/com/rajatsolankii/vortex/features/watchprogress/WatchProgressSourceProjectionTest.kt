@@ -5,26 +5,6 @@ import kotlin.test.Test
 import kotlin.test.assertEquals
 
 class WatchProgressSourceProjectionTest {
-    @Test
-    fun `remote source excludes every Nuvio progress entry`() {
-        val nuvioEntries = listOf(
-            entry(parentMetaId = "shared", updatedAt = 200L),
-            entry(parentMetaId = "nuvio-only", updatedAt = 300L),
-        )
-        val providerEntries = listOf(
-            entry(parentMetaId = "shared", updatedAt = 100L),
-        )
-
-        listOf(WatchProgressSource.TRAKT, WatchProgressSource.SIMKL).forEach { source ->
-            val projected = projectWatchProgressSourceEntries(
-                source = source,
-                nuvioEntries = nuvioEntries,
-                providerEntries = providerEntries,
-            )
-
-            assertEquals(providerEntries, projected)
-        }
-    }
 
     @Test
     fun `Nuvio source excludes every provider progress entry`() {

@@ -7,12 +7,7 @@ import androidx.compose.ui.test.SemanticsNodeInteraction
 import androidx.compose.ui.test.assertIsDisplayed
 import androidx.compose.ui.test.junit4.createComposeRule
 import androidx.compose.ui.test.onNodeWithText
-import com.rajatsolankii.vortex.features.details.MetaExternalRating
 import com.rajatsolankii.vortex.features.home.MetaPreview
-import com.rajatsolankii.vortex.features.mdblist.MdbListMetadataService.PROVIDER_IMDB
-import com.rajatsolankii.vortex.features.mdblist.MdbListMetadataService.PROVIDER_TMDB
-import com.rajatsolankii.vortex.features.mdblist.MdbListMetadataService.PROVIDER_TOMATOES
-import com.rajatsolankii.vortex.features.mdblist.MdbListMetadataService.PROVIDER_TRAKT
 import org.junit.Rule
 import org.junit.runner.RunWith
 import org.robolectric.RobolectricTestRunner
@@ -72,39 +67,6 @@ class HomeHeroMetaRowsTest {
         compose.onNodeWithText("7.8").assertDoesNotExist()
     }
 
-    @Test
-    fun mdbListRatingsReplaceImdbAndShowAtMostThree() {
-        val showRatings = mutableStateOf(true)
-        val item = movie.copy(
-            externalRatings = listOf(
-                MetaExternalRating(PROVIDER_IMDB, 8.1),
-                MetaExternalRating(PROVIDER_TMDB, 65.0),
-                MetaExternalRating(PROVIDER_TRAKT, 70.0),
-                MetaExternalRating(PROVIDER_TOMATOES, 90.0),
-            ),
-        )
-        compose.setContent {
-            MaterialTheme {
-                HomeHeroMetaRows(
-                    item = item,
-                    isTablet = false,
-                    showImdbRating = true,
-                    showMdbListRatings = showRatings.value,
-                )
-            }
-        }
-
-        compose.onNodeWithText("7.8").assertDoesNotExist()
-        compose.onNodeWithText("8.1").assertIsDisplayed()
-        compose.onNodeWithText("65").assertIsDisplayed()
-        compose.onNodeWithText("70").assertIsDisplayed()
-        compose.onNodeWithText("90%").assertDoesNotExist()
-
-        compose.runOnIdle { showRatings.value = false }
-        compose.onNodeWithText("65").assertDoesNotExist()
-        compose.onNodeWithText("7.8").assertIsDisplayed()
-    }
-
     private fun show(item: MetaPreview, showImdbRating: Boolean = true) {
         compose.setContent {
             MaterialTheme {
@@ -112,7 +74,6 @@ class HomeHeroMetaRowsTest {
                     item = item,
                     isTablet = false,
                     showImdbRating = showImdbRating,
-                    showMdbListRatings = false,
                 )
             }
         }

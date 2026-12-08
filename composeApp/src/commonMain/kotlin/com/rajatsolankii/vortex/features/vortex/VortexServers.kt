@@ -13,10 +13,11 @@ enum class VortexServer(
     /** Fastest way to get a playable URL out of this server (see [VortexFetchStrategy]). */
     val fetchStrategy: VortexFetchStrategy,
 ) {
-    // Next.js shell, media is requested from client JS.
-    SERVER1("Vortex Server 1", fetchStrategy = VortexFetchStrategy.WEBVIEW_FIRST),
-    // Proxy iframe whose master playlist can be read straight from HTML.
-    SERVER2("Vortex Server 2", recommendedForAnime = true, fetchStrategy = VortexFetchStrategy.HTTP_FIRST),
+    // Next.js shell, media is requested from client JS. Shown as "Server 2" (second choice).
+    SERVER1("Vortex Server 2", fetchStrategy = VortexFetchStrategy.WEBVIEW_FIRST),
+    // Proxy iframe whose master playlist can be read straight from HTML. Shown as "Server 1":
+    // it resolves fastest, so it is tried first.
+    SERVER2("Vortex Server 1", recommendedForAnime = true, fetchStrategy = VortexFetchStrategy.HTTP_FIRST),
     // Server list comes from a JS fetch, the player picks a host at runtime.
     SERVER3("Vortex Server 3", fetchStrategy = VortexFetchStrategy.WEBVIEW_FIRST),
     // Iframe src is set by JS after an ad check; slow and heavy.
@@ -93,6 +94,9 @@ object VortexServers {
     /** True when [url] points at one of the Vortex embed servers (not a direct media file). */
     fun isEmbedUrl(url: String?): Boolean {
         val host = url?.let(VortexAdShield::hostOf) ?: return false
+        // Some servers serve the extracted playlist from the same host as the embed page, so the
+        // host alone can't tell a page from a video; every embed page has an /embed/ path.
+        if (!url.substringBefore('?').contains("/embed/")) return false
         return serverHosts.any { serverHost -> host == serverHost || host.endsWith(".$serverHost") }
     }
 
@@ -106,8 +110,8 @@ object VortexServers {
      * the others stay defined so old links still parse, but are never offered or raced.
      */
     val priorityOrder: List<VortexServer> = listOf(
-        VortexServer.SERVER1,
         VortexServer.SERVER2,
+        VortexServer.SERVER1,
     )
 
     // Series id -> server that last played an episode, so the next episode tries it first.
@@ -129,9 +133,9 @@ object VortexServers {
     /** Server the viewer chose by hand in this session; automatic fallbacks never change it. */
     var userPickedServer: VortexServer? = null
 
-    /** Server the player opens first: the viewer's own pick, otherwise Server 1. */
+    /** Server the player opens first: the viewer's own pick, otherwise the one that has been fastest. */
     val preferredServer: VortexServer
-        get() = userPickedServer ?: priorityOrder.first()
+        get() = userPickedServer ?: VortexMediaExtractor.fastestOf(priorityOrder)
 
     /** Servers that get the head start: Servers 1 and 2, plus the viewer's own pick. */
     fun topTier(preferred: VortexServer = preferredServer): Set<VortexServer> = topTierServers + preferred

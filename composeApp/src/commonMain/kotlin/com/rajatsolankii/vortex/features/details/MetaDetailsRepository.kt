@@ -10,8 +10,6 @@ import com.rajatsolankii.vortex.core.poster.withCustomPosterUrls
 import com.rajatsolankii.vortex.features.addons.supportsResource
 import com.rajatsolankii.vortex.features.home.HomeCatalogSettingsRepository
 import com.rajatsolankii.vortex.features.home.filterReleasedItems
-import com.rajatsolankii.vortex.features.mdblist.MdbListMetadataService
-import com.rajatsolankii.vortex.features.mdblist.MdbListSettingsRepository
 import com.rajatsolankii.vortex.features.servers.ServerCatalog
 import com.rajatsolankii.vortex.features.servers.ServerItemRef
 import com.rajatsolankii.vortex.features.servers.ServerUserStateProjection
@@ -20,12 +18,6 @@ import com.rajatsolankii.vortex.features.servers.serverFailure
 import com.rajatsolankii.vortex.features.tmdb.TmdbMetadataService
 import com.rajatsolankii.vortex.features.tmdb.TmdbService
 import com.rajatsolankii.vortex.features.tmdb.TmdbSettingsRepository
-import com.rajatsolankii.vortex.features.trakt.TraktAuthRepository
-import com.rajatsolankii.vortex.features.trakt.TraktConnectionMode
-import com.rajatsolankii.vortex.features.trakt.TraktRelatedRepository
-import com.rajatsolankii.vortex.features.trakt.MoreLikeThisSourcePreference
-import com.rajatsolankii.vortex.features.tracking.TrackingSettingsRepository
-import com.rajatsolankii.vortex.features.trakt.shouldUseTraktMoreLikeThis
 import com.rajatsolankii.vortex.features.watchprogress.CurrentDateProvider
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CoroutineScope
@@ -63,8 +55,7 @@ object MetaDetailsRepository {
             return
         }
         val currentState = _uiState.value
-        val mdbListSettings = MdbListSettingsRepository.snapshot()
-        val metaScreenSettingsFingerprint = buildMetaScreenSettingsFingerprint(mdbListSettings)
+        val metaScreenSettingsFingerprint = buildMetaScreenSettingsFingerprint()
 
         cachedMetaByRequestKey[requestKey]?.let { cachedEntry ->
             cachedEntry.metaScreenMeta
@@ -76,7 +67,7 @@ object MetaDetailsRepository {
                 }
 
             val cachedBaseMeta = cachedEntry.baseMeta
-            if (!shouldEnrichForMetaScreen(cachedBaseMeta, id, mdbListSettings)) {
+            if (!shouldEnrichForMetaScreen(cachedBaseMeta, id)) {
                 _uiState.value = MetaDetailsUiState(meta = cachedBaseMeta.withUnreleasedFilter())
                 activeRequestKey = requestKey
                 return
@@ -100,7 +91,6 @@ object MetaDetailsRepository {
                         meta = cachedBaseMeta,
                         fallbackItemId = id,
                         fallbackItemType = type,
-                        settings = mdbListSettings,
                         settingsFingerprint = metaScreenSettingsFingerprint,
                     )
                 }
@@ -136,7 +126,6 @@ object MetaDetailsRepository {
                         meta = tmdbMeta,
                         fallbackItemId = id,
                         fallbackItemType = type,
-                        mdbListSettings = mdbListSettings,
                         metaScreenSettingsFingerprint = metaScreenSettingsFingerprint,
                     )
                     return@launch
@@ -153,7 +142,7 @@ object MetaDetailsRepository {
             for (manifest in manifests) {
                 // Fetch without the extra TMDB pass so the page shows as soon as the source answers.
                 val base = withContext(Dispatchers.Default) {
-                    tryFetchMeta(manifest, type, metaLookupId, includeMdbList = false, enrichTmdb = false)
+                    tryFetchMeta(manifest, type, metaLookupId, enrichTmdb = false)
                 }
                 if (base != null) {
                     if (activeRequestKey != requestKey) return@launch
@@ -169,7 +158,6 @@ object MetaDetailsRepository {
                         meta = result,
                         fallbackItemId = metaLookupId,
                         fallbackItemType = type,
-                        mdbListSettings = mdbListSettings,
                         metaScreenSettingsFingerprint = metaScreenSettingsFingerprint,
                     )
                     return@launch
@@ -183,7 +171,6 @@ object MetaDetailsRepository {
                     meta = tmdbMeta,
                     fallbackItemId = id,
                     fallbackItemType = type,
-                    mdbListSettings = mdbListSettings,
                     metaScreenSettingsFingerprint = metaScreenSettingsFingerprint,
                 )
                 return@launch
@@ -201,7 +188,7 @@ object MetaDetailsRepository {
         val currentMeta = _uiState.value.meta?.takeIf { it.type == type && it.id == id }
         if (currentMeta != null) return currentMeta
 
-        val metaScreenSettingsFingerprint = buildMetaScreenSettingsFingerprint(MdbListSettingsRepository.snapshot())
+        val metaScreenSettingsFingerprint = buildMetaScreenSettingsFingerprint()
         val cachedEntry = cachedMetaByRequestKey[requestKey] ?: return null
         val cachedMeta = cachedEntry.metaScreenMeta
             ?.takeIf { cachedEntry.metaScreenSettingsFingerprint == metaScreenSettingsFingerprint }
@@ -230,7 +217,7 @@ object MetaDetailsRepository {
 
         for (manifest in manifests) {
             val result = withTimeoutOrNull(FETCH_TIMEOUT_MS) {
-                tryFetchMeta(manifest, type, metaLookupId, includeMdbList = false)
+                tryFetchMeta(manifest, type, metaLookupId)
             }
             if (result != null) {
                 if (cacheResult) {
@@ -281,7 +268,6 @@ object MetaDetailsRepository {
     private const val FETCH_TIMEOUT_MS = 5_000L
     private const val METADATA_PROVIDER_READY_TIMEOUT_MS = 10_000L
     private const val TMDB_ENRICH_TIMEOUT_MS = 5_000L
-    private const val MDBLIST_ENRICH_TIMEOUT_MS = 5_000L
 
     private suspend fun enrichWithTmdb(meta: MetaDetails, fallbackItemId: String): MetaDetails =
         withTimeoutOrNull(TMDB_ENRICH_TIMEOUT_MS) {
@@ -296,7 +282,6 @@ object MetaDetailsRepository {
         manifest: AddonManifest,
         type: String,
         id: String,
-        includeMdbList: Boolean,
         enrichTmdb: Boolean = true,
     ): MetaDetails? {
         val url = buildAddonResourceUrl(
@@ -318,18 +303,7 @@ object MetaDetailsRepository {
             } else {
                 enrichWithTmdb(parsed, id)
             }
-            val enriched = if (includeMdbList && !isAnilist) {
-                MdbListSettingsRepository.ensureLoaded()
-                withTimeoutOrNull(MDBLIST_ENRICH_TIMEOUT_MS) {
-                    MdbListMetadataService.enrichMeta(
-                        meta = tmdbEnriched,
-                        fallbackItemId = id,
-                        settings = MdbListSettingsRepository.snapshot(),
-                    )
-                } ?: tmdbEnriched
-            } else {
-                tmdbEnriched
-            }
+            val enriched = tmdbEnriched
             log.d { "Parsed meta: type=${enriched.type}, name=${enriched.name}, videos=${enriched.videos.size}" }
             if (enriched.videos.isNotEmpty()) {
                 val first = enriched.videos.first()
@@ -405,13 +379,12 @@ object MetaDetailsRepository {
         meta: MetaDetails,
         fallbackItemId: String,
         fallbackItemType: String,
-        mdbListSettings: com.rajatsolankii.vortex.features.mdblist.MdbListSettings,
         metaScreenSettingsFingerprint: String,
     ) {
         val cachedEntry = CachedMetaEntry(baseMeta = meta)
         cachedMetaByRequestKey[requestKey] = cachedEntry
 
-        if (!shouldEnrichForMetaScreen(meta, fallbackItemId, mdbListSettings)) {
+        if (!shouldEnrichForMetaScreen(meta, fallbackItemId)) {
             _uiState.value = MetaDetailsUiState(meta = meta.withUnreleasedFilter())
             activeRequestKey = requestKey
             return
@@ -427,7 +400,6 @@ object MetaDetailsRepository {
                 meta = meta,
                 fallbackItemId = fallbackItemId,
                 fallbackItemType = fallbackItemType,
-                settings = mdbListSettings,
                 settingsFingerprint = metaScreenSettingsFingerprint,
             )
         }
@@ -444,18 +416,10 @@ object MetaDetailsRepository {
         meta: MetaDetails,
         fallbackItemId: String,
         fallbackItemType: String,
-        settings: com.rajatsolankii.vortex.features.mdblist.MdbListSettings,
         settingsFingerprint: String,
     ): MetaDetails {
-        val mdbListEnrichedMeta = withTimeoutOrNull(MDBLIST_ENRICH_TIMEOUT_MS) {
-            MdbListMetadataService.enrichMeta(
-                meta = meta,
-                fallbackItemId = fallbackItemId,
-                settings = settings,
-            )
-        } ?: meta
         val enrichedMeta = applyMoreLikeThisSource(
-            meta = mdbListEnrichedMeta,
+            meta = meta,
             fallbackItemId = fallbackItemId,
             fallbackItemType = fallbackItemType,
         )
@@ -474,7 +438,7 @@ object MetaDetailsRepository {
         return enrichedMeta
     }
 
-    private suspend fun applyMoreLikeThisSource(
+    private fun applyMoreLikeThisSource(
         meta: MetaDetails,
         fallbackItemId: String,
         fallbackItemType: String,
@@ -486,56 +450,7 @@ object MetaDetailsRepository {
                 moreLikeThisSource = MoreLikeThisSource.ANILIST.takeIf { meta.moreLikeThis.isNotEmpty() },
             )
         }
-        TrackingSettingsRepository.ensureLoaded()
-        TraktAuthRepository.ensureLoaded()
         TmdbSettingsRepository.ensureLoaded()
-
-        val trackingSettings = TrackingSettingsRepository.uiState.value
-        val isTraktAuthenticated = TraktAuthRepository.uiState.value.mode == TraktConnectionMode.CONNECTED
-
-        // Simkl source
-        if (shouldUseSimklMoreLikeThis(trackingSettings.moreLikeThisSource) &&
-            supportsMoreLikeThis(meta, fallbackItemType)
-        ) {
-            val items = runCatching {
-                com.rajatsolankii.vortex.features.simkl.SimklRelatedRepository.getRelated(
-                    meta = meta,
-                    fallbackItemId = fallbackItemId,
-                    fallbackItemType = fallbackItemType,
-                )
-            }.onFailure { error ->
-                log.w { "Failed to load Simkl related titles for ${meta.id}: ${error.message}" }
-            }.getOrDefault(emptyList())
-
-            return meta.copy(
-                moreLikeThis = items,
-                moreLikeThisSource = MoreLikeThisSource.SIMKL.takeIf { items.isNotEmpty() },
-            )
-        }
-
-        // Trakt source
-        val shouldUseTrakt = shouldUseTraktMoreLikeThis(
-            isAuthenticated = isTraktAuthenticated,
-            source = trackingSettings.moreLikeThisSource,
-        ) && supportsMoreLikeThis(meta, fallbackItemType)
-
-        if (shouldUseTrakt) {
-            val items = runCatching {
-                TraktRelatedRepository.getRelated(
-                    meta = meta,
-                    fallbackItemId = fallbackItemId,
-                    fallbackItemType = fallbackItemType,
-                )
-            }.onFailure { error ->
-                log.w { "Failed to load Trakt related titles for ${meta.id}: ${error.message}" }
-            }.getOrDefault(emptyList())
-
-            return meta.copy(
-                moreLikeThis = items,
-                moreLikeThisSource = MoreLikeThisSource.TRAKT.takeIf { items.isNotEmpty() },
-            )
-        }
-
         val tmdbSettings = TmdbSettingsRepository.snapshot()
         if (!tmdbSettings.enabled || !tmdbSettings.useMoreLikeThis) {
             return meta.copy(moreLikeThis = emptyList(), moreLikeThisSource = null)
@@ -546,84 +461,31 @@ object MetaDetailsRepository {
         )
     }
 
-    private fun shouldFetchMdbListOnMetaScreen(
-        meta: MetaDetails,
-        fallbackItemId: String,
-        settings: com.rajatsolankii.vortex.features.mdblist.MdbListSettings,
-    ): Boolean {
-        if (fallbackItemId.startsWith("anilist:", ignoreCase = true) ||
-            meta.id.startsWith("anilist:", ignoreCase = true)
-        ) {
-            return false
-        }
-        return MdbListMetadataService.shouldFetchForMeta(
-            meta = meta,
-            fallbackItemId = fallbackItemId,
-            settings = settings,
-        )
-    }
 
     private fun shouldEnrichForMetaScreen(
         meta: MetaDetails,
         fallbackItemId: String,
-        settings: com.rajatsolankii.vortex.features.mdblist.MdbListSettings,
     ): Boolean {
         if (fallbackItemId.startsWith("anilist:", ignoreCase = true) ||
             meta.id.startsWith("anilist:", ignoreCase = true)
         ) {
             return false
         }
-        if (shouldFetchMdbListOnMetaScreen(meta, fallbackItemId, settings)) return true
         return shouldApplyMoreLikeThisSource(meta)
     }
 
     private fun shouldApplyMoreLikeThisSource(meta: MetaDetails): Boolean {
-        TrackingSettingsRepository.ensureLoaded()
-        TraktAuthRepository.ensureLoaded()
         TmdbSettingsRepository.ensureLoaded()
-
-        val trackingSettings = TrackingSettingsRepository.uiState.value
-        val isTraktAuthenticated = TraktAuthRepository.uiState.value.mode == TraktConnectionMode.CONNECTED
         val tmdbSettings = TmdbSettingsRepository.snapshot()
-        return shouldUseTraktMoreLikeThis(
-            isAuthenticated = isTraktAuthenticated,
-            source = trackingSettings.moreLikeThisSource,
-        ) || !tmdbSettings.enabled || !tmdbSettings.useMoreLikeThis || meta.moreLikeThisSource == null && meta.moreLikeThis.isNotEmpty()
+        return !tmdbSettings.enabled || !tmdbSettings.useMoreLikeThis || meta.moreLikeThisSource == null && meta.moreLikeThis.isNotEmpty()
     }
 
-    private fun buildMetaScreenSettingsFingerprint(
-        settings: com.rajatsolankii.vortex.features.mdblist.MdbListSettings,
-    ): String {
-        TrackingSettingsRepository.ensureLoaded()
-        TraktAuthRepository.ensureLoaded()
+    private fun buildMetaScreenSettingsFingerprint(): String {
         TmdbSettingsRepository.ensureLoaded()
-        val providers = settings.enabledProvidersInPriorityOrder().joinToString(",")
-        val trackingSettings = TrackingSettingsRepository.uiState.value
-        val traktAuthMode = TraktAuthRepository.uiState.value.mode
         val tmdbSettings = TmdbSettingsRepository.snapshot()
-        return buildString {
-            append("${settings.enabled}:${settings.apiKey.trim()}:$providers")
-            append("|mdblist_account=${settings.accountScope.takeUnless { settings.hasApiKey }}")
-            append("|more_like=${trackingSettings.moreLikeThisSource}:$traktAuthMode")
-            append("|tmdb=${tmdbSettings.enabled}:${tmdbSettings.useMoreLikeThis}:${tmdbSettings.language}")
-        }
+        return "tmdb=${tmdbSettings.enabled}:${tmdbSettings.useMoreLikeThis}:${tmdbSettings.language}"
     }
 
-    private fun supportsMoreLikeThis(meta: MetaDetails, fallbackItemType: String): Boolean =
-        normalizeMoreLikeThisType(meta.type) != null || normalizeMoreLikeThisType(fallbackItemType) != null
-
-    private fun shouldUseSimklMoreLikeThis(source: MoreLikeThisSourcePreference): Boolean {
-        if (source != MoreLikeThisSourcePreference.SIMKL) return false
-        com.rajatsolankii.vortex.features.simkl.SimklAuthRepository.ensureLoaded()
-        return com.rajatsolankii.vortex.features.simkl.SimklAuthRepository.isAuthenticated.value
-    }
-
-    private fun normalizeMoreLikeThisType(value: String?): String? =
-        when (value?.trim()?.lowercase()) {
-            "movie", "film" -> "movie"
-            "series", "show", "tv", "tvshow" -> "series"
-            else -> null
-        }
 
     private fun MetaDetails.withUnreleasedFilter(): MetaDetails {
         val posterPattern = com.rajatsolankii.vortex.core.poster.CustomPosterUrlRepository.let {

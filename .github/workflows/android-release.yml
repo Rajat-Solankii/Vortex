@@ -193,8 +193,7 @@ jobs:
           for prop_pair in \
             "VORTEX_RELEASE_STORE_PASSWORD|NUVIO_RELEASE_STORE_PASSWORD" \
             "VORTEX_RELEASE_KEY_ALIAS|NUVIO_RELEASE_KEY_ALIAS" \
-            "VORTEX_RELEASE_KEY_PASSWORD|NUVIO_RELEASE_KEY_PASSWORD" \
-            "TRAKT_CLIENT_ID|TRAKT_CLIENT_ID"; do
+            "VORTEX_RELEASE_KEY_PASSWORD|NUVIO_RELEASE_KEY_PASSWORD"; do
             primary="${prop_pair%%|*}"
             legacy="${prop_pair##*|}"
             if ! grep -Eq "^(${primary}|${legacy})=.+" local.properties; then

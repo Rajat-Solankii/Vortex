@@ -71,21 +71,6 @@ class LibraryRepositoryTest {
     }
 
     @Test
-    fun `library tabs include local Nuvio library before Trakt tabs`() {
-        val traktTab = TrackingLibraryTab(
-            key = "trakt:watchlist",
-            title = "Watchlist",
-            providerId = TrackingProviderId.TRAKT,
-            kind = TrackingLibraryTabKind.WATCHLIST,
-        )
-
-        val tabs = libraryTabsWithLocal(listOf(traktTab))
-
-        assertEquals(listOf("local", "trakt:watchlist"), tabs.map { it.key })
-        assertEquals("Vortex Library", tabs.first().title)
-    }
-
-    @Test
     fun `library membership always includes local state before Trakt membership`() {
         val membership = libraryMembershipWithLocal(
             inLocal = true,

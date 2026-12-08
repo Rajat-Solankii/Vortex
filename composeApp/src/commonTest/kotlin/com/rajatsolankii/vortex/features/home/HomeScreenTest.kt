@@ -299,45 +299,6 @@ class HomeScreenTest {
     }
 
     @Test
-    fun `build home continue watching items enriches cloud title from library file`() {
-        val file = CloudLibraryFile(id = "8", name = "GOAT.2026.2160p.UHD.mkv")
-        val cloudItem = CloudLibraryItem(
-            providerId = DebridProviders.TORBOX_ID,
-            providerName = DebridProviders.Torbox.displayName,
-            id = "29773238",
-            type = CloudLibraryItemType.Torrent,
-            name = "GOAT torrent",
-            files = listOf(file),
-        )
-        val progress = WatchProgressEntry(
-            contentType = "cloud",
-            parentMetaId = cloudItem.stableKey,
-            parentMetaType = "cloud",
-            videoId = cloudItem.playbackVideoId(file),
-            title = cloudItem.stableKey,
-            lastPositionMs = 120_000L,
-            durationMs = 1_000_000L,
-            lastUpdatedEpochMs = 500L,
-        )
-
-        val result = buildHomeContinueWatchingItems(
-            visibleEntries = listOf(progress),
-            nextUpItemsBySeries = emptyMap(),
-            cloudLibraryUiState = CloudLibraryUiState(
-                isLoaded = true,
-                providers = listOf(
-                    CloudLibraryProviderState(
-                        provider = DebridProviders.Torbox,
-                        items = listOf(cloudItem),
-                    ),
-                ),
-            ),
-        )
-
-        assertEquals("GOAT.2026.2160p.UHD.mkv", result.single().title)
-    }
-
-    @Test
     fun `build home continue watching items preserves cached in progress identity and metadata`() {
         val progress = progressEntry(
             videoId = "show:1:4",

@@ -1,5 +1,8 @@
 package com.rajatsolankii.vortex.features.player
 
+import com.rajatsolankii.vortex.core.ui.nuvio
+
+import androidx.compose.ui.draw.shadow
 import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.animation.core.tween
 import androidx.compose.foundation.background
@@ -711,15 +714,17 @@ private fun SideControlButton(
     Box(
         modifier = Modifier
             .clip(CircleShape)
+            .background(Color.White.copy(alpha = 0.12f))
+            .border(1.dp, Color.White.copy(alpha = 0.10f), CircleShape)
             .clickable(onClick = onClick)
-            .padding(buttonPadding),
+            .padding(buttonPadding + 4.dp),
         contentAlignment = Alignment.Center,
     ) {
         Icon(
             imageVector = icon,
             contentDescription = contentDescription,
             tint = Color.White,
-            modifier = Modifier.size(iconSize),
+            modifier = Modifier.size(iconSize * 0.85f),
         )
     }
 }
@@ -752,16 +757,21 @@ private fun PlayPauseControlButton(
         if (isPlaying) AppIconResource.PlayerPause else AppIconResource.PlayerPlay,
     )
 
+    val accent = MaterialTheme.nuvio.colors.accent
+    val onAccent = MaterialTheme.nuvio.colors.onAccent
     Box(
         modifier = Modifier
+            .shadow(16.dp, CircleShape, clip = false)
             .clip(CircleShape)
+            .background(accent)
             .clickable(onClick = onClick)
-            .padding(buttonPadding),
+            .padding(buttonPadding + 8.dp),
         contentAlignment = Alignment.Center,
     ) {
         if (isBuffering) {
             NuvioLoadingIndicator(
                 modifier = Modifier.size(iconSize),
+                color = onAccent,
             )
         } else {
             Icon(
@@ -771,7 +781,7 @@ private fun PlayPauseControlButton(
                 } else {
                     stringResource(Res.string.detail_btn_play)
                 },
-                tint = Color.White,
+                tint = onAccent,
                 modifier = Modifier.size(iconSize),
             )
         }

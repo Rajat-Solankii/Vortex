@@ -175,6 +175,14 @@ internal fun PlayerTimeline(
                                 size = Size(size.width * (state.value / rangeEnd).coerceIn(0f, 1f), trackHeight),
                                 cornerRadius = radius,
                             )
+                            if (durationMs > 0L && !compact) {
+                                val progressX = size.width * (state.value / rangeEnd).coerceIn(0f, 1f)
+                                val thumbRadius = trackHeight * (if (isInteracting) 1.25f else 1.05f)
+                                val center = Offset(progressX, trackOrigin.y + trackHeight / 2f)
+                                drawCircle(color = Color.Black.copy(alpha = 0.25f), radius = thumbRadius + 2.dp.toPx(), center = center)
+                                drawCircle(color = accent, radius = thumbRadius, center = center)
+                                drawCircle(color = Color.White, radius = thumbRadius * 0.42f, center = center)
+                            }
                             if (durationMs > 0L) {
                                 val markWidth = 2.dp.toPx()
                                 chapters.forEach { chapter ->

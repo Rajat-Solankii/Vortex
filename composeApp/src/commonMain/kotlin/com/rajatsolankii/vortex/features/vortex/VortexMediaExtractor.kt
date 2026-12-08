@@ -1,5 +1,8 @@
 package com.rajatsolankii.vortex.features.vortex
 
+import kotlinx.coroutines.cancel
+import kotlinx.coroutines.SupervisorJob
+import kotlinx.coroutines.CoroutineScope
 import co.touchlab.kermit.Logger
 import com.rajatsolankii.vortex.features.addons.httpRequestRaw
 import com.rajatsolankii.vortex.features.streams.StreamBehaviorHints
@@ -115,6 +118,9 @@ object VortexMediaExtractor {
         }
     }
 
+    /** The server among [servers] that has resolved fastest and most reliably this session. */
+    fun fastestOf(servers: List<VortexServer>): VortexServer = servers.minBy(::serverScore)
+
     private fun serverScore(server: VortexServer): Double = synchronized(lock) {
         val s = speedStatsByServer[server] ?: return@synchronized when (server) {
             VortexServer.SERVER2 -> 600.0
@@ -139,6 +145,11 @@ object VortexMediaExtractor {
             AnilumosAnimeBackend.invalidateStream(embedUrl)
         }
         val failedOrigin = failedMediaUrl?.takeIf { it.isNotBlank() }?.let(::originOf)?.lowercase()
+        // A stream that resolved but would not play counts against its server, so the
+        // automatic pick favours servers that actually play.
+        if (failedMediaUrl != null) {
+            VortexServers.serverFor(embedUrl)?.let { recordServerOutcome(it, succeeded = false, durationMs = 0L) }
+        }
         synchronized(lock) {
             cache.remove(embedUrl)
             if (failedOrigin != null) {
@@ -227,7 +238,8 @@ object VortexMediaExtractor {
         // Race direct HTTP extraction against WebView sniffing (HTTP gets a tiny head start)
         // so the very first .m3u8/.mp4 wins immediately instead of stalling sequentially on timeouts.
         val strategy = VortexServers.serverFor(embedUrl)?.fetchStrategy ?: VortexFetchStrategy.HTTP_FIRST
-        val winner = coroutineScope {
+        val singleRaceScope = CoroutineScope(SupervisorJob() + Dispatchers.Default)
+        val winner = try { with(singleRaceScope) {
             val channel = Channel<Pair<String, VortexExtractedMedia>>(Channel.UNLIMITED)
             val httpJob = launch {
                 if (!strategy.triesHttp) return@launch
@@ -254,6 +266,8 @@ object VortexMediaExtractor {
             if (httpJob.isActive) httpJob.cancel()
             if (sniffJob.isActive) sniffJob.cancel()
             first
+        } } finally {
+            singleRaceScope.cancel()
         }
         if (winner != null) {
             val (sourceKind, media) = winner
@@ -341,7 +355,10 @@ object VortexMediaExtractor {
         // A cached top-tier result starts instantly.
         topTier.firstNotNullOfOrNull { cached(it.url) }?.let { return it }
 
-        val winner = coroutineScope {
+        // The race runs in its own scope so the winner returns at once: losing attempts can be stuck
+        // in blocking network calls, and waiting for them to cancel used to cost ~10 seconds.
+        val raceScope = CoroutineScope(SupervisorJob() + Dispatchers.Default)
+        val winner = try { with(raceScope) {
             val channel = Channel<Triple<VortexEmbedSource, VortexExtractedMedia, String>>(Channel.UNLIMITED)
 
             suspend fun tryHttp(source: VortexEmbedSource): Boolean {
@@ -421,6 +438,8 @@ object VortexMediaExtractor {
             val found = channel.receiveCatching().getOrNull()
             jobs.forEach { if (it.isActive) it.cancel() }
             found
+        } } finally {
+            raceScope.cancel()
         } ?: return others.firstNotNullOfOrNull { cached(it.url) }
 
         val (source, extracted, how) = winner
@@ -466,7 +485,7 @@ object VortexMediaExtractor {
         val isAnilumos = AnilumosAnimeBackend.isAnilumosStreamUrl(extracted.embedUrl)
         val serverLabel = extracted.displayNameOverride
             ?: server?.displayName
-            ?: if (isAnilumos) "Anilumos" else VortexServer.SERVER1.displayName
+            ?: if (isAnilumos) "Anilumos" else VortexServers.priorityOrder.first().displayName
         val bingeGroup = server?.let { "vortex-${it.name.lowercase()}" }
             ?: if (isAnilumos) "anilumos-direct" else "vortex-direct"
         val addonName = if (isAnilumos) serverLabel else VortexBuiltinAddon.NAME

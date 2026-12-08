@@ -10,6 +10,8 @@ import com.rajatsolankii.vortex.core.ui.floatingNavigationGlowSupported
 import com.rajatsolankii.vortex.core.ui.labelRes
 import com.rajatsolankii.vortex.isIos
 import com.rajatsolankii.vortex.generated.resources.Res
+import com.rajatsolankii.vortex.generated.resources.settings_status_bar_show
+import com.rajatsolankii.vortex.generated.resources.settings_status_bar_show_description
 import com.rajatsolankii.vortex.generated.resources.collections_header
 import com.rajatsolankii.vortex.generated.resources.compose_settings_page_continue_watching
 import com.rajatsolankii.vortex.generated.resources.compose_settings_page_homescreen
@@ -114,6 +116,7 @@ internal fun LazyListScope.layoutSettingsContent(
             var showNavBarStyleSheet by remember { mutableStateOf(false) }
             val selectedNavBarStyle by ThemeSettingsRepository.navBarStyle.collectAsStateWithLifecycle()
             val glowEnabled by ThemeSettingsRepository.navBarGlowEnabled.collectAsStateWithLifecycle()
+            val statusBarVisible by ThemeSettingsRepository.statusBarVisible.collectAsStateWithLifecycle()
             val liquidGlassNativeTabBarEnabled by ThemeSettingsRepository.liquidGlassNativeTabBarEnabled.collectAsStateWithLifecycle()
             val effectiveNavBarStyle = if (isTablet) NavBarStyle.COMPACT else selectedNavBarStyle
             val navBarStyleAvailable = !isIos
@@ -146,6 +149,14 @@ internal fun LazyListScope.layoutSettingsContent(
                             },
                             isTablet = isTablet,
                             onClick = { showNavBarStyleSheet = true },
+                        )
+                        SettingsGroupDivider(isTablet = isTablet)
+                        SettingsSwitchRow(
+                            title = stringResource(Res.string.settings_status_bar_show),
+                            description = stringResource(Res.string.settings_status_bar_show_description),
+                            checked = statusBarVisible,
+                            isTablet = isTablet,
+                            onCheckedChange = ThemeSettingsRepository::setStatusBarVisible,
                         )
                     }
                 }

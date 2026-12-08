@@ -1,13 +1,9 @@
 <?xml version="1.0" encoding="utf-8"?>
 <resources>
-    <string name="collections_editor_tmdb_discover_title">TMDB கண்டறிதல்</string>
-    <string name="collections_editor_tmdb_invalid_id_or_url">சரியான TMDB ID அல்லது URL-ஐ உள்ளிடவும்.</string>
     <string name="collections_editor_tmdb_list_title_format">TMDB பட்டியல் %1$s</string>
     <string name="collections_editor_tmdb_network_title_format">TMDB நெட்வொர்க் %1$s</string>
     <string name="collections_editor_tmdb_person_title_format">TMDB நபர் %1$s</string>
     <string name="collections_editor_tmdb_production_title_format">TMDB தயாரிப்பு நிறுவனம் %1$s</string>
-    <string name="collections_editor_tmdb_source_load_failed">TMDB ஆதாரத்தை ஏற்ற முடியவில்லை</string>
-    <string name="collections_editor_trakt_list_id_format">ID %1$s</string>
     <string name="collections_tmdb_collection_not_found">TMDB தொகுப்பு கிடைக்கவில்லை</string>
     <string name="collections_tmdb_company_not_found">TMDB நிறுவனம் கிடைக்கவில்லை</string>
     <string name="collections_tmdb_discover_no_data">TMDB கண்டறிதல் தரவை வழங்கவில்லை</string>
@@ -18,18 +14,6 @@
     <string name="collections_tmdb_network_not_found">TMDB நெட்வொர்க் கிடைக்கவில்லை</string>
     <string name="collections_tmdb_person_credits_not_found">TMDB நபரின் பங்களிப்புகள் கிடைக்கவில்லை</string>
     <string name="collections_tmdb_person_not_found">TMDB நபர் கிடைக்கவில்லை</string>
-    <string name="collections_trakt_credentials_missing">Trakt உள்நுழைவு விவரங்கள் இல்லை.</string>
-    <string name="collections_trakt_error_with_code">%1$s (%2$d)</string>
-    <string name="collections_trakt_invalid_list_id_or_url">சரியான Trakt பட்டியல் ID அல்லது URL-ஐ உள்ளிடவும்</string>
-    <string name="collections_trakt_list_items_count">%1$d உருப்படிகள்</string>
-    <string name="collections_trakt_list_likes_count">%1$d விருப்பங்கள்</string>
-    <string name="collections_trakt_list_not_found_or_private">Trakt பட்டியல் கிடைக்கவில்லை அல்லது பொதுவானது அல்ல</string>
-    <string name="collections_trakt_missing_list_id">Trakt பட்டியல் ID இல்லை</string>
-    <string name="collections_trakt_missing_numeric_id">Trakt பட்டியலில் எண் ID இல்லை</string>
-    <string name="collections_trakt_public_list">Trakt பொது பட்டியல்</string>
-    <string name="collections_trakt_rate_limit_reached">Trakt கோரிக்கை வரம்பை எட்டியது</string>
-    <string name="collections_trakt_request_failed">Trakt கோரிக்கை தோல்வியடைந்தது</string>
-    <string name="details_comments_trakt_load_failed_with_code">Trakt கருத்துகளை ஏற்ற முடியவில்லை (%1$d)</string>
     <string name="details_runtime_hours_minutes">%1$d மணி %2$d நிமி</string>
     <string name="details_runtime_hours_only">%1$d மணி</string>
     <string name="details_runtime_minutes_only">%1$d நிமி</string>

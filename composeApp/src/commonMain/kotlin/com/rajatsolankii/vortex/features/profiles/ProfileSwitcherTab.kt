@@ -111,6 +111,7 @@ fun ProfileSwitcherTab(
     // Keep popup composed while exit animation plays
     var popupVisible by remember { mutableStateOf(false) }
     var pinProfile by remember { mutableStateOf<NuvioProfile?>(null) }
+    var forgotPinProfile by remember { mutableStateOf<NuvioProfile?>(null) }
     var dragTargetProfileIndex by remember { mutableStateOf<Int?>(null) }
     var triggerCoordinates by remember { mutableStateOf<LayoutCoordinates?>(null) }
     val profileBubbleBounds = remember(profiles.map { it.profileIndex }) {
@@ -300,8 +301,20 @@ fun ProfileSwitcherTab(
                             showPopup = false
                         }
                     },
+                    onForgotPin = { profile ->
+                        showPopup = false
+                        forgotPinProfile = profile
+                    },
                 )
             }
+        }
+
+        forgotPinProfile?.let { profile ->
+            ForgotPinDialog(
+                profile = profile,
+                onDismiss = { forgotPinProfile = null },
+                onReset = { forgotPinProfile = null },
+            )
         }
     }
 }
@@ -327,6 +340,7 @@ fun NativeProfileSwitcherPopup(
     var showPopup by remember { mutableStateOf(false) }
     var popupVisible by remember { mutableStateOf(false) }
     var pinProfile by remember { mutableStateOf<NuvioProfile?>(null) }
+    var forgotPinProfile by remember { mutableStateOf<NuvioProfile?>(null) }
 
     LaunchedEffect(Unit) {
         AvatarRepository.refreshAvatars()
@@ -490,6 +504,11 @@ fun NativeProfileSwitcherPopup(
                                         verifyPin = { pin ->
                                             ProfileRepository.verifyPin(profile.profileIndex, pin)
                                         },
+                                        onForgotPin = {
+                                            showPopup = false
+                                            onDismissRequest()
+                                            forgotPinProfile = profile
+                                        },
                                     )
                                 }
                             }
@@ -498,6 +517,14 @@ fun NativeProfileSwitcherPopup(
                 }
             }
         }
+    }
+
+    forgotPinProfile?.let { profile ->
+        ForgotPinDialog(
+            profile = profile,
+            onDismiss = { forgotPinProfile = null },
+            onReset = { forgotPinProfile = null },
+        )
     }
 }
 

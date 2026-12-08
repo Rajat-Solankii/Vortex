@@ -3,14 +3,11 @@ package com.rajatsolankii.vortex.features.watched
 import co.touchlab.kermit.Logger
 import com.rajatsolankii.vortex.features.details.MetaDetails
 import com.rajatsolankii.vortex.features.details.MetaDetailsRepository
-import com.rajatsolankii.vortex.features.simkl.SimklSyncRepository
-import com.rajatsolankii.vortex.features.simkl.toSimklShowIdSiblings
 import com.rajatsolankii.vortex.features.tracking.TrackingProviderId
 import com.rajatsolankii.vortex.features.tracking.TrackingSettingsRepository
 import com.rajatsolankii.vortex.features.tracking.WatchProgressSource
 import com.rajatsolankii.vortex.features.tracking.effectiveWatchProgressSource
 import com.rajatsolankii.vortex.features.tracking.providerId
-import com.rajatsolankii.vortex.features.trakt.TraktProgressRepository
 import com.rajatsolankii.vortex.features.watchprogress.CurrentDateProvider
 import com.rajatsolankii.vortex.features.watchprogress.WatchProgressEntry
 import com.rajatsolankii.vortex.features.watchprogress.WatchProgressRepository
@@ -71,16 +68,7 @@ suspend fun resolveWatchedBadgesBulk(
                     todayIsoDate = todayIsoDate,
                     isEpisodeWatched = { episode ->
                         val keys = watchedItemKeys(meta.type, meta.id, episode.season, episode.episode)
-                        if (keys.any(watchedKeys::contains)) {
-                            true
-                        } else {
-                            val episodeNumber = episode.episode
-                            if (episodeNumber != null) {
-                                com.rajatsolankii.vortex.features.simkl.SimklAnimeWatchedFallback.isWatched(episode.id, episodeNumber)
-                            } else {
-                                false
-                            }
-                        }
+                        keys.any(watchedKeys::contains)
                     },
                     isEpisodeCompleted = { episode ->
                         val playbackId = meta.episodePlaybackId(episode)

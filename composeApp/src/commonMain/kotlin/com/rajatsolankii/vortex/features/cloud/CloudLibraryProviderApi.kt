@@ -16,10 +16,7 @@ internal interface CloudLibraryProviderApi {
 }
 
 internal object CloudLibraryProviderApis {
-    private val registered = listOf(
-        TorboxCloudLibraryProviderApi(),
-        PremiumizeCloudLibraryProviderApi(),
-    )
+    private val registered = emptyList<CloudLibraryProviderApi>()
 
     fun all(): List<CloudLibraryProviderApi> = registered
 

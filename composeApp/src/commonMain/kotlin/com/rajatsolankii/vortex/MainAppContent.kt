@@ -128,6 +128,7 @@ import com.rajatsolankii.vortex.features.downloads.DownloadItem
 import com.rajatsolankii.vortex.features.downloads.DownloadSubtitles
 import com.rajatsolankii.vortex.features.downloads.DownloadsRepository
 import com.rajatsolankii.vortex.features.home.HomeCatalogSection
+import com.rajatsolankii.vortex.features.home.isUnreleased
 import com.rajatsolankii.vortex.features.home.HomeCatalogSettingsRepository
 import com.rajatsolankii.vortex.features.home.HomeRepository
 import com.rajatsolankii.vortex.features.home.buildAddonCatalogRefreshSignature
@@ -388,7 +389,6 @@ internal fun MainAppContent(
     val homescreenSettingsTitle = stringResource(Res.string.compose_settings_page_homescreen)
     val metaScreenSettingsTitle = stringResource(Res.string.compose_settings_page_meta_screen)
     val continueWatchingSettingsTitle = stringResource(Res.string.compose_settings_page_continue_watching)
-    val debridSettingsTitle = stringResource(Res.string.compose_settings_page_debrid)
     val downloadsTitle = stringResource(Res.string.compose_settings_root_downloads_title)
     val addonsSettingsTitle = stringResource(Res.string.compose_settings_page_addons)
     val pluginsSettingsTitle = stringResource(Res.string.compose_settings_page_plugins)
@@ -1451,9 +1451,6 @@ internal fun MainAppContent(
 
         val librarySectionSubtitle = when (librarySourceMode) {
             LibrarySourceMode.LOCAL -> stringResource(Res.string.compose_catalog_subtitle_library)
-            LibrarySourceMode.TRAKT -> stringResource(Res.string.compose_catalog_subtitle_trakt_library)
-            LibrarySourceMode.SIMKL -> stringResource(Res.string.compose_catalog_subtitle_simkl_library)
-                                    LibrarySourceMode.MDBLIST -> stringResource(Res.string.library_mdblist_title)
         }
 
         val resolveLibrarySectionTitle = rememberLibrarySectionTitleResolver()
@@ -1716,41 +1713,6 @@ internal fun MainAppContent(
                                     )
                                 },
                                 onLibrarySectionViewAllClick = onLibrarySectionViewAllClick,
-                                onCloudFilePlay = { item, file ->
-                                    coroutineScope.launch {
-                                        val resumeItem = WatchProgressRepository
-                                            .progressForVideo(
-                                                videoId = item.playbackVideoId(file),
-                                                parentMetaId = item.id,
-                                            )
-                                            ?.takeIf { it.isResumable }
-                                            ?.toContinueWatchingItem()
-                                        if (
-                                            !launchCloudLibraryFile(
-                                                item = item,
-                                                file = file,
-                                                resumePositionMs = resumeItem?.resumePositionMs,
-                                                resumeProgressFraction = resumeItem?.resumeProgressFraction,
-                                            )
-                                        ) {
-                                            NuvioToastController.show(cloudLibraryPlayFailedText)
-                                        }
-                                    }
-                                },
-                                onConnectCloudClick = {
-                                    if (useNativeNavigation && !isTabletLayout) {
-                                        activateTab(AppScreenTab.Settings)
-                                        navController.navigate(
-                                            SettingsPageRoute(
-                                                pageName = "Debrid",
-                                                title = debridSettingsTitle,
-                                            )
-                                        )
-                                    } else {
-                                        requestedSettingsPageName = "Debrid"
-                                        activateTab(AppScreenTab.Settings)
-                                    }
-                                },
                                 onDownloadsClick = { navController.navigate(DownloadsRoute(downloadsTitle)) },
                                 onContinueWatchingClick = onContinueWatchingClick,
                                 onContinueWatchingLongPress = onContinueWatchingLongPress,
@@ -2067,7 +2029,7 @@ internal fun MainAppContent(
                             },
                         isWatched = isWatched,
                         anchor = selectedPosterAnchor,
-                        actions = listOf(
+                        actions = listOfNotNull(
                             PosterZoomOverlayAction(
                                 icon = if (isSaved) Icons.Default.DeleteOutline else Icons.Default.Add,
                                 label = if (isSaved) {
@@ -2198,11 +2160,16 @@ internal fun MainAppContent(
                                     }
                                 },
                             ),
+                            // Nothing can be downloaded before a title is out.
                             PosterZoomOverlayAction(
                                 icon = Icons.Default.Download,
                                 label = "Download",
                                 onSelected = { homeDownloadRequest = preview.downloadRequest() },
-                            ),
+                            ).takeUnless {
+                                preview.isUnreleased(
+                                    com.rajatsolankii.vortex.features.watchprogress.CurrentDateProvider.todayIsoDate(),
+                                )
+                            },
                         ),
                         hazeState = posterOverlayHazeState,
                         onDismissed = {

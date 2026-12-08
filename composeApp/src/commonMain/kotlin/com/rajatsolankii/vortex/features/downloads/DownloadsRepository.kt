@@ -3,6 +3,11 @@ package com.rajatsolankii.vortex.features.downloads
 import com.rajatsolankii.vortex.features.player.SubtitleRequestExtras
 import com.rajatsolankii.vortex.features.player.addonSubtitleRequests
 import com.rajatsolankii.vortex.features.streams.StreamItem
+import com.rajatsolankii.vortex.features.notifications.EpisodeReleaseNotificationPlatform
+import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.SupervisorJob
+import kotlinx.coroutines.launch
 import kotlinx.coroutines.runBlocking
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
@@ -16,6 +21,15 @@ import com.rajatsolankii.vortex.generated.resources.*
 import org.jetbrains.compose.resources.getString
 
 object DownloadsRepository {
+    private val permissionScope = CoroutineScope(SupervisorJob() + Dispatchers.Main)
+
+    /** Download progress is shown as a notification, which Android 13+ only allows after asking. */
+    private fun requestNotificationPermissionForDownloads() {
+        permissionScope.launch {
+            runCatching { EpisodeReleaseNotificationPlatform.requestAuthorization() }
+        }
+    }
+
     private val _uiState = MutableStateFlow(DownloadsUiState())
     val uiState: StateFlow<DownloadsUiState> = _uiState.asStateFlow()
 
@@ -213,6 +227,7 @@ object DownloadsRepository {
         publish(currentItems)
         persist()
         startDownload(item)
+        requestNotificationPermissionForDownloads()
 
         return if (replacedExisting) {
             DownloadEnqueueResult.Replaced
@@ -576,19 +591,20 @@ internal fun String.isHlsDownloadUrl(): Boolean {
     return path.endsWith(".m3u8") || path.endsWith(".m3u") || contains(".m3u8", ignoreCase = true)
 }
 
+private val KNOWN_VIDEO_EXTENSIONS = setOf(
+    "mp4", "m4v", "mkv", "webm", "mov", "avi", "ts", "m2ts", "flv", "wmv", "3gp", "mpg", "mpeg",
+)
+
 private fun String.fileExtensionFromUrl(): String {
-    // HLS playlists are downloaded segment by segment into a single MPEG-TS file.
-    if (isHlsDownloadUrl()) return "ts"
+    // HLS playlists are downloaded segment by segment and remuxed into one MP4.
+    if (isHlsDownloadUrl()) return "mp4"
     val withoutQuery = substringBefore('?').substringBefore('#')
     val suffix = withoutQuery.substringAfterLast('.', missingDelimiterValue = "")
         .lowercase()
         .trim()
 
-    return if (suffix.length in 2..5 && suffix.all { it.isLetterOrDigit() }) {
-        suffix
-    } else {
-        "mp4"
-    }
+    // Streams are often served under disguised names (".txt", ".jpg"); only keep real video types.
+    return suffix.takeIf { it in KNOWN_VIDEO_EXTENSIONS } ?: "mp4"
 }
 
 private fun String.isSupportedDownloadUrl(): Boolean {

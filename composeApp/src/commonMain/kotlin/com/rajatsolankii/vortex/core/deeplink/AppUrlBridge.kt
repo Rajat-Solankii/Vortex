@@ -1,6 +1,5 @@
 package com.rajatsolankii.vortex.core.deeplink
 
-import com.rajatsolankii.vortex.core.tracking.ensureTrackingProvidersRegistered
 import com.rajatsolankii.vortex.features.party.PARTY_CODE_LENGTH
 import com.rajatsolankii.vortex.features.party.normalizePartyCode
 import com.rajatsolankii.vortex.features.player.infusePlaybackCallbacks
@@ -61,7 +60,6 @@ fun handleAppUrl(url: String) {
     if (normalizedUrl.isBlank()) return
     if (infusePlaybackCallbacks.handleUrl(normalizedUrl)) return
 
-    ensureTrackingProvidersRegistered()
     TrackingProviderRegistry.handleAuthCallback(normalizedUrl)
     AppDeepLinkRepository.handleUrl(normalizedUrl)
 }

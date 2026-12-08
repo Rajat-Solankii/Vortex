@@ -13,10 +13,4 @@ Therefore, duplicate the values-he directory as values-iw. Keep both directories
     <string name="rating_saved">הדירוג נשמר</string>
     <string name="rating_removed">הדירוג הוסר</string>
     <string name="rating_failed">לא ניתן לעדכן את הדירוג ב-%1$s</string>
-    <string name="settings_tracking_ratings">דירוגים</string>
-    <string name="settings_tracking_ratings_description">המקום שבו הדירוגים שלך נשמרים ומוצגים</string>
-    <string name="settings_tracking_ratings_picker_subtitle">דירוג כותרות מדף הפרטים שלהן. הדירוגים שלך נשמרים בשירות שנבחר ומוצגים ממנו.</string>
-    <string name="settings_tracking_ratings_off_description">הסתרת כפתור הדירוג.</string>
-    <string name="settings_tracking_ratings_simkl_description">דירוג סרטים וסדרות. דירוג כותרת שאינה ברשימות Simkl שלך מוסיף אותה אליהן.</string>
-    <string name="settings_tracking_ratings_mdblist_description">דירוג סרטים, סדרות ופרקים.</string>
 </resources>

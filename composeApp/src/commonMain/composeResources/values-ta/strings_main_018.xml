@@ -29,7 +29,6 @@
     <string name="trailer_close">டிரெய்லரை மூடு</string>
     <string name="trailer_unable_to_play">டிரெய்லரை இயக்க முடியவில்லை</string>
     <string name="trakt_lists_load_failed">Trakt பட்டியல்களை ஏற்ற முடியவில்லை</string>
-    <string name="trakt_lists_update_failed">Trakt பட்டியல்களைப் புதுப்பிக்க முடியவில்லை</string>
     <string name="tracking_lists_update_failed">கண்காணிப்பு பட்டியல்களைப் புதுப்பிக்க முடியவில்லை</string>
     <string name="tracking_list_status_rewritten">%1$s இந்தத் தலைப்பை %3$s-க்கு பதிலாக %2$s-இல் வைத்தது</string>
     <string name="tracking_remove_confirmation_title">%1$s-இலிருந்து அகற்றவா?</string>
@@ -71,7 +70,6 @@
     <string name="continue_watching_up_next">அடுத்து</string>
     <string name="continue_watching_up_next_episode">அடுத்து • சீ.%1$d எபி.%2$d</string>
     <string name="detail_logo_content_description">%1$s லோகோ</string>
-    <string name="details_comments_load_failed">கருத்துகளை ஏற்ற முடியவில்லை</string>
     <string name="details_load_failed_all_addons">எந்தத் துணைநிரலிலிருந்தும் விவரங்களை ஏற்ற முடியவில்லை.</string>
     <string name="details_networks">நெட்வொர்க்குகள்</string>
     <string name="details_no_addon_meta">இந்த உள்ளடக்கத்திற்கான மெட்டா தகவலை எந்தத் துணைநிரலும் வழங்கவில்லை.</string>

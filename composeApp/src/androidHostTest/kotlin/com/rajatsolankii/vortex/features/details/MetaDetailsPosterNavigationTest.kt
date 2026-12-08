@@ -5,11 +5,7 @@ import com.rajatsolankii.vortex.core.poster.CustomPosterUrlRepository
 import com.rajatsolankii.vortex.core.poster.CustomPosterUrlStorage
 import com.rajatsolankii.vortex.features.home.HomeCatalogSettingsRepository
 import com.rajatsolankii.vortex.features.home.MetaPreview
-import com.rajatsolankii.vortex.features.mdblist.MdbListSettings
-import com.rajatsolankii.vortex.features.mdblist.MdbListSettingsRepository
 import com.rajatsolankii.vortex.features.tmdb.TmdbSettingsRepository
-import com.rajatsolankii.vortex.features.tracking.TrackingSettingsRepository
-import com.rajatsolankii.vortex.features.trakt.MoreLikeThisSourcePreference
 import org.junit.runner.RunWith
 import org.robolectric.RobolectricTestRunner
 import org.robolectric.RuntimeEnvironment
@@ -51,8 +47,6 @@ class MetaDetailsPosterNavigationTest {
         CustomPosterUrlStorage.saveEnabledScreens(null)
         CustomPosterUrlRepository.onProfileChanged()
         TmdbSettingsRepository.setEnabled(true)
-        TrackingSettingsRepository.setMoreLikeThisSource(MoreLikeThisSourcePreference.TMDB)
-        MdbListSettingsRepository.setEnabled(false)
         HomeCatalogSettingsRepository.setHideUnreleasedContent(false)
     }
 
@@ -62,8 +56,6 @@ class MetaDetailsPosterNavigationTest {
         CustomPosterUrlStorage.savePattern(null)
         CustomPosterUrlRepository.clearLocalState()
         TmdbSettingsRepository.onProfileChanged()
-        TrackingSettingsRepository.clearLocalState()
-        MdbListSettingsRepository.onProfileChanged()
         HomeCatalogSettingsRepository.onProfileChanged()
     }
 
@@ -118,11 +110,9 @@ class MetaDetailsPosterNavigationTest {
     @Suppress("UNCHECKED_CAST")
     private fun cache(meta: MetaDetails, enriched: Boolean = false) {
         val repositoryClass = MetaDetailsRepository::class.java
-        val fingerprint = repositoryClass.getDeclaredMethod(
-            "buildMetaScreenSettingsFingerprint",
-            MdbListSettings::class.java,
-        ).apply { isAccessible = true }
-            .invoke(MetaDetailsRepository, MdbListSettingsRepository.snapshot()) as String
+        val fingerprint = repositoryClass.getDeclaredMethod("buildMetaScreenSettingsFingerprint")
+            .apply { isAccessible = true }
+            .invoke(MetaDetailsRepository) as String
         val entryClass = repositoryClass.declaredClasses.single { it.simpleName == "CachedMetaEntry" }
         val entry = entryClass.getDeclaredConstructor(
             MetaDetails::class.java,

@@ -18,7 +18,6 @@ actual object DebridSettingsStorage {
     private const val enabledKey = "debrid_enabled"
     private const val cloudLibraryEnabledKey = "debrid_cloud_library_enabled"
     private const val preferredResolverProviderIdKey = "debrid_preferred_resolver_provider_id"
-    private const val torboxApiKeyKey = "debrid_torbox_api_key"
     private const val realDebridApiKeyKey = "debrid_real_debrid_api_key"
     private const val instantPlaybackPreparationLimitKey = "debrid_instant_playback_preparation_limit"
     private const val streamMaxResultsKey = "debrid_stream_max_results"
@@ -77,12 +76,6 @@ actual object DebridSettingsStorage {
 
     actual fun saveProviderApiKey(providerId: String, apiKey: String) {
         saveString(providerApiKeyKey(providerId), apiKey)
-    }
-
-    actual fun loadTorboxApiKey(): String? = loadProviderApiKey(DebridProviders.TORBOX_ID)
-
-    actual fun saveTorboxApiKey(apiKey: String) {
-        saveProviderApiKey(DebridProviders.TORBOX_ID, apiKey)
     }
 
     actual fun loadRealDebridApiKey(): String? = loadProviderApiKey(DebridProviders.REAL_DEBRID_ID)
@@ -259,7 +252,6 @@ actual object DebridSettingsStorage {
         val normalized = DebridProviders.byId(providerId)?.id
             ?: providerId.trim().lowercase().replace(Regex("[^a-z0-9_]+"), "_")
         return when (normalized) {
-            DebridProviders.TORBOX_ID -> torboxApiKeyKey
             DebridProviders.REAL_DEBRID_ID -> realDebridApiKeyKey
             else -> "debrid_${normalized}_api_key"
         }

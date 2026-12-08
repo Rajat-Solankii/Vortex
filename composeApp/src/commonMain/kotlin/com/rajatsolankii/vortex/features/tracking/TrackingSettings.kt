@@ -1,46 +1,21 @@
 package com.rajatsolankii.vortex.features.tracking
 
 import com.rajatsolankii.vortex.features.library.LibrarySourceMode
-import com.rajatsolankii.vortex.features.simkl.SimklAnimeIdPreference
-import com.rajatsolankii.vortex.features.trakt.MoreLikeThisSourcePreference
-import com.rajatsolankii.vortex.features.trakt.TraktSettingsRepository
-import com.rajatsolankii.vortex.features.trakt.TraktSettingsUiState
+import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
+import kotlinx.coroutines.flow.asStateFlow
 
 /**
- * Provider-neutral entry point for tracking source preferences.
- *
- * The serialized profile payload intentionally stays in the existing Trakt settings store so
- * current installations keep their choices. New application code should depend on this facade;
- * the persistence implementation can then be migrated without leaking a provider name again.
+ * Tracking source preferences. Vortex ships no external tracking providers, so the library is always
+ * local and watch progress always comes from Vortex sync.
  */
-typealias TrackingSettingsUiState = TraktSettingsUiState
+data class TrackingSettingsUiState(
+    val watchProgressSource: WatchProgressSource = DEFAULT_WATCH_PROGRESS_SOURCE,
+    val librarySourceMode: LibrarySourceMode = DEFAULT_LIBRARY_SOURCE_MODE,
+    val ratingSource: TrackingProviderId? = null,
+)
 
 object TrackingSettingsRepository {
-    val uiState: StateFlow<TrackingSettingsUiState>
-        get() = TraktSettingsRepository.uiState
-
-    fun ensureLoaded() = TraktSettingsRepository.ensureLoaded()
-
-    fun onProfileChanged() = TraktSettingsRepository.onProfileChanged()
-
-    fun clearLocalState() = TraktSettingsRepository.clearLocalState()
-
-    fun setLibrarySourceMode(source: LibrarySourceMode) =
-        TraktSettingsRepository.setLibrarySourceMode(source)
-
-    fun setWatchProgressSource(source: WatchProgressSource, profileId: Int) =
-        TraktSettingsRepository.setWatchProgressSource(source, profileId)
-
-    fun setContinueWatchingDaysCap(days: Int) =
-        TraktSettingsRepository.setContinueWatchingDaysCap(days)
-
-    fun setMoreLikeThisSource(source: MoreLikeThisSourcePreference) =
-        TraktSettingsRepository.setMoreLikeThisSource(source)
-
-    fun setSimklAnimeIdPreference(preference: SimklAnimeIdPreference) =
-        TraktSettingsRepository.setSimklAnimeIdPreference(preference)
-
-    fun setRatingSource(source: TrackingProviderId?) =
-        TraktSettingsRepository.setRatingSource(source)
+    val uiState: StateFlow<TrackingSettingsUiState> =
+        MutableStateFlow(TrackingSettingsUiState()).asStateFlow()
 }

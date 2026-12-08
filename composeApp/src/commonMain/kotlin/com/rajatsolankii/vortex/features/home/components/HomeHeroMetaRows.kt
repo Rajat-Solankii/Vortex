@@ -24,7 +24,6 @@ import com.rajatsolankii.vortex.core.i18n.localizedMediaStatusLabel
 import com.rajatsolankii.vortex.features.details.components.DetailHeroMetaBadge
 import com.rajatsolankii.vortex.features.details.components.ImdbRatingSourceLabel
 import com.rajatsolankii.vortex.features.details.components.ImdbYellow
-import com.rajatsolankii.vortex.features.details.components.RatingsRow
 import com.rajatsolankii.vortex.features.details.components.formatOneDecimal
 import com.rajatsolankii.vortex.features.details.formatRuntimeForDisplay
 import com.rajatsolankii.vortex.features.home.MetaPreview
@@ -33,14 +32,11 @@ import com.rajatsolankii.vortex.generated.resources.media_movie
 import com.rajatsolankii.vortex.generated.resources.media_series
 import org.jetbrains.compose.resources.stringResource
 
-private const val HERO_RATINGS_LIMIT = 3
-
 @Composable
 internal fun HomeHeroMetaRows(
     item: MetaPreview,
     isTablet: Boolean,
     showImdbRating: Boolean,
-    showMdbListRatings: Boolean,
 ) {
     val type = item.type.trim().lowercase()
     val isSeries = type == "series" || type == "tv"
@@ -56,9 +52,8 @@ internal fun HomeHeroMetaRows(
         ?.let { localizedMediaStatusLabel(it, isSeries).uppercase() }
     val badges = listOfNotNull(item.ageRating?.trim()?.takeIf { it.isNotBlank() }, status)
     val language = item.language?.trim()?.takeIf { it.isNotBlank() }?.uppercase()
-    val ratings = if (showMdbListRatings) item.externalRatings else emptyList()
     val imdbRating = item.imdbRating?.trim()
-        ?.takeIf { showImdbRating && ratings.isEmpty() }
+        ?.takeIf { showImdbRating }
         ?.toDoubleOrNull()
         ?.takeIf { it > 0.0 }
         ?.let(::formatOneDecimal)
@@ -118,13 +113,6 @@ internal fun HomeHeroMetaRows(
                     HeroMetaText(text = it)
                 }
             }
-        }
-
-        if (ratings.isNotEmpty()) {
-            RatingsRow(
-                ratings = ratings,
-                maxItems = HERO_RATINGS_LIMIT,
-            )
         }
     }
 }

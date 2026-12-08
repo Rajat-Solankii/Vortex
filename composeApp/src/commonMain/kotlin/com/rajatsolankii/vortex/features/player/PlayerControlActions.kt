@@ -1,5 +1,9 @@
 package com.rajatsolankii.vortex.features.player
 
+import androidx.compose.ui.draw.clip
+import androidx.compose.foundation.background
+import androidx.compose.foundation.border
+import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.Arrangement
@@ -136,9 +140,9 @@ internal fun PlayerToolbar(
             )
             NuvioBackButton(
                 onClick = onBack,
-                containerColor = Color.Transparent,
+                containerColor = Color.White.copy(alpha = 0.10f),
                 contentColor = Color.White,
-                buttonSize = 48.dp,
+                buttonSize = 42.dp,
                 iconSize = 24.dp,
                 contentDescription = stringResource(Res.string.compose_player_close),
             )
@@ -287,9 +291,16 @@ internal fun PlayerControlActions(
             ) {
                 Text(
                     text = formatPlaybackRuntime(displayedPositionMs, playbackSnapshot.durationMs, showRemainingTime),
-                    style = MaterialTheme.nuvioTypeScale.bodyMd.copy(fontSize = (metrics.timeSize.value + 2).sp),
-                    color = Color.White.copy(alpha = 0.9f),
+                    style = MaterialTheme.nuvioTypeScale.bodyMd.copy(
+                        fontSize = (metrics.timeSize.value + 1).sp,
+                        fontWeight = androidx.compose.ui.text.font.FontWeight.SemiBold,
+                    ),
+                    color = Color.White,
                     maxLines = 1,
+                    modifier = Modifier
+                        .clip(CircleShape)
+                        .background(Color.White.copy(alpha = 0.10f))
+                        .padding(horizontal = 12.dp, vertical = 6.dp),
                 )
             }
             if (onToggleFullscreen != null) {
@@ -316,11 +327,21 @@ private fun PlayerAction(
     tint: Color = Color.White,
     buttonSize: Dp = 48.dp,
 ) {
-    IconButton(onClick = onClick, modifier = Modifier.size(buttonSize)) {
+    Box(
+        modifier = Modifier
+            .size(buttonSize)
+            .padding(3.dp)
+            .clip(CircleShape)
+            .background(Color.White.copy(alpha = 0.10f))
+            .border(1.dp, Color.White.copy(alpha = 0.08f), CircleShape)
+            .clickable(role = Role.Button, onClickLabel = description, onClick = onClick),
+        contentAlignment = Alignment.Center,
+    ) {
+        val glyph = (iconSize * 0.86f)
         if (painter != null) {
-            Icon(painter, description, tint = tint, modifier = Modifier.size(iconSize))
+            Icon(painter, description, tint = tint, modifier = Modifier.size(glyph))
         } else if (icon != null) {
-            Icon(icon, description, tint = tint, modifier = Modifier.size(iconSize))
+            Icon(icon, description, tint = tint, modifier = Modifier.size(glyph))
         }
     }
 }

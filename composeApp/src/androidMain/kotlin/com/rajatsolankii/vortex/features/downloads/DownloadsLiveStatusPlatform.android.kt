@@ -21,6 +21,38 @@ internal actual object DownloadsLiveStatusPlatform {
     private const val channelId = "downloads_live_status"
     private const val notificationsPrefName = "nuvio_download_live_notifications"
     private const val trackedDownloadIdsKey = "tracked_download_ids"
+    private const val groupKey = "vortex_downloads"
+    private const val summaryNotificationId = 0x5EED
+
+    /**
+     * Download notifications share one group with our own summary. Without it Android bundles
+     * them into an automatic group whose status bar icon is the app icon instead of the
+     * download arrow.
+     */
+    private fun updateSummary(context: Context) {
+        val manager = NotificationManagerCompat.from(context)
+        val transfers = DownloadsPlatformDownloader.managedTransfers().map { it.item }
+        val visible = transfers.filter { it.status != DownloadStatus.Completed }
+        if (visible.isEmpty()) {
+            manager.cancel(summaryNotificationId)
+            return
+        }
+        val downloading = visible.count { it.status == DownloadStatus.Downloading }
+        val summary = NotificationCompat.Builder(context, channelId)
+            .setSmallIcon(
+                if (downloading > 0) android.R.drawable.stat_sys_download
+                else com.rajatsolankii.vortex.R.drawable.ic_notification_small,
+            )
+            .setContentTitle(runBlocking { getString(Res.string.compose_settings_root_downloads_title) })
+            .setContentText(if (downloading > 0) "Downloading $downloading" else "${visible.size} paused")
+            .setGroup(groupKey)
+            .setGroupSummary(true)
+            .setOnlyAlertOnce(true)
+            .setSilent(true)
+            .setOngoing(downloading > 0)
+            .build()
+        manager.notify(summaryNotificationId, summary)
+    }
 
     private var appContext: Context? = null
     private val lastRenderStateById = mutableMapOf<String, RenderState>()
@@ -78,6 +110,7 @@ internal actual object DownloadsLiveStatusPlatform {
             .edit()
             .putStringSet(trackedDownloadIdsKey, trackedNow)
             .apply()
+        updateSummary(context)
     }
 
     internal fun notifyTransfer(item: DownloadItem) {
@@ -91,6 +124,7 @@ internal actual object DownloadsLiveStatusPlatform {
             manager.cancel(notificationId(if (active) "inactive:${item.id}" else item.id))
             manager.notify(notificationId(if (active) item.id else "inactive:${item.id}"), buildNotification(context, item))
         }
+        updateSummary(context)
     }
 
     internal fun removeNotification(downloadId: String) {
@@ -99,6 +133,7 @@ internal actual object DownloadsLiveStatusPlatform {
             cancel(notificationId(downloadId))
             cancel(notificationId("inactive:$downloadId"))
         }
+        updateSummary(context)
     }
 
     internal fun buildNotification(context: Context, item: DownloadItem): android.app.Notification {
@@ -119,13 +154,21 @@ internal actual object DownloadsLiveStatusPlatform {
         )
 
         val notificationBuilder = NotificationCompat.Builder(context, channelId)
-            .setSmallIcon(com.rajatsolankii.vortex.R.drawable.ic_notification_small)
+            .setSmallIcon(
+                when (item.status) {
+                    // The system download arrow animates in the status bar while downloading.
+                    DownloadStatus.Downloading -> android.R.drawable.stat_sys_download
+                    DownloadStatus.Completed -> android.R.drawable.stat_sys_download_done
+                    else -> com.rajatsolankii.vortex.R.drawable.ic_notification_small
+                },
+            )
             .setContentTitle(item.title)
             .setContentText(subtitle)
             .setStyle(NotificationCompat.BigTextStyle().bigText(subtitle))
             .setOnlyAlertOnce(true)
             .setContentIntent(launchPendingIntent)
             .setCategory(NotificationCompat.CATEGORY_PROGRESS)
+            .setGroup(groupKey)
 
         when (item.status) {
             DownloadStatus.Downloading -> {
