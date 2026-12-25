@@ -2257,6 +2257,7 @@ internal fun buildHomeInProgressCacheSnapshot(
             lastWatched = entry.lastUpdatedEpochMs,
             progressPercent = entry.progressPercent,
             progressKey = entry.resolvedProgressKey(),
+            lastServerUrl = item.lastServerUrl,
         )
     }
 }
@@ -2370,6 +2371,7 @@ private fun CachedInProgressItem.toContinueWatchingItem(): ContinueWatchingItem 
         resumeProgressFraction = explicitResumeProgressFraction,
         durationMs = duration,
         progressFraction = normalizedProgressFraction,
+        lastServerUrl = lastServerUrl.nonBlankOrNull(),
     )
 }
 
@@ -2406,6 +2408,7 @@ private fun ContinueWatchingItem.withFallbackMetadata(
         episodeThumbnail = episodeThumbnail.orNonBlank(fallback?.episodeThumbnail),
         pauseDescription = pauseDescription.orNonBlank(fallback?.pauseDescription),
         released = released.orNonBlank(fallback?.released),
+        lastServerUrl = lastServerUrl.orNonBlank(fallback?.lastServerUrl),
     )
 }
 

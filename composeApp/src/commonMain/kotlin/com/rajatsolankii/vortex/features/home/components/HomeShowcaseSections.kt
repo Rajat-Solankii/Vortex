@@ -91,6 +91,8 @@ import com.rajatsolankii.vortex.features.home.HomeContentMode
 import com.rajatsolankii.vortex.features.home.MetaPreview
 import com.rajatsolankii.vortex.features.home.stableKey
 import com.rajatsolankii.vortex.generated.resources.*
+import kotlinx.coroutines.delay
+import kotlinx.coroutines.launch
 import org.jetbrains.compose.resources.stringResource
 
 // ---- Mode switch --------------------------------------------------------------------------
@@ -214,6 +216,7 @@ internal fun OfficialLogoOrTitle(
     textStyle: TextStyle = MaterialTheme.typography.titleSmall,
     maxLines: Int = 2,
     textColor: Color = Color.White,
+    textAlign: androidx.compose.ui.text.style.TextAlign = androidx.compose.ui.text.style.TextAlign.Unspecified,
 ) {
     val logoUrl = remember(id, explicitLogo) { officialLogoUrlFor(id, explicitLogo) }
     var loaded by remember(logoUrl) { mutableStateOf(false) }
@@ -242,6 +245,7 @@ internal fun OfficialLogoOrTitle(
             color = textColor,
             style = textStyle,
             fontWeight = FontWeight.Bold,
+            textAlign = textAlign,
             maxLines = maxLines,
             overflow = TextOverflow.Ellipsis,
             modifier = modifier,
@@ -258,8 +262,49 @@ internal data class ArtworkMotionState(
 )
 
 /**
+ * Single shared frame clock so every visible artwork card (For You, Continue Watching,
+ * Top 10, Featured, Genre tiles, Hub cards) animates in lockstep together instead of
+ * drifting out of sync when scrolling new cards into view.
+ */
+private object ArtworkEffectClock {
+    private val timeMs = androidx.compose.runtime.mutableLongStateOf(0L)
+    private var activeConsumers = 0
+    private var startMark: kotlin.time.TimeSource.Monotonic.ValueTimeMark? = null
+    private var tickerJob: kotlinx.coroutines.Job? = null
+    private val scope = kotlinx.coroutines.CoroutineScope(
+        kotlinx.coroutines.SupervisorJob() + kotlinx.coroutines.Dispatchers.Main.immediate,
+    )
+
+    @Composable
+    fun subscribe(enabled: Boolean): Long {
+        if (!enabled) return 0L
+        androidx.compose.runtime.DisposableEffect(Unit) {
+            if (activeConsumers == 0) {
+                val base = startMark ?: kotlin.time.TimeSource.Monotonic.markNow().also { startMark = it }
+                tickerJob = scope.launch {
+                    while (true) {
+                        timeMs.longValue = base.elapsedNow().inWholeMilliseconds
+                        delay(16L)
+                    }
+                }
+            }
+            activeConsumers += 1
+            onDispose {
+                activeConsumers = (activeConsumers - 1).coerceAtLeast(0)
+                if (activeConsumers == 0) {
+                    tickerJob?.cancel()
+                    tickerJob = null
+                }
+            }
+        }
+        return timeMs.longValue
+    }
+}
+
+/**
  * Shared GPU-only artwork motion helper driven by the user's Canvas artwork effect setting
  * (Diagonal Shine, Ken Burns Drift, Shine + Drift, Border Glow, or Static).
+ * All cards share [ArtworkEffectClock] so diagonal shine sweeps and motion run in perfect sync.
  */
 @Composable
 internal fun rememberArtworkMotion(
@@ -278,60 +323,24 @@ internal fun rememberArtworkMotion(
     val wantsGlow = effect == com.rajatsolankii.vortex.features.xperience.XperienceArtworkEffect.PULSE_GLOW
     val speed = state.artworkEffectSpeed
     val intensity = state.artworkEffectIntensity
-    val transition = rememberInfiniteTransition(label = "art_fx_$seedKey")
-    val phaseOffset = remember(seedKey) { ((seedKey.hashCode() and 0xFF) / 255f) }
+    val nowMs = ArtworkEffectClock.subscribe(enabled = true)
 
-    val shinePhase = if (wantsShine) {
-        transition.animateFloat(
-            initialValue = 0f,
-            targetValue = 1f,
-            animationSpec = infiniteRepeatable(
-                animation = tween(durationMillis = speed.shimmerDurationMs, easing = LinearEasing),
-                repeatMode = RepeatMode.Restart,
-            ),
-            label = "art_shine_phase",
-        ).value
-    } else {
-        0f
-    }
-    val driftPhase = if (wantsDrift) {
-        transition.animateFloat(
-            initialValue = 0f,
-            targetValue = 1f,
-            animationSpec = infiniteRepeatable(
-                animation = tween(durationMillis = speed.driftDurationMs, easing = LinearEasing),
-                repeatMode = RepeatMode.Restart,
-            ),
-            label = "art_drift_phase",
-        ).value
-    } else {
-        0f
-    }
-    val glowPhase = if (wantsGlow) {
-        transition.animateFloat(
-            initialValue = 0f,
-            targetValue = 1f,
-            animationSpec = infiniteRepeatable(
-                animation = tween(durationMillis = speed.shimmerDurationMs, easing = FastOutSlowInEasing),
-                repeatMode = RepeatMode.Reverse,
-            ),
-            label = "art_glow_phase",
-        ).value
-    } else {
-        0f
-    }
+    val shineDur = speed.shimmerDurationMs.toLong().coerceAtLeast(1L)
+    val driftDur = speed.driftDurationMs.toLong().coerceAtLeast(1L)
+    val shinePhase = (nowMs % shineDur).toFloat() / shineDur.toFloat()
+    val driftPhase = (nowMs % driftDur).toFloat() / driftDur.toFloat()
+    val glowWave = (1f - kotlin.math.abs((shinePhase * 2f) - 1f)).coerceIn(0f, 1f)
 
-    // Stagger shine across cards; active sweep occupies 0..0.52 of the cycle with a calm pause after.
-    val staggeredShine = (shinePhase + phaseOffset) % 1f
-    val shineProgress = if (wantsShine && staggeredShine <= 0.52f) {
-        staggeredShine / 0.52f
+    // Synchronized across all visible cards; active sweep occupies 0..0.52 of the cycle with a calm pause after.
+    val shineProgress = if (wantsShine && shinePhase <= 0.52f) {
+        shinePhase / 0.52f
     } else {
         -1f
     }
-    val driftWave = kotlin.math.sin((driftPhase + phaseOffset) * 6.283185f)
+    val driftWave = kotlin.math.sin(driftPhase * 6.283185f)
     val scale = if (wantsDrift) 1.045f + 0.03f * driftWave else 1f
     val shiftX = if (wantsDrift) -5f * driftWave else 0f
-    val glowAlpha = if (wantsGlow) intensity.glowAlpha * (0.35f + 0.65f * glowPhase) else 0f
+    val glowAlpha = if (wantsGlow) intensity.glowAlpha * (0.35f + 0.65f * glowWave) else 0f
     return ArtworkMotionState(
         scale = scale,
         translationX = shiftX,

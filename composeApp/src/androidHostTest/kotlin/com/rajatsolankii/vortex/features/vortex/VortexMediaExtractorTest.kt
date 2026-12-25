@@ -1,7 +1,11 @@
 package com.rajatsolankii.vortex.features.vortex
 
+import com.rajatsolankii.vortex.features.details.MetaVideo
 import com.rajatsolankii.vortex.features.player.AndroidPlaybackEngine
 import com.rajatsolankii.vortex.features.player.resolveAutoPlaybackEngine
+import com.rajatsolankii.vortex.features.watchprogress.WatchProgressEntry
+import com.rajatsolankii.vortex.features.watchprogress.toContinueWatchingItem
+import com.rajatsolankii.vortex.features.watchprogress.toUpNextContinueWatchingItem
 import kotlinx.coroutines.runBlocking
 import kotlin.test.Test
 import kotlin.test.assertEquals
@@ -199,6 +203,106 @@ class VortexMediaExtractorTest {
             playlistBody = mediaPlaylist,
         )
         assertEquals("https://s10.brightcrestnetwork.cfd/v1/1080p/seg-001.ts?tok=1", segmentUrl)
+    }
+
+    @Test
+    fun matchesContinueWatchingServerUrlOnlyForSameTitleAndEpisode() {
+        val nxshaEp1 = "https://nxsha.space/embed/tv/549/1/1"
+        assertEquals(
+            nxshaEp1,
+            VortexMediaExtractor.matchingResolvableServerUrl(
+                candidateServerUrl = nxshaEp1,
+                videoId = "tt0098844:1:1",
+                parentMetaId = "tt0098844",
+                type = "series",
+                season = 1,
+                episode = 1,
+            ),
+        )
+        // Different episode must not reuse the saved server URL.
+        assertNull(
+            VortexMediaExtractor.matchingResolvableServerUrl(
+                candidateServerUrl = nxshaEp1,
+                videoId = "tt0098844:1:2",
+                parentMetaId = "tt0098844",
+                type = "series",
+                season = 1,
+                episode = 2,
+            ),
+        )
+        // Different TMDB id must not match.
+        assertNull(
+            VortexMediaExtractor.matchingResolvableServerUrl(
+                candidateServerUrl = nxshaEp1,
+                videoId = "tmdb:999:1:1",
+                parentMetaId = "tmdb:999",
+                type = "series",
+                season = 1,
+                episode = 1,
+            ),
+        )
+        // Anime server URL matches only the exact anime and episode, never "auto".
+        val animeUrl = "vortexanime://animekai/1735/376/sub"
+        assertEquals(
+            animeUrl,
+            VortexMediaExtractor.matchingResolvableServerUrl(
+                candidateServerUrl = animeUrl,
+                videoId = "anilist:1735:2:376",
+                parentMetaId = "anilist:1735",
+                type = "series",
+                season = 2,
+                episode = 376,
+            ),
+        )
+        assertNull(
+            VortexMediaExtractor.matchingResolvableServerUrl(
+                candidateServerUrl = "vortexanime://auto/1735/376/sub",
+                videoId = "anilist:1735:2:376",
+                parentMetaId = "anilist:1735",
+                type = "series",
+                season = 2,
+                episode = 376,
+            ),
+        )
+        assertNull(
+            VortexMediaExtractor.matchingResolvableServerUrl(
+                candidateServerUrl = "https://cdn.example.com/temp.m3u8",
+                videoId = "tt0098844:1:1",
+                parentMetaId = "tt0098844",
+                type = "series",
+                season = 1,
+                episode = 1,
+            ),
+        )
+    }
+
+    @Test
+    fun continueWatchingPreservesLastServerUrlOnlyOnInProgressItem() {
+        val entry = WatchProgressEntry(
+            contentType = "series",
+            parentMetaId = "tt0098844",
+            parentMetaType = "series",
+            videoId = "tt0098844:1:1",
+            title = "Law & Order",
+            seasonNumber = 1,
+            episodeNumber = 1,
+            lastPositionMs = 120_000L,
+            durationMs = 2_400_000L,
+            lastUpdatedEpochMs = 1_000L,
+            lastServerUrl = "https://nxsha.space/embed/tv/549/1/1",
+        )
+        val inProgress = entry.toContinueWatchingItem()
+        assertEquals("https://nxsha.space/embed/tv/549/1/1", inProgress.lastServerUrl)
+
+        val nextUp = entry.toUpNextContinueWatchingItem(
+            MetaVideo(
+                id = "tt0098844:1:2",
+                title = "Episode 2",
+                season = 1,
+                episode = 2,
+            ),
+        )
+        assertNull(nextUp.lastServerUrl)
     }
 }
 

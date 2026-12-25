@@ -61,6 +61,8 @@ data class WatchProgressEntry(
     val lastStreamSubtitle: String? = null,
     val pauseDescription: String? = null,
     val lastSourceUrl: String? = null,
+    /** Stable server embed/provider URL used during playback, used once on Continue Watching resume. */
+    val lastServerUrl: String? = null,
     val isCompleted: Boolean = false,
     val progressPercent: Float? = null,
     val source: String = WatchProgressSourceLocal,
@@ -202,6 +204,7 @@ data class WatchProgressPlaybackSession(
     val lastStreamSubtitle: String? = null,
     val pauseDescription: String? = null,
     val lastSourceUrl: String? = null,
+    val lastServerUrl: String? = null,
 )
 
 data class ContinueWatchingItem(
@@ -233,6 +236,7 @@ data class ContinueWatchingItem(
     val rawBackgroundUrl: String? = null,
     val shufflePlayback: Boolean = false,
     val isWatched: Boolean = false,
+    val lastServerUrl: String? = null,
 )
 
 internal fun continueWatchingItemKey(item: ContinueWatchingItem): String {
@@ -299,6 +303,7 @@ internal fun WatchProgressEntry.toContinueWatchingItem(): ContinueWatchingItem {
         progressFraction = normalizedEntry.progressFraction,
         isReleaseAlert = false,
         isNewSeasonRelease = false,
+        lastServerUrl = normalizedEntry.lastServerUrl.nonBlankOrNull(),
     )
 }
 

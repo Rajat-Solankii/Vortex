@@ -919,6 +919,7 @@ object WatchProgressRepository {
             lastStreamSubtitle = cached?.lastStreamSubtitle,
             pauseDescription = cached?.pauseDescription,
             lastSourceUrl = cached?.lastSourceUrl,
+            lastServerUrl = cached?.lastServerUrl,
             isCompleted = isWatchProgressComplete(position, duration, false),
             progressKey = resolvedProgressKey(),
         )
@@ -1346,6 +1347,7 @@ object WatchProgressRepository {
             lastStreamSubtitle = session.lastStreamSubtitle,
             pauseDescription = session.pauseDescription,
             lastSourceUrl = session.lastSourceUrl,
+            lastServerUrl = session.lastServerUrl,
             isCompleted = isCompleted,
         ).normalizedCompletion()
 

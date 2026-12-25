@@ -188,6 +188,7 @@ fun MetaDetailsScreen(
     type: String,
     id: String,
     onBack: () -> Unit,
+    initialTitle: String? = null,
     onPlay: ((type: String, videoId: String, parentMetaId: String, parentMetaType: String, title: String, logo: String?, poster: String?, background: String?, seasonNumber: Int?, episodeNumber: Int?, episodeTitle: String?, episodeThumbnail: String?, pauseDescription: String?, resumePositionMs: Long?) -> Unit)? = null,
     onPlayManually: ((type: String, videoId: String, parentMetaId: String, parentMetaType: String, title: String, logo: String?, poster: String?, background: String?, seasonNumber: Int?, episodeNumber: Int?, episodeTitle: String?, episodeThumbnail: String?, pauseDescription: String?, resumePositionMs: Long?) -> Unit)? = null,
     onOpenMeta: ((MetaPreview) -> Unit)? = null,
@@ -423,9 +424,53 @@ fun MetaDetailsScreen(
         ) {
             when {
             displayedMeta == null && uiState.isLoading -> {
-                NuvioLoadingIndicator(
-                    modifier = Modifier.align(Alignment.Center),
-                )
+                var stageIdx by remember(id) { mutableIntStateOf(0) }
+                val loadingStages = remember {
+                    listOf(
+                        "Fetching data & artwork…",
+                        "Loading episodes & watch order…",
+                        "Preparing server selection…",
+                    )
+                }
+                LaunchedEffect(id) {
+                    while (true) {
+                        delay(1_800L)
+                        stageIdx = (stageIdx + 1) % loadingStages.size
+                    }
+                }
+                Column(
+                    modifier = Modifier
+                        .align(Alignment.Center)
+                        .padding(horizontal = 32.dp),
+                    horizontalAlignment = Alignment.CenterHorizontally,
+                    verticalArrangement = Arrangement.spacedBy(16.dp),
+                ) {
+                    if (!initialTitle.isNullOrBlank()) {
+                        com.rajatsolankii.vortex.features.home.components.OfficialLogoOrTitle(
+                            id = id,
+                            explicitLogo = null,
+                            title = initialTitle,
+                            maxLogoWidth = 260.dp,
+                            maxLogoHeight = 84.dp,
+                            logoAlignment = Alignment.Center,
+                            textStyle = MaterialTheme.typography.headlineMedium,
+                            textAlign = androidx.compose.ui.text.style.TextAlign.Center,
+                            textColor = MaterialTheme.colorScheme.onBackground,
+                        )
+                    }
+                    NuvioLoadingIndicator()
+                    androidx.compose.animation.Crossfade(
+                        targetState = loadingStages[stageIdx],
+                        label = "details_loading_stage",
+                    ) { stage ->
+                        Text(
+                            text = stage,
+                            style = MaterialTheme.typography.bodyMedium,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant,
+                            textAlign = androidx.compose.ui.text.style.TextAlign.Center,
+                        )
+                    }
+                }
             }
 
             displayedMeta == null && uiState.errorMessage != null -> {

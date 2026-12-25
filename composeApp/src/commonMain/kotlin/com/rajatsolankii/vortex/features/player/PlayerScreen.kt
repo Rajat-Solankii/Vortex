@@ -49,6 +49,7 @@ fun PlayerScreen(
     stream: com.rajatsolankii.vortex.features.streams.StreamItem? = null,
     sourceFromLinkCache: Boolean = false,
     sourceAutoSelected: Boolean = false,
+    useSourceServerOnce: Boolean = false,
     onOpenMeta: ((com.rajatsolankii.vortex.features.home.MetaPreview) -> Unit)? = null,
 ) {
     PlayerScreenContent(
@@ -96,6 +97,7 @@ fun PlayerScreen(
             stream = stream,
             sourceFromLinkCache = sourceFromLinkCache,
             sourceAutoSelected = sourceAutoSelected,
+            useSourceServerOnce = useSourceServerOnce,
             onOpenMeta = onOpenMeta,
         )
     )

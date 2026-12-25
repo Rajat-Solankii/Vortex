@@ -6,6 +6,7 @@ import android.os.Handler
 import android.os.Looper
 import android.os.Message
 import android.os.SystemClock
+import android.util.Log
 import android.view.MotionEvent
 import android.view.View
 import android.webkit.CookieManager
@@ -58,6 +59,9 @@ internal actual object VortexPlatformSniffer {
     }
     private val mainHandler = Handler(Looper.getMainLooper())
     private val appContextRef = AtomicReference<Context?>(null)
+    // Stays false until the first WebView finishes booting/loading so concurrent cold-start
+    // sniffers all receive extra Chromium init headroom.
+    private val webViewWarmReady = AtomicBoolean(false)
 
     fun initialize(context: Context) {
         appContextRef.compareAndSet(null, context.applicationContext)
@@ -83,6 +87,18 @@ internal actual object VortexPlatformSniffer {
         val probedUrls = Collections.synchronizedSet(HashSet<String>())
         val probeScope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
         val callbackToken = Any()
+
+        val isColdStart = !webViewWarmReady.get()
+        val effectiveTimeoutMs = if (isColdStart) {
+            timeoutMs + COLD_WEBVIEW_EXTRA_TIMEOUT_MS
+        } else {
+            timeoutMs
+        }
+        val sniffStartMs = SystemClock.elapsedRealtime()
+        Log.i(
+            TAG,
+            "sniff start host=$embedHost cold=$isColdStart timeoutMs=$effectiveTimeoutMs",
+        )
 
         var webView: WebView? = null
 
@@ -399,11 +415,13 @@ internal actual object VortexPlatformSniffer {
 
                 override fun onPageStarted(view: WebView?, url: String?, favicon: android.graphics.Bitmap?) {
                     super.onPageStarted(view, url, favicon)
+                    webViewWarmReady.set(true)
                     view?.evaluateJavascript(SNIFFER_JS_HOOK, null)
                 }
 
                 override fun onPageFinished(view: WebView?, url: String?) {
                     super.onPageFinished(view, url)
+                    webViewWarmReady.set(true)
                     view?.evaluateJavascript(SNIFFER_JS_HOOK, null)
                     view?.evaluateJavascript(AUTO_TRIGGER_PLAY_JS, null)
                     dispatchSyntheticCenterTap()
@@ -435,20 +453,32 @@ internal actual object VortexPlatformSniffer {
         }
 
         return@withPermit try {
-            val awaited = withTimeoutOrNull(timeoutMs) {
+            val awaited = withTimeoutOrNull(effectiveTimeoutMs) {
                 resultDeferred.await()
             }
+            val elapsedMs = SystemClock.elapsedRealtime() - sniffStartMs
             if (awaited != null) {
+                webViewWarmReady.set(true)
+                Log.i(TAG, "sniff ok host=$embedHost type=${awaited.streamType} elapsedMs=$elapsedMs")
                 awaited
             } else {
                 val fallback = bestCandidate.get()?.media
                 if (fallback != null) {
+                    webViewWarmReady.set(true)
+                    Log.i(TAG, "sniff timeout-candidate host=$embedHost type=${fallback.streamType} elapsedMs=$elapsedMs")
                     completeWith(fallback)
                     resultDeferred.getCompleted()
                 } else {
+                    Log.w(TAG, "sniff timeout host=$embedHost cold=$isColdStart elapsedMs=$elapsedMs")
                     null
                 }
             }
+        } catch (t: Throwable) {
+            val elapsedMs = SystemClock.elapsedRealtime() - sniffStartMs
+            if (t !is kotlinx.coroutines.CancellationException) {
+                Log.w(TAG, "sniff error host=$embedHost elapsedMs=$elapsedMs: ${t.message}")
+            }
+            throw t
         } finally {
             if (!finished.get()) {
                 completeWith(null)
@@ -598,8 +628,10 @@ internal actual object VortexPlatformSniffer {
         return String(buf, 0, total, Charsets.UTF_8)
     }
 
+    private const val TAG = "VortexSniffer"
     private const val SUBTITLE_GRACE_MS = 40L
     private const val MAX_PARALLEL_SNIFFS = 3
+    private const val COLD_WEBVIEW_EXTRA_TIMEOUT_MS = 4_000L
     private const val PROBE_TIMEOUT_MS = 1_100
     private const val MAX_PROBE_REQUESTS = 8
 

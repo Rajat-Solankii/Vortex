@@ -157,15 +157,19 @@ internal fun PlayerScreenRuntime.BindPlayerRuntimeEffects() {
         extractionServerLabel = expectedServer
         errorMessage = null
 
+        val useResumeServerOnce = args.useSourceServerOnce && pendingUrl == args.sourceUrl
         val resolution = try {
             resolveVortexOrAnimeWithBackup(
                 requestedUrl = pendingUrl,
                 requestedLabel = expectedServer,
-                // Race every server and play the first stream found, unless the viewer picked a
+                // Try the saved Continue Watching server first for this resume only; otherwise
+                // race every server and play the first stream found, unless the viewer picked a
                 // server by hand this session.
-                preferRequestedFirst = VortexServers.userPickedServer != null &&
-                    !args.sourceAutoSelected &&
-                    pendingUrl != VortexMediaExtractor.PENDING_EXTRACT_URL,
+                preferRequestedFirst = useResumeServerOnce || (
+                    VortexServers.userPickedServer != null &&
+                        !args.sourceAutoSelected &&
+                        pendingUrl != VortexMediaExtractor.PENDING_EXTRACT_URL
+                ),
                 allowWebFallback = true,
                 onStatusUpdate = { status -> extractionServerLabel = status },
             )
@@ -181,7 +185,7 @@ internal fun PlayerScreenRuntime.BindPlayerRuntimeEffects() {
                 activateWebEmbedFallback(
                     embedUrl = resolution.embedUrl,
                     serverLabel = resolution.serverLabel,
-                    showToast = false,
+                    showToast = true,
                 )
             }
             is VortexBackupResolution.Failed -> {

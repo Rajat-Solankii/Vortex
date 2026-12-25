@@ -978,6 +978,7 @@ internal fun MainAppContent(
             resumeProgressFraction: Float?,
             manualSelection: Boolean,
             startFromBeginning: Boolean,
+            preferredServerUrl: String? = null,
         ) {
             val targetResumePositionMs = if (startFromBeginning) 0L else (resumePositionMs ?: 0L)
             val targetResumeProgressFraction = if (startFromBeginning) null else resumeProgressFraction
@@ -1111,6 +1112,65 @@ internal fun MainAppContent(
                                 contentLanguage = cachedLink.contentLanguage,
                                 sourceFromLinkCache = true,
                                 sourceAutoSelected = true,
+                            ),
+                        )
+                        navController.navigate(PlayerRoute(launchId = launchId, title = title))
+                        return
+                    }
+
+                    // For Continue Watching resumes, try the saved server from that entry first
+                    // for this launch only without modifying VortexServers.userPickedServer.
+                    val matchedSavedServerUrl = VortexMediaExtractor.matchingResolvableServerUrl(
+                        candidateServerUrl = preferredServerUrl,
+                        videoId = videoId,
+                        parentMetaId = parentMetaId,
+                        type = type,
+                        season = seasonNumber,
+                        episode = episodeNumber,
+                    )
+                    if (matchedSavedServerUrl != null) {
+                        val isAnimeSaved = VortexAnimeBackend.isAnimeStreamUrl(matchedSavedServerUrl)
+                        val cachedSaved = VortexMediaExtractor.cachedMediaFor(matchedSavedServerUrl)
+                        val directStream = cachedSaved?.let { VortexMediaExtractor.toDirectStreamItem(it) }
+                        val savedServerLabel = VortexAnimeBackend.displayNameForStreamUrl(matchedSavedServerUrl)
+                            ?: VortexServers.serverFor(matchedSavedServerUrl)?.displayName
+                            ?: directStream?.streamLabel
+                            ?: title
+                        val savedAnimeEp = if (isAnimeSaved) {
+                            VortexAnimeBackend.parseStreamUrl(matchedSavedServerUrl)?.episode
+                        } else {
+                            null
+                        }
+                        val launchId = PlayerLaunchStore.put(
+                            PlayerLaunch(
+                                profileId = activePlaybackProfileId,
+                                title = title,
+                                sourceUrl = cachedSaved?.url ?: matchedSavedServerUrl,
+                                sourceHeaders = cachedSaved?.headers.orEmpty(),
+                                externalSubtitles = cachedSaved?.subtitles.orEmpty(),
+                                streamType = cachedSaved?.streamType,
+                                logo = logo,
+                                poster = poster,
+                                background = background,
+                                seasonNumber = if (isAnimeSaved) (seasonNumber ?: 1) else seasonNumber,
+                                episodeNumber = savedAnimeEp ?: episodeNumber,
+                                episodeTitle = episodeTitle,
+                                episodeThumbnail = episodeThumbnail,
+                                streamTitle = savedServerLabel,
+                                streamSubtitle = directStream?.streamSubtitle,
+                                bingeGroup = directStream?.behaviorHints?.bingeGroup,
+                                pauseDescription = pauseDescription,
+                                providerName = if (isAnimeSaved) savedServerLabel else VortexBuiltinAddon.NAME,
+                                providerAddonId = VortexBuiltinAddon.ADDON_ID,
+                                contentType = type,
+                                videoId = videoId,
+                                parentMetaId = parentMetaId,
+                                parentMetaType = parentMetaType,
+                                initialPositionMs = targetResumePositionMs,
+                                initialProgressFraction = targetResumeProgressFraction,
+                                stream = directStream,
+                                sourceAutoSelected = true,
+                                useSourceServerOnce = true,
                             ),
                         )
                         navController.navigate(PlayerRoute(launchId = launchId, title = title))
@@ -1506,6 +1566,7 @@ internal fun MainAppContent(
                     resumeProgressFraction = item.resumeProgressFraction,
                     manualSelection = manualSelection,
                     startFromBeginning = startFromBeginning,
+                    preferredServerUrl = item.lastServerUrl.takeUnless { item.isNextUp },
                 )
             }
         }

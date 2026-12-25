@@ -54,6 +54,7 @@ data class CachedInProgressItem(
     val lastWatched: Long,
     val progressPercent: Float? = null,
     val progressKey: String? = null,
+    val lastServerUrl: String? = null,
 )
 
 internal fun CachedInProgressItem.resolvedProgressKey(): String =

@@ -56,6 +56,8 @@ data class PlayerLaunch(
     val sourceFromLinkCache: Boolean = false,
     /** The source was picked by auto source selection (or reused from the link cache). */
     val sourceAutoSelected: Boolean = false,
+    /** Try [sourceUrl] first for this single Continue Watching resume without changing global defaults. */
+    val useSourceServerOnce: Boolean = false,
 )
 
 object PlayerLaunchStore {

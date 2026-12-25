@@ -78,6 +78,7 @@ internal val watchProgressEntryFreshnessComparator: Comparator<WatchProgressEntr
         .thenBy { entry -> entry.lastStreamSubtitle.orEmpty() }
         .thenBy { entry -> entry.pauseDescription.orEmpty() }
         .thenBy { entry -> entry.lastSourceUrl.orEmpty() }
+        .thenBy { entry -> entry.lastServerUrl.orEmpty() }
         .thenBy { entry -> entry.progressKey.orEmpty() }
 
 internal fun WatchProgressEntry.isFresherThan(other: WatchProgressEntry): Boolean =

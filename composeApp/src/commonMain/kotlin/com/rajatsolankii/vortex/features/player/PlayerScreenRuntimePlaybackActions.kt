@@ -103,6 +103,8 @@ internal val PlayerScreenRuntime.playbackSession: WatchProgressPlaybackSession
         lastStreamSubtitle = activeStreamSubtitle,
         pauseDescription = activePauseDescription,
         lastSourceUrl = activeSourceUrl.takeUnless { ServerStreams.isServerSourceId(activeProviderAddonId) },
+        lastServerUrl = activeVortexEmbedUrl
+            ?.takeIf { webFallbackEmbedUrl == null && com.rajatsolankii.vortex.features.vortex.VortexMediaExtractor.isResolvableUrl(it) },
     )
 
 internal fun PlayerScreenRuntime.currentLaunch(launch: PlayerLaunch): PlayerLaunch {

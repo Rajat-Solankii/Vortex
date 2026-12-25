@@ -47,5 +47,6 @@ internal data class PlayerScreenArgs(
     val stream: com.rajatsolankii.vortex.features.streams.StreamItem? = null,
     val sourceFromLinkCache: Boolean = false,
     val sourceAutoSelected: Boolean = false,
+    val useSourceServerOnce: Boolean = false,
     val onOpenMeta: ((com.rajatsolankii.vortex.features.home.MetaPreview) -> Unit)? = null,
 )

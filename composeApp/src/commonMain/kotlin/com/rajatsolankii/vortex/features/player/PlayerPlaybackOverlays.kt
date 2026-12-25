@@ -173,6 +173,8 @@ internal fun BoxScope.PlayerPlaybackOverlays(
             serverLabel = if (isLocalPlayback) null else (extractionServerLabel ?: activeServerLabel),
             onSwitchServer = if (isLocalPlayback) null else onTryNextServer,
             isLocalPlayback = isLocalPlayback,
+            title = title,
+            logo = logo,
             modifier = Modifier.fillMaxSize(),
         )
     }
@@ -258,6 +260,8 @@ internal fun InPlayerExtractionBufferingOverlay(
     modifier: Modifier = Modifier,
     onSwitchServer: (() -> Unit)? = null,
     isLocalPlayback: Boolean = false,
+    title: String? = null,
+    logo: String? = null,
 ) {
     var quoteIndex by remember { mutableIntStateOf(0) }
     // After a few seconds, suggest switching server (restarts when the server changes).
@@ -287,8 +291,8 @@ internal fun InPlayerExtractionBufferingOverlay(
     }
     val subHintText = when {
         isLocalPlayback -> "Playing offline from device storage"
-        isExtractingStream -> "Racing fastest mirrors automatically"
-        isInitialLoading -> "Preparing direct media pipeline"
+        isExtractingStream -> "Fetching data & selecting the fastest server"
+        isInitialLoading -> "Fetching stream details & selecting server"
         else -> "Filling playback buffer"
     }
 
@@ -343,6 +347,32 @@ internal fun InPlayerExtractionBufferingOverlay(
                     vertical = if (compact) 12.dp else 18.dp,
                 ),
         ) {
+            if (isInitialLoading && (!logo.isNullOrBlank() || !title.isNullOrBlank())) {
+                var cardLogoFailed by remember(logo) { mutableStateOf(false) }
+                if (!logo.isNullOrBlank() && !cardLogoFailed) {
+                    AsyncImage(
+                        model = logo,
+                        contentDescription = title,
+                        contentScale = ContentScale.Fit,
+                        onError = { cardLogoFailed = true },
+                        modifier = Modifier
+                            .padding(bottom = if (compact) 8.dp else 12.dp)
+                            .widthIn(max = if (compact) 180.dp else 240.dp)
+                            .height(if (compact) 40.dp else 56.dp),
+                    )
+                } else if (!title.isNullOrBlank()) {
+                    Text(
+                        text = title,
+                        color = Color.White,
+                        fontSize = if (compact) 17.sp else 21.sp,
+                        fontWeight = FontWeight.ExtraBold,
+                        textAlign = TextAlign.Center,
+                        maxLines = 2,
+                        overflow = TextOverflow.Ellipsis,
+                        modifier = Modifier.padding(bottom = if (compact) 8.dp else 12.dp),
+                    )
+                }
+            }
             Row(
                 verticalAlignment = Alignment.CenterVertically,
                 horizontalArrangement = Arrangement.spacedBy(if (compact) 10.dp else 12.dp),

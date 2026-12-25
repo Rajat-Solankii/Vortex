@@ -62,8 +62,10 @@ object VortexMediaExtractor {
     private const val PARALLEL_SNIFF_WORKERS = 3
     // Zero priority grace wait: all available servers race in parallel so the fastest wins.
     private const val TOP_TIER_GRACE_MS = 0L
-    private const val SNIFFER_TIMEOUT_MS = 5_500L
-    private const val TOTAL_SNIFF_BUDGET_MS = 12_000L
+    // Cold WebView initialization and heavy JS embeds need more headroom than 5.5s so a healthy
+    // server isn't killed before its manifest request fires (losers cancel as soon as a winner returns).
+    private const val SNIFFER_TIMEOUT_MS = 10_000L
+    private const val TOTAL_SNIFF_BUDGET_MS = 22_000L
 
     private const val BROWSER_USER_AGENT =
         "Mozilla/5.0 (Linux; Android 13; Pixel 7) AppleWebKit/537.36 " +
@@ -138,6 +140,57 @@ object VortexMediaExtractor {
 
     fun isResolvableUrl(url: String?): Boolean =
         url == PENDING_EXTRACT_URL || VortexServers.isEmbedUrl(url) || VortexAnimeBackend.isAnimeStreamUrl(url)
+
+    /**
+     * Validates that a saved Continue Watching [candidateServerUrl] points to the same title
+     * (and episode, for series/anime) before launching straight into it for a single resume.
+     */
+    fun matchingResolvableServerUrl(
+        candidateServerUrl: String?,
+        videoId: String,
+        parentMetaId: String?,
+        type: String,
+        season: Int?,
+        episode: Int?,
+    ): String? {
+        val url = candidateServerUrl?.trim()?.takeIf { it.isNotBlank() && it != PENDING_EXTRACT_URL }
+            ?: return null
+        if (VortexAnimeBackend.isAnimeStreamUrl(url)) {
+            val savedSpec = VortexAnimeBackend.parseStreamUrl(url) ?: return null
+            if (savedSpec.provider == "auto") return null
+            val target = VortexAnimeBackend.parseAnilistTarget(
+                videoId = videoId,
+                parentMetaId = parentMetaId,
+                episode = episode,
+            ) ?: return null
+            return url.takeIf {
+                savedSpec.anilistId == target.anilistId && savedSpec.episode == target.episode
+            }
+        }
+        if (!VortexServers.isEmbedUrl(url)) return null
+        val savedTarget = VortexServers.targetForUrl(url) ?: return null
+        val isSeries = type.equals("series", true) || type.equals("tv", true)
+        if (savedTarget.isSeries != isSeries) return null
+        val directTarget = VortexServers.targetFromVideoId(videoId, type)
+            ?: parentMetaId?.let { VortexServers.targetFromVideoId(it, type) }?.let { base ->
+                if (isSeries && season != null && episode != null) base.copy(season = season, episode = episode) else base
+            }
+        if (directTarget != null) {
+            if (savedTarget.tmdbId != directTarget.tmdbId) return null
+            if (isSeries && (savedTarget.season != directTarget.season || savedTarget.episode != directTarget.episode)) {
+                return null
+            }
+            return url
+        }
+        if (isSeries) {
+            if (season != null && savedTarget.season != season) return null
+            if (episode != null && savedTarget.episode != episode) return null
+        }
+        return url
+    }
+
+    /** Returns a warm cached extraction for [embedUrl] if still within TTL. */
+    fun cachedMediaFor(embedUrl: String): VortexExtractedMedia? = cached(embedUrl)
 
     fun invalidate(embedUrl: String?, failedMediaUrl: String? = null) {
         if (embedUrl.isNullOrBlank()) return
@@ -348,8 +401,12 @@ object VortexMediaExtractor {
 
         // Race every available server simultaneously (no priority or sticky head start)
         // so playback starts on whichever server responds first.
+        log.i {
+            "Racing ${allSources.size} servers for tmdb=${target.tmdbId} tv=${target.isSeries} " +
+                "s=${target.season} e=${target.episode}: ${allSources.map { it.server.displayName }}"
+        }
         val raceScope = CoroutineScope(SupervisorJob() + Dispatchers.Default)
-        val winner = try { with(raceScope) {
+        var winner = try { with(raceScope) {
             val channel = Channel<Triple<VortexEmbedSource, VortexExtractedMedia, String>>(Channel.UNLIMITED)
 
             suspend fun tryHttp(source: VortexEmbedSource): Boolean {
@@ -359,8 +416,12 @@ object VortexMediaExtractor {
                 }.onFailure { if (it is CancellationException) throw it }
                     .getOrNull()
                 val elapsedMs = mark.elapsedNow().inWholeMilliseconds
-                recordServerOutcome(source.server, succeeded = res != null, durationMs = elapsedMs)
-                if (res != null) channel.trySend(Triple(source, res, "HTTP (${elapsedMs}ms)"))
+                if (res != null) {
+                    recordServerOutcome(source.server, succeeded = true, durationMs = elapsedMs)
+                    channel.trySend(Triple(source, res, "HTTP (${elapsedMs}ms)"))
+                } else {
+                    log.d { "HTTP miss for ${source.server.displayName} (${VortexAdShield.hostOf(source.url)}) after ${elapsedMs}ms" }
+                }
                 return res != null
             }
 
@@ -371,8 +432,12 @@ object VortexMediaExtractor {
                 }.onFailure { if (it is CancellationException) throw it }
                     .getOrNull()
                 val elapsedMs = mark.elapsedNow().inWholeMilliseconds
-                recordServerOutcome(source.server, succeeded = sniffed != null, durationMs = elapsedMs)
-                if (sniffed != null) channel.trySend(Triple(source, sniffed, "WebView sniffer (${elapsedMs}ms)"))
+                if (sniffed != null) {
+                    recordServerOutcome(source.server, succeeded = true, durationMs = elapsedMs)
+                    channel.trySend(Triple(source, sniffed, "WebView sniffer (${elapsedMs}ms)"))
+                } else {
+                    log.w { "Sniffer returned null for ${source.server.displayName} (${VortexAdShield.hostOf(source.url)}) after ${elapsedMs}ms" }
+                }
                 return sniffed != null
             }
 
@@ -408,9 +473,43 @@ object VortexMediaExtractor {
             found
         } } finally {
             raceScope.cancel()
-        } ?: return null
+        }
 
-        val (source, extracted, how) = winner
+        // If the parallel race failed while multiple WebViews shared Chromium, retry each server
+        // sequentially so a heavy iframe on one server cannot starve a healthy server into a Web Player fallback.
+        if (winner == null && allSources.size > 1) {
+            val soloOrder = allSources.sortedBy { source ->
+                if (source.server.fetchStrategy == VortexFetchStrategy.WEBVIEW_FIRST) 0 else 1
+            }
+            log.w {
+                "Parallel race returned null for tmdb=${target.tmdbId}; retrying solo: " +
+                    soloOrder.map { it.server.displayName }
+            }
+            for (source in soloOrder) {
+                currentCoroutineContext().ensureActive()
+                val mark = clock.markNow()
+                val sniffed = runCatching {
+                    VortexPlatformSniffer.sniff(source.url, SNIFFER_TIMEOUT_MS)
+                }.onFailure { if (it is CancellationException) throw it }
+                    .getOrNull()
+                val elapsedMs = mark.elapsedNow().inWholeMilliseconds
+                recordServerOutcome(source.server, succeeded = sniffed != null, durationMs = elapsedMs)
+                if (sniffed != null) {
+                    winner = Triple(source, sniffed, "solo WebView retry (${elapsedMs}ms)")
+                    break
+                } else {
+                    log.w { "Solo retry failed for ${source.server.displayName} (${VortexAdShield.hostOf(source.url)}) after ${elapsedMs}ms" }
+                }
+            }
+        } else if (winner == null) {
+            allSources.forEach { source ->
+                recordServerOutcome(source.server, succeeded = false, durationMs = 0L)
+            }
+            log.w { "Direct extraction failed for all candidates tmdb=${target.tmdbId}: ${allSources.map { it.server.displayName }}" }
+        }
+
+        val resolvedWinner = winner ?: return null
+        val (source, extracted, how) = resolvedWinner
         log.i { "Winner ${source.server.displayName} via $how: type=${extracted.streamType}" }
         remember(source.url, extracted)
         VortexServers.rememberSticky(target, source.server)
