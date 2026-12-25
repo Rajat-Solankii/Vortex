@@ -1740,6 +1740,14 @@ internal fun MainAppContent(
                                         )
                                     )
                                 },
+                                onXperienceHubClick = { hub ->
+                                    navController.navigate(
+                                        XperienceHubRoute(
+                                            hubId = hub.id,
+                                            title = hub.title,
+                                        ),
+                                    )
+                                },
                                 onRequestedSettingsPageConsumed = {
                                     requestedSettingsPageName = null
                                 },
@@ -1898,6 +1906,31 @@ internal fun MainAppContent(
                         route = route,
                         navController = navController,
                         onPosterLongClick = openPosterActions,
+                    )
+                }
+                entry<XperienceHubRoute> { route ->
+                    val onBack = rememberGuardedPopBackStack(navController, route)
+                    com.rajatsolankii.vortex.features.xperience.XperienceHubDetailScreen(
+                        hubId = route.hubId,
+                        fallbackTitle = route.title,
+                        onBack = onBack,
+                        onOpenSourcesSettings = {
+                            navController.navigate(
+                                SettingsPageRoute(
+                                    pageName = com.rajatsolankii.vortex.features.settings.SettingsPage.Sources.name,
+                                    title = "Sources",
+                                ),
+                            )
+                        },
+                        onItemClick = { preview ->
+                            navController.navigate(
+                                DetailRoute(
+                                    type = preview.type,
+                                    id = preview.id,
+                                    title = preview.name,
+                                ),
+                            )
+                        },
                     )
                 }
                 entry<HomescreenSettingsRoute> { route ->

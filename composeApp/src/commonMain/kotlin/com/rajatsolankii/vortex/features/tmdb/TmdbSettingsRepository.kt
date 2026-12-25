@@ -14,6 +14,11 @@ object TmdbSettingsRepository {
     val uiState: StateFlow<TmdbSettings> = _uiState.asStateFlow()
 
     private var hasLoaded = false
+    private val keyChangeListeners = mutableListOf<() -> Unit>()
+
+    fun registerKeyChangeListener(listener: () -> Unit) {
+        if (listener !in keyChangeListeners) keyChangeListeners += listener
+    }
 
     private var enabled = false
     private var apiKey = ""
@@ -63,6 +68,7 @@ object TmdbSettingsRepository {
         publish()
         TmdbSettingsStorage.saveApiKey(normalized)
         invalidateMetadata()
+        notifyKeyChanged()
     }
 
     fun setLanguage(value: String) {
@@ -187,7 +193,12 @@ object TmdbSettingsRepository {
         publish()
         if (wasLoaded && previousApiKey != apiKey) {
             invalidateMetadata()
+            notifyKeyChanged()
         }
+    }
+
+    private fun notifyKeyChanged() {
+        keyChangeListeners.forEach { runCatching { it() } }
     }
 
     private fun publish() {

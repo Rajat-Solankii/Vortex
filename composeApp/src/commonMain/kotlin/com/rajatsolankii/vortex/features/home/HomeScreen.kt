@@ -153,6 +153,8 @@ fun HomeScreen(
     onContinueWatchingLongPress: ((ContinueWatchingItem) -> Unit)? = null,
     continueWatchingDisintegrationRequest: DisintegrationRequest<String>? = null,
     onFolderClick: ((collectionId: String, folderId: String) -> Unit)? = null,
+    onXperienceHubClick: ((com.rajatsolankii.vortex.features.xperience.XperienceHubCard) -> Unit)? = null,
+    onOpenSourcesSettings: (() -> Unit)? = null,
     onFirstCatalogRendered: (() -> Unit)? = null,
     onResumeManga: ((com.rajatsolankii.vortex.features.manga.MangaSavedEntry) -> Unit)? = null,
 ) {
@@ -172,6 +174,14 @@ fun HomeScreen(
         state.addons.enabledAddons().toHomeAddonSignals()
     }
     val homeUiState by HomeRepository.uiState.collectAsStateWithLifecycle()
+    val xperienceSettings by remember {
+        com.rajatsolankii.vortex.features.xperience.XperienceSettings.ensureLoaded()
+        com.rajatsolankii.vortex.features.xperience.XperienceSettings.state
+    }.collectAsStateWithLifecycle()
+    val tmdbSettingsUiState by remember {
+        com.rajatsolankii.vortex.features.tmdb.TmdbSettingsRepository.uiState
+    }.collectAsStateWithLifecycle()
+    val hasPersonalTmdbKey = tmdbSettingsUiState.apiKey.isNotBlank()
     val homeSettingsUiState by remember {
         HomeCatalogSettingsRepository.snapshot()
         HomeCatalogSettingsRepository.uiState
@@ -395,6 +405,9 @@ fun HomeScreen(
     }
     val profileState by ProfileRepository.state.collectAsStateWithLifecycle()
     val activeProfileId = profileState.activeProfile?.profileIndex ?: 1
+    LaunchedEffect(activeProfileId) {
+        com.rajatsolankii.vortex.features.xperience.XperienceSettings.ensureLoaded()
+    }
     val cwCacheGeneration by ContinueWatchingEnrichmentCache.generation.collectAsStateWithLifecycle()
     var hasUserScrolledContinueWatching by remember(activeProfileId) { mutableStateOf(false) }
     var hasUserScrolledUpcoming by remember(activeProfileId) { mutableStateOf(false) }
@@ -994,56 +1007,74 @@ fun HomeScreen(
             limit = 3,
         )
     }
-    val modeHeroItems = remember(homeUiState.heroItems, homeUiState.sections, homeMode, modeHasTastePicks) {
-        val preferredRows = if (modeHasTastePicks) {
-            listOf(
-                com.rajatsolankii.vortex.features.vortex.VortexBuiltinAddon.FOR_YOU_CATALOG_ID,
-                com.rajatsolankii.vortex.features.vortex.VortexBuiltinAddon.TOP10_CATALOG_ID,
-                "vortex.trending",
-                "vortex.anime_season",
-                "vortex.anime",
-            )
-        } else {
-            listOf(
-                com.rajatsolankii.vortex.features.vortex.VortexBuiltinAddon.TOP10_CATALOG_ID,
-                "vortex.trending",
-                "vortex.anime_season",
-                "vortex.anime",
-            )
+    val liveCurrentHeroItems by androidx.compose.runtime.produceState<List<MetaPreview>>(
+        initialValue = emptyList(),
+        homeMode,
+        tmdbSettingsUiState.apiKey,
+    ) {
+        if (homeMode.isAnime || homeMode.isManga || !com.rajatsolankii.vortex.features.tmdb.DirectTmdbApi.hasPersonalKey()) {
+            value = emptyList()
+            return@produceState
         }
-        if (modeHasTastePicks) {
-            val forYouItems = homeUiState.sections
-                .firstOrNull { section ->
-                    section.items.isNotEmpty() &&
-                        section.catalogIdOrNull() == com.rajatsolankii.vortex.features.vortex.VortexBuiltinAddon.FOR_YOU_CATALOG_ID &&
-                        homeModeFor(section.target.contentType, section.catalogIdOrNull().orEmpty()) == homeMode
-                }
-                ?.items
-                .orEmpty()
-            if (forYouItems.isNotEmpty()) {
-                val fromHero = homeUiState.heroItems.filter { it.homeMode() == homeMode }
-                return@remember (forYouItems + fromHero)
-                    .filter { it.poster != null }
-                    .distinctBy { it.stableKey() }
-                    .take(10)
+        value = runCatching {
+            if (homeMode == HomeContentMode.Series) {
+                com.rajatsolankii.vortex.features.tmdb.DirectTmdbApi.onTheAirSeries()
+            } else {
+                com.rajatsolankii.vortex.features.tmdb.DirectTmdbApi.nowPlayingMovies()
             }
-        }
-        val fromHero = homeUiState.heroItems.filter { it.homeMode() == homeMode }
-        if (fromHero.size >= 4) {
-            fromHero
+        }.getOrDefault(emptyList())
+    }
+    val modeHeroItems = remember(
+        liveCurrentHeroItems,
+        homeUiState.heroItems,
+        homeUiState.sections,
+        homeMode,
+        modeHasTastePicks,
+    ) {
+        val currentRowIds = if (homeMode.isAnime) {
+            listOf("vortex.anime_airing", "vortex.anime_season")
         } else {
-            val source = homeUiState.sections
-                .filter { section ->
-                    section.items.isNotEmpty() &&
-                        homeModeFor(section.target.contentType, section.catalogIdOrNull().orEmpty()) == homeMode
-                }
-                .sortedBy { section -> preferredRows.indexOf(section.catalogIdOrNull()).let { if (it < 0) 99 else it } }
-                .firstOrNull()
-            (fromHero + source?.items.orEmpty())
-                .filter { it.poster != null }
-                .distinctBy { it.stableKey() }
-                .take(10)
+            listOf(
+                com.rajatsolankii.vortex.features.vortex.VortexBuiltinAddon.NEW_THIS_YEAR_CATALOG_ID,
+                "vortex.now_playing",
+            )
         }
+        val preferredRows = currentRowIds + if (modeHasTastePicks) {
+            listOf(
+                com.rajatsolankii.vortex.features.vortex.VortexBuiltinAddon.TOP10_CATALOG_ID,
+                "vortex.trending",
+                "vortex.anime",
+                com.rajatsolankii.vortex.features.vortex.VortexBuiltinAddon.FOR_YOU_CATALOG_ID,
+            )
+        } else {
+            listOf(
+                com.rajatsolankii.vortex.features.vortex.VortexBuiltinAddon.TOP10_CATALOG_ID,
+                "vortex.trending",
+                "vortex.anime",
+            )
+        }
+        val currentSectionItems = homeUiState.sections
+            .filter { section ->
+                section.items.isNotEmpty() &&
+                    section.catalogIdOrNull() in currentRowIds &&
+                    homeModeFor(section.target.contentType, section.catalogIdOrNull().orEmpty()) == homeMode
+            }
+            .sortedBy { section -> currentRowIds.indexOf(section.catalogIdOrNull()).let { if (it < 0) 99 else it } }
+            .flatMap { it.items }
+        val fromHero = homeUiState.heroItems.filter { it.homeMode() == homeMode }
+        val fallbackItems = homeUiState.sections
+            .filter { section ->
+                section.items.isNotEmpty() &&
+                    homeModeFor(section.target.contentType, section.catalogIdOrNull().orEmpty()) == homeMode
+            }
+            .sortedBy { section -> preferredRows.indexOf(section.catalogIdOrNull()).let { if (it < 0) 99 else it } }
+            .flatMap { it.items }
+        // Prioritize live current releases (TMDB Now Playing / On The Air, or Cinemeta current-year / airing anime)
+        val combined = (liveCurrentHeroItems + currentSectionItems + fromHero + fallbackItems)
+            .filter { it.poster != null }
+            .distinctBy { it.stableKey() }
+            .take(10)
+        combined
     }
     HomeHeroMetaLoadEffect(modeHeroItems)
     // If a mode has no loaded rows (for example its requests failed while the phone was offline),
@@ -1371,6 +1402,74 @@ fun HomeScreen(
                         onCatalogClick = onCatalogClick,
                     )
 
+                    if (xperienceSettings.streamingHubsEnabled && !homeMode.isManga && onXperienceHubClick != null) {
+                        item(key = "xperience_streaming_hubs_${homeMode.key}", contentType = "xperience_hubs") {
+                            val baseCards = remember(homeMode) {
+                                if (homeMode.isAnime) {
+                                    com.rajatsolankii.vortex.features.xperience.XperienceHubRepository.animeStreamingProviderHubCards()
+                                } else {
+                                    com.rajatsolankii.vortex.features.xperience.XperienceHubRepository.streamingProviderHubCards()
+                                }
+                            }
+                            val cards by androidx.compose.runtime.produceState(
+                                initialValue = baseCards,
+                                homeMode,
+                                tmdbSettingsUiState.apiKey,
+                            ) {
+                                value = if (homeMode.isAnime) {
+                                    baseCards
+                                } else {
+                                    com.rajatsolankii.vortex.features.xperience.XperienceHubRepository.loadStreamingProviderHubCards()
+                                }
+                            }
+                            com.rajatsolankii.vortex.features.xperience.XperienceHubRowSection(
+                                title = "Streaming platforms",
+                                cards = cards,
+                                sectionPadding = homeSectionPadding,
+                                animationsEnabled = xperienceSettings.hubAnimationsEnabled && xperienceSettings.canvasProvidersEnabled,
+                                helperNote = if (!hasPersonalTmdbKey) {
+                                    if (homeMode.isAnime) {
+                                        "Add TMDB API key in Sources for exact anime-by-platform filtering ›"
+                                    } else {
+                                        "Add TMDB API key in Sources for all live TMDB providers ›"
+                                    }
+                                } else {
+                                    null
+                                },
+                                onHelperClick = onOpenSourcesSettings,
+                                onHubClick = onXperienceHubClick,
+                            )
+                        }
+                    }
+
+                    if (xperienceSettings.franchiseHubsEnabled && !homeMode.isAnime && !homeMode.isManga && onXperienceHubClick != null) {
+                        item(key = "xperience_franchise_hubs", contentType = "xperience_hubs") {
+                            val cards = remember { com.rajatsolankii.vortex.features.xperience.XperienceHubRepository.franchiseHubCards() }
+                            com.rajatsolankii.vortex.features.xperience.XperienceHubRowSection(
+                                title = "Cinematic universes",
+                                cards = cards,
+                                sectionPadding = homeSectionPadding,
+                                animationsEnabled = xperienceSettings.hubAnimationsEnabled && xperienceSettings.canvasUniversesEnabled,
+                                onHubClick = onXperienceHubClick,
+                            )
+                        }
+                    }
+
+                    if (xperienceSettings.categoryHubsEnabled && !homeMode.isManga && onXperienceHubClick != null) {
+                        item(key = "xperience_category_hubs_${homeMode.key}", contentType = "xperience_hubs") {
+                            val cards = remember(homeMode) {
+                                com.rajatsolankii.vortex.features.xperience.XperienceHubRepository.categoryHubCards(homeMode)
+                            }
+                            com.rajatsolankii.vortex.features.xperience.XperienceHubRowSection(
+                                title = if (homeMode.isAnime) "Anime hubs" else "Discover hubs",
+                                cards = cards,
+                                sectionPadding = homeSectionPadding,
+                                animationsEnabled = xperienceSettings.hubAnimationsEnabled && xperienceSettings.canvasCategoriesEnabled,
+                                onHubClick = onXperienceHubClick,
+                            )
+                        }
+                    }
+
                     keyedEnabledHomeItems.forEach { keyedSettingsItem ->
                         val settingsItem = keyedSettingsItem.value
                         if (settingsItem.isCollection) {
@@ -1389,41 +1488,61 @@ fun HomeScreen(
                         } else {
                             val section = sectionsMap[settingsItem.key]
                             if (section != null && section.items.isNotEmpty()) {
-                                item(key = keyedSettingsItem.lazyKey, contentType = "catalog") {
-                                    if (
-                                        useDeckHero &&
-                                        HomeShowcaseRow(
-                                            section = section,
+                                val filteredItems = com.rajatsolankii.vortex.features.xperience.XperienceFilterEngine.applyFilters(
+                                    items = section.items,
+                                    settings = xperienceSettings,
+                                    watchedKeys = watchedUiState.watchedKeys,
+                                    fullyWatchedSeriesKeys = fullyWatchedSeriesKeys,
+                                    rowKey = "${homeMode.key}:${section.key}",
+                                )
+                                val filteredSection = section.copy(items = filteredItems)
+                                if (filteredItems.isNotEmpty()) {
+                                    item(key = keyedSettingsItem.lazyKey, contentType = "catalog") {
+                                        if (
+                                            useDeckHero &&
+                                            HomeShowcaseRow(
+                                                section = filteredSection,
+                                                sectionPadding = homeSectionPadding,
+                                                onPosterClick = onPosterClick,
+                                                onCatalogClick = onCatalogClick,
+                                            )
+                                        ) {
+                                            return@item
+                                        }
+                                        HomeCatalogRowSection(
+                                            section = filteredSection.copy(title = filteredSection.modeTitle()),
+                                            entries = filteredItems.take(HOME_CATALOG_PREVIEW_LIMIT),
+                                            modifier = Modifier.padding(bottom = 12.dp),
                                             sectionPadding = homeSectionPadding,
+                                            onViewAllClick = if (filteredSection.canOpenCatalog(HOME_CATALOG_PREVIEW_LIMIT)) {
+                                                onCatalogClick?.let { { it(filteredSection) } }
+                                            } else {
+                                                null
+                                            },
+                                            watchedKeys = watchedUiState.watchedKeys,
+                                            fullyWatchedSeriesKeys = fullyWatchedSeriesKeys,
                                             onPosterClick = onPosterClick,
-                                            onCatalogClick = onCatalogClick,
+                                            onPosterLongClick = onPosterLongClick,
                                         )
-                                    ) {
-                                        return@item
                                     }
-                                    HomeCatalogRowSection(
-                                        section = section.copy(title = section.modeTitle()),
-                                        entries = section.items.take(HOME_CATALOG_PREVIEW_LIMIT),
-                                        modifier = Modifier.padding(bottom = 12.dp),
-                                        sectionPadding = homeSectionPadding,
-                                        onViewAllClick = if (section.canOpenCatalog(HOME_CATALOG_PREVIEW_LIMIT)) {
-                                            onCatalogClick?.let { { it(section) } }
-                                        } else {
-                                            null
-                                        },
-                                        watchedKeys = watchedUiState.watchedKeys,
-                                        fullyWatchedSeriesKeys = fullyWatchedSeriesKeys,
-                                        onPosterClick = onPosterClick,
-                                        onPosterLongClick = onPosterLongClick,
-                                    )
                                 }
                             }
                         }
                     }
 
+                    val filteredRecommendationShelves = recommendationShelves.mapNotNull { shelf ->
+                        val items = com.rajatsolankii.vortex.features.xperience.XperienceFilterEngine.applyFilters(
+                            items = shelf.items,
+                            settings = xperienceSettings,
+                            watchedKeys = watchedUiState.watchedKeys,
+                            fullyWatchedSeriesKeys = fullyWatchedSeriesKeys,
+                            rowKey = "rec:${homeMode.key}:${shelf.id}",
+                        )
+                        if (items.isEmpty()) null else shelf.copy(items = items)
+                    }
                     homeMultiRecommendationItems(
                         mode = homeMode,
-                        shelves = recommendationShelves,
+                        shelves = filteredRecommendationShelves,
                         sectionPadding = homeSectionPadding,
                         onPosterClick = onPosterClick,
                         onCatalogClick = onCatalogClick,

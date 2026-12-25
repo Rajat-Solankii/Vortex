@@ -29,6 +29,7 @@ import androidx.compose.material.icons.filled.Subtitles
 import androidx.compose.material.icons.filled.Sync
 import androidx.compose.material.icons.filled.VideoSettings
 import androidx.compose.material.icons.rounded.Notifications
+import androidx.compose.material.icons.rounded.AutoAwesome
 import androidx.compose.material.icons.rounded.PlayArrow
 import androidx.compose.material.icons.rounded.Settings
 import androidx.compose.ui.graphics.vector.ImageVector
@@ -216,6 +217,11 @@ internal enum class SettingsPage(
         category = SettingsCategory.Look,
         parentPage = Root,
     ),
+    Xperience(
+        titleRes = Res.string.settings_xperience_title,
+        category = SettingsCategory.Look,
+        parentPage = Root,
+    ),
 }
 
 /** Pages removed from Vortex settings navigation and search. */
@@ -274,4 +280,5 @@ internal val SettingsPage.icon: ImageVector
         SettingsPage.Sources -> Icons.Default.Dns
         SettingsPage.Taste -> Icons.Default.Favorite
         SettingsPage.GenreRows -> Icons.Default.Dashboard
+        SettingsPage.Xperience -> Icons.Rounded.AutoAwesome
     }

@@ -101,6 +101,12 @@ internal fun LazyListScope.settingsHubContent(
                 subtitle = stringResource(Res.string.genre_rows_description),
                 onClick = { onPageClick(SettingsPage.GenreRows) },
             )
+            HubRow(
+                icon = SettingsPage.Xperience.icon,
+                title = stringResource(Res.string.settings_xperience_title),
+                subtitle = stringResource(Res.string.settings_xperience_description),
+                onClick = { onPageClick(SettingsPage.Xperience) },
+            )
             if (onCollectionsClick != null) {
                 HubRow(
                     icon = Icons.Default.CollectionsBookmark,

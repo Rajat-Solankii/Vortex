@@ -1,9 +1,21 @@
 package com.rajatsolankii.vortex.features.home.components
 
 import androidx.compose.animation.animateColorAsState
+import androidx.compose.animation.core.FastOutSlowInEasing
+import androidx.compose.animation.core.LinearEasing
+import androidx.compose.animation.core.RepeatMode
+import androidx.compose.animation.core.Spring
+import androidx.compose.animation.core.animateFloat
+import androidx.compose.animation.core.animateFloatAsState
+import androidx.compose.animation.core.infiniteRepeatable
+import androidx.compose.animation.core.rememberInfiniteTransition
+import androidx.compose.animation.core.spring
+import androidx.compose.animation.core.tween
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.interaction.MutableInteractionSource
+import androidx.compose.foundation.interaction.collectIsPressedAsState
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -15,10 +27,12 @@ import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.offset
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.lazy.LazyRow
 import androidx.compose.foundation.lazy.itemsIndexed
 import androidx.compose.foundation.lazy.items
@@ -50,12 +64,18 @@ import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
+import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.draw.drawWithContent
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.drawscope.Stroke
+import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.text.TextStyle
@@ -168,6 +188,190 @@ fun RatingBadge(rating: String?, modifier: Modifier = Modifier) {
     }
 }
 
+internal fun officialLogoUrlFor(id: String, explicitLogo: String?): String? {
+    explicitLogo?.takeIf(String::isNotBlank)?.let { return it }
+    val base = id.trim().substringBefore(':').lowercase()
+    return if (base.startsWith("tt") && base.length >= 4 && base.drop(2).all(Char::isDigit)) {
+        "https://images.metahub.space/logo/medium/$base/img"
+    } else {
+        null
+    }
+}
+
+/**
+ * Renders the official transparent title logo PNG on top of artwork with a smooth fade-in,
+ * falling back cleanly to bold white text when no logo exists or if loading fails.
+ */
+@Composable
+internal fun OfficialLogoOrTitle(
+    id: String,
+    explicitLogo: String?,
+    title: String,
+    modifier: Modifier = Modifier,
+    maxLogoWidth: Dp = 152.dp,
+    maxLogoHeight: Dp = 44.dp,
+    logoAlignment: Alignment = Alignment.BottomStart,
+    textStyle: TextStyle = MaterialTheme.typography.titleSmall,
+    maxLines: Int = 2,
+    textColor: Color = Color.White,
+) {
+    val logoUrl = remember(id, explicitLogo) { officialLogoUrlFor(id, explicitLogo) }
+    var loaded by remember(logoUrl) { mutableStateOf(false) }
+    var failed by remember(logoUrl) { mutableStateOf(false) }
+    val logoAlpha by animateFloatAsState(
+        targetValue = if (loaded) 1f else 0f,
+        animationSpec = tween(durationMillis = 320, easing = FastOutSlowInEasing),
+        label = "artwork_logo_fade",
+    )
+    if (!logoUrl.isNullOrBlank() && !failed) {
+        AsyncImage(
+            model = logoUrl,
+            contentDescription = title,
+            contentScale = ContentScale.Fit,
+            alignment = logoAlignment,
+            onSuccess = { loaded = true },
+            onError = { failed = true },
+            modifier = modifier
+                .widthIn(max = maxLogoWidth)
+                .heightIn(max = maxLogoHeight)
+                .graphicsLayer { alpha = logoAlpha },
+        )
+    } else {
+        Text(
+            text = title,
+            color = textColor,
+            style = textStyle,
+            fontWeight = FontWeight.Bold,
+            maxLines = maxLines,
+            overflow = TextOverflow.Ellipsis,
+            modifier = modifier,
+        )
+    }
+}
+
+internal data class ArtworkMotionState(
+    val scale: Float = 1f,
+    val translationX: Float = 0f,
+    val shineProgress: Float = -1f,
+    val glowAlpha: Float = 0f,
+    val shineAlpha: Float = 0f,
+)
+
+/**
+ * Shared GPU-only artwork motion helper driven by the user's Canvas artwork effect setting
+ * (Diagonal Shine, Ken Burns Drift, Shine + Drift, Border Glow, or Static).
+ */
+@Composable
+internal fun rememberArtworkMotion(
+    seedKey: String,
+    enabled: Boolean,
+    state: com.rajatsolankii.vortex.features.xperience.XperienceSettingsState,
+): ArtworkMotionState {
+    val effect = state.artworkEffect
+    if (!enabled || effect == com.rajatsolankii.vortex.features.xperience.XperienceArtworkEffect.STATIC) {
+        return ArtworkMotionState()
+    }
+    val wantsShine = effect == com.rajatsolankii.vortex.features.xperience.XperienceArtworkEffect.SHIMMER_SWEEP ||
+        effect == com.rajatsolankii.vortex.features.xperience.XperienceArtworkEffect.SHIMMER_AND_DRIFT
+    val wantsDrift = effect == com.rajatsolankii.vortex.features.xperience.XperienceArtworkEffect.KEN_BURNS ||
+        effect == com.rajatsolankii.vortex.features.xperience.XperienceArtworkEffect.SHIMMER_AND_DRIFT
+    val wantsGlow = effect == com.rajatsolankii.vortex.features.xperience.XperienceArtworkEffect.PULSE_GLOW
+    val speed = state.artworkEffectSpeed
+    val intensity = state.artworkEffectIntensity
+    val transition = rememberInfiniteTransition(label = "art_fx_$seedKey")
+    val phaseOffset = remember(seedKey) { ((seedKey.hashCode() and 0xFF) / 255f) }
+
+    val shinePhase = if (wantsShine) {
+        transition.animateFloat(
+            initialValue = 0f,
+            targetValue = 1f,
+            animationSpec = infiniteRepeatable(
+                animation = tween(durationMillis = speed.shimmerDurationMs, easing = LinearEasing),
+                repeatMode = RepeatMode.Restart,
+            ),
+            label = "art_shine_phase",
+        ).value
+    } else {
+        0f
+    }
+    val driftPhase = if (wantsDrift) {
+        transition.animateFloat(
+            initialValue = 0f,
+            targetValue = 1f,
+            animationSpec = infiniteRepeatable(
+                animation = tween(durationMillis = speed.driftDurationMs, easing = LinearEasing),
+                repeatMode = RepeatMode.Restart,
+            ),
+            label = "art_drift_phase",
+        ).value
+    } else {
+        0f
+    }
+    val glowPhase = if (wantsGlow) {
+        transition.animateFloat(
+            initialValue = 0f,
+            targetValue = 1f,
+            animationSpec = infiniteRepeatable(
+                animation = tween(durationMillis = speed.shimmerDurationMs, easing = FastOutSlowInEasing),
+                repeatMode = RepeatMode.Reverse,
+            ),
+            label = "art_glow_phase",
+        ).value
+    } else {
+        0f
+    }
+
+    // Stagger shine across cards; active sweep occupies 0..0.52 of the cycle with a calm pause after.
+    val staggeredShine = (shinePhase + phaseOffset) % 1f
+    val shineProgress = if (wantsShine && staggeredShine <= 0.52f) {
+        staggeredShine / 0.52f
+    } else {
+        -1f
+    }
+    val driftWave = kotlin.math.sin((driftPhase + phaseOffset) * 6.283185f)
+    val scale = if (wantsDrift) 1.045f + 0.03f * driftWave else 1f
+    val shiftX = if (wantsDrift) -5f * driftWave else 0f
+    val glowAlpha = if (wantsGlow) intensity.glowAlpha * (0.35f + 0.65f * glowPhase) else 0f
+    return ArtworkMotionState(
+        scale = scale,
+        translationX = shiftX,
+        shineProgress = shineProgress,
+        glowAlpha = glowAlpha,
+        shineAlpha = intensity.shineAlpha,
+    )
+}
+
+/** Draws a diagonal glossy light beam sweeping smoothly from top-left to bottom-right. */
+@Composable
+internal fun ArtworkDiagonalShineOverlay(
+    progress: Float,
+    maxAlpha: Float,
+    modifier: Modifier = Modifier,
+) {
+    if (progress < 0f || progress > 1f || maxAlpha <= 0f) return
+    Box(
+        modifier = modifier.drawWithContent {
+            val w = size.width
+            val h = size.height
+            val bandW = (w * 0.42f).coerceAtLeast(36f)
+            val startX = -bandW + progress * (w + bandW * 2.2f)
+            drawRect(
+                brush = Brush.linearGradient(
+                    colors = listOf(
+                        Color.Transparent,
+                        Color.White.copy(alpha = maxAlpha * 0.42f),
+                        Color.White.copy(alpha = maxAlpha),
+                        Color.White.copy(alpha = maxAlpha * 0.42f),
+                        Color.Transparent,
+                    ),
+                    start = androidx.compose.ui.geometry.Offset(startX, -h * 0.25f),
+                    end = androidx.compose.ui.geometry.Offset(startX + bandW, h * 1.15f),
+                ),
+            )
+        },
+    )
+}
+
 @Composable
 internal fun ArtworkTile(
     item: MetaPreview,
@@ -180,32 +384,85 @@ internal fun ArtworkTile(
 ) {
     val colors = MaterialTheme.nuvio.colors
     val shape = RoundedCornerShape(18.dp)
+    val interactionSource = remember { MutableInteractionSource() }
+    val pressed by interactionSource.collectIsPressedAsState()
+    val xperienceState by remember {
+        com.rajatsolankii.vortex.features.xperience.XperienceSettings.ensureLoaded()
+        com.rajatsolankii.vortex.features.xperience.XperienceSettings.state
+    }.collectAsStateWithLifecycle()
+    val animationsOn = xperienceState.hubAnimationsEnabled && xperienceState.canvasArtworkEnabled
+    val scale by animateFloatAsState(
+        targetValue = if (pressed && animationsOn) 0.95f else 1f,
+        animationSpec = spring(
+            dampingRatio = Spring.DampingRatioMediumBouncy,
+            stiffness = Spring.StiffnessMedium,
+        ),
+        label = "artwork_tile_press",
+    )
+    val motion = rememberArtworkMotion(
+        seedKey = item.id,
+        enabled = animationsOn,
+        state = xperienceState,
+    )
+    val image = if (preferLandscape) item.banner ?: item.landscapePoster ?: item.poster else item.poster ?: item.banner
+    var imageLoaded by remember(image) { mutableStateOf(false) }
+    val imageAlpha by animateFloatAsState(
+        targetValue = if (imageLoaded || image.isNullOrBlank() || !animationsOn) 1f else 0f,
+        animationSpec = tween(durationMillis = 360, easing = FastOutSlowInEasing),
+        label = "artwork_tile_fade",
+    )
     Box(
         modifier = modifier
+            .graphicsLayer {
+                scaleX = scale
+                scaleY = scale
+            }
             .clip(shape)
             .background(colors.surfaceCard)
-            .clickable { onClick(item) },
+            .then(
+                if (motion.glowAlpha > 0f) {
+                    Modifier.border(1.5.dp, colors.accent.copy(alpha = motion.glowAlpha), shape)
+                } else {
+                    Modifier
+                },
+            )
+            .clickable(
+                interactionSource = interactionSource,
+                indication = null,
+            ) { onClick(item) },
     ) {
-        val image = if (preferLandscape) item.banner ?: item.landscapePoster ?: item.poster else item.poster ?: item.banner
         AsyncImage(
             model = image,
             contentDescription = item.name,
             contentScale = ContentScale.Crop,
+            onSuccess = { imageLoaded = true },
+            modifier = Modifier
+                .fillMaxSize()
+                .graphicsLayer {
+                    alpha = imageAlpha
+                    scaleX = motion.scale
+                    scaleY = motion.scale
+                    translationX = motion.translationX
+                },
+        )
+        ArtworkDiagonalShineOverlay(
+            progress = motion.shineProgress,
+            maxAlpha = motion.shineAlpha,
             modifier = Modifier.fillMaxSize(),
         )
         if (showTitle) {
             Box(
                 Modifier
                     .fillMaxSize()
-                    .background(Brush.verticalGradient(0.5f to Color.Transparent, 1f to Color.Black.copy(alpha = 0.85f))),
+                    .background(Brush.verticalGradient(0.42f to Color.Transparent, 1f to Color.Black.copy(alpha = 0.86f))),
             )
-            Text(
-                text = item.name,
-                color = Color.White,
-                style = titleStyle,
-                fontWeight = FontWeight.Bold,
-                maxLines = 2,
-                overflow = TextOverflow.Ellipsis,
+            OfficialLogoOrTitle(
+                id = item.id,
+                explicitLogo = item.logo,
+                title = item.name,
+                maxLogoWidth = if (preferLandscape) 136.dp else 170.dp,
+                maxLogoHeight = if (preferLandscape) 38.dp else 54.dp,
+                textStyle = titleStyle,
                 modifier = Modifier.align(Alignment.BottomStart).padding(12.dp),
             )
         }
@@ -505,17 +762,56 @@ fun GenreTile(
     selected: Boolean = false,
 ) {
     val colors = MaterialTheme.nuvio.colors
+    val tint = genreAccentColor(genre)
+    val startAlpha = if (selected) 0.56f else 0.30f
+    val endAlpha = if (selected) 0.24f else 0.09f
+    val interactionSource = remember { MutableInteractionSource() }
+    val pressed by interactionSource.collectIsPressedAsState()
+    val scale by animateFloatAsState(
+        targetValue = if (pressed) 0.94f else 1f,
+        animationSpec = spring(dampingRatio = Spring.DampingRatioMediumBouncy, stiffness = Spring.StiffnessMedium),
+        label = "genre_tile_press",
+    )
+    val xperienceState by remember {
+        com.rajatsolankii.vortex.features.xperience.XperienceSettings.ensureLoaded()
+        com.rajatsolankii.vortex.features.xperience.XperienceSettings.state
+    }.collectAsStateWithLifecycle()
+    val tileMotion = rememberArtworkMotion(
+        seedKey = "genre_$genre",
+        enabled = xperienceState.hubAnimationsEnabled && xperienceState.canvasArtworkEnabled,
+        state = xperienceState,
+    )
     Box(
         modifier = modifier
+            .graphicsLayer {
+                scaleX = scale
+                scaleY = scale
+            }
             .clip(RoundedCornerShape(18.dp))
-            .background(if (selected) colors.accent.copy(alpha = 0.22f) else colors.surfaceCard)
-            .border(1.dp, if (selected) colors.accent else Color.Transparent, RoundedCornerShape(18.dp))
-            .clickable(onClick = onClick),
+            .background(colors.surfaceCard)
+            .background(
+                androidx.compose.ui.graphics.Brush.linearGradient(
+                    colors = listOf(tint.copy(alpha = startAlpha), tint.copy(alpha = endAlpha)),
+                ),
+            )
+            .border(
+                width = if (selected) 1.5.dp else 1.dp,
+                color = tint.copy(
+                    alpha = if (selected) 0.92f else (0.36f + tileMotion.glowAlpha * 0.5f).coerceAtMost(1f),
+                ),
+                shape = RoundedCornerShape(18.dp),
+            )
+            .clickable(interactionSource = interactionSource, indication = null, onClick = onClick),
     ) {
+        ArtworkDiagonalShineOverlay(
+            progress = tileMotion.shineProgress,
+            maxAlpha = tileMotion.shineAlpha * 0.55f,
+            modifier = Modifier.fillMaxSize(),
+        )
         Icon(
             imageVector = genreIcon(genre),
             contentDescription = null,
-            tint = colors.accent.copy(alpha = 0.32f),
+            tint = tint.copy(alpha = if (selected) 0.72f else 0.50f),
             modifier = Modifier.align(Alignment.BottomEnd).offset(x = 10.dp, y = 12.dp).size(62.dp),
         )
         Text(
@@ -545,24 +841,47 @@ fun GenreChipRow(
     ) {
         items(genres, key = { it }) { genre ->
             val active = genre == selected
+            val tint = genreAccentColor(genre)
+            val activeFg = if (isLightColor(tint)) Color(0xFF0E1015) else Color.White
+            val interactionSource = remember { MutableInteractionSource() }
+            val pressed by interactionSource.collectIsPressedAsState()
+            val chipScale by animateFloatAsState(
+                targetValue = if (pressed) 0.92f else 1f,
+                animationSpec = spring(dampingRatio = Spring.DampingRatioMediumBouncy, stiffness = Spring.StiffnessMedium),
+                label = "genre_chip_press",
+            )
+            val chipBg by animateColorAsState(
+                targetValue = if (active) tint else tint.copy(alpha = 0.16f),
+                animationSpec = tween(220),
+                label = "genre_chip_bg",
+            )
             Row(
                 modifier = Modifier
+                    .graphicsLayer {
+                        scaleX = chipScale
+                        scaleY = chipScale
+                    }
                     .clip(CircleShape)
-                    .background(if (active) colors.textPrimary else colors.surfaceCard)
-                    .clickable { onSelect(genre) }
+                    .background(chipBg)
+                    .border(
+                        width = 1.dp,
+                        color = if (active) tint else tint.copy(alpha = 0.38f),
+                        shape = CircleShape,
+                    )
+                    .clickable(interactionSource = interactionSource, indication = null) { onSelect(genre) }
                     .padding(horizontal = 14.dp, vertical = 9.dp),
                 verticalAlignment = Alignment.CenterVertically,
             ) {
                 Icon(
                     genreIcon(genre),
                     contentDescription = null,
-                    tint = if (active) colors.background else colors.accent,
+                    tint = if (active) activeFg else tint,
                     modifier = Modifier.size(16.dp),
                 )
                 Spacer(Modifier.width(6.dp))
                 Text(
                     genre,
-                    color = if (active) colors.background else colors.textPrimary,
+                    color = if (active) activeFg else colors.textPrimary,
                     style = MaterialTheme.typography.labelLarge,
                     fontWeight = FontWeight.SemiBold,
                 )
@@ -627,3 +946,54 @@ fun genreIcon(genre: String): ImageVector {
         else -> Icons.Rounded.Category
     }
 }
+
+private val GENRE_FALLBACK_PALETTE = listOf(
+    Color(0xFFE53935),
+    Color(0xFF00ACC1),
+    Color(0xFF8E24AA),
+    Color(0xFF43A047),
+    Color(0xFFFB8C00),
+    Color(0xFF3949AB),
+    Color(0xFFD81B60),
+    Color(0xFF00897B),
+)
+
+/** Distinct, high-contrast accent color per genre for tiles and chips across Home and Discover. */
+fun genreAccentColor(genre: String): Color {
+    val g = genre.trim().lowercase()
+    return when {
+        "action" in g || "martial" in g -> Color(0xFFEF5350)
+        "adventure" in g -> Color(0xFF26A69A)
+        "anim" in g -> Color(0xFFFF7043)
+        "biography" in g -> Color(0xFF26C6DA)
+        "comedy" in g -> Color(0xFFFFA726)
+        "crime" in g -> Color(0xFFD32F2F)
+        "documentary" in g -> Color(0xFF8D6E63)
+        "drama" in g -> Color(0xFF42A5F5)
+        "family" in g || "kids" in g -> Color(0xFF66BB6A)
+        "fantasy" in g || "magic" in g -> Color(0xFF7E57C2)
+        "history" in g -> Color(0xFFA1887F)
+        "horror" in g -> Color(0xFFC2185B)
+        "mecha" in g -> Color(0xFF2979FF)
+        "music" in g -> Color(0xFFAB47BC)
+        "mystery" in g -> Color(0xFF5C6BC0)
+        "psycholog" in g -> Color(0xFF9575CD)
+        "reality" in g -> Color(0xFFEC407A)
+        "romance" in g -> Color(0xFFF06292)
+        "sci" in g -> Color(0xFF29B6F6)
+        "slice" in g -> Color(0xFF4DB6AC)
+        "sport" in g -> Color(0xFF00BFA5)
+        "supernatural" in g -> Color(0xFFBA68C8)
+        "thriller" in g -> Color(0xFF00897B)
+        "war" in g -> Color(0xFF78909C)
+        "western" in g -> Color(0xFFD84315)
+        "talk" in g || "soap" in g -> Color(0xFF7CB342)
+        else -> {
+            val idx = (g.hashCode() and 0x7FFFFFFF) % GENRE_FALLBACK_PALETTE.size
+            GENRE_FALLBACK_PALETTE[idx]
+        }
+    }
+}
+
+private fun isLightColor(c: Color): Boolean =
+    (0.299f * c.red + 0.587f * c.green + 0.114f * c.blue) > 0.62f

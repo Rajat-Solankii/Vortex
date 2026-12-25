@@ -34,6 +34,45 @@ import com.rajatsolankii.vortex.core.ui.rememberPosterCardStyleUiState
 import com.rajatsolankii.vortex.features.collection.Collection
 import com.rajatsolankii.vortex.features.collection.CollectionFolder
 import com.rajatsolankii.vortex.features.home.PosterShape
+import com.rajatsolankii.vortex.features.xperience.DynamicPosterWallCover
+import com.rajatsolankii.vortex.features.xperience.XperienceSettings
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.produceState
+import androidx.compose.runtime.remember
+import androidx.lifecycle.compose.collectAsStateWithLifecycle
+import com.rajatsolankii.vortex.features.addons.AddonRepository
+import com.rajatsolankii.vortex.features.catalog.fetchCatalogPage
+import com.rajatsolankii.vortex.features.collection.findCollectionCatalog
+import kotlinx.coroutines.sync.Mutex
+import kotlinx.coroutines.sync.withLock
+
+private object DynamicFolderCoverCache {
+    private val lock = Mutex()
+    private val cache = LinkedHashMap<String, List<String>>()
+
+    suspend fun postersFor(folder: CollectionFolder): List<String> {
+        val source = folder.resolvedCatalogSources.firstOrNull() ?: return emptyList()
+        val key = "${source.addonId}|${source.type}|${source.catalogId}|${source.genre.orEmpty()}"
+        lock.withLock { cache[key] }?.let { return it }
+        val addon = AddonRepository.uiState.value.addons.findCollectionCatalog(source)?.addon ?: return emptyList()
+        val urls = runCatching {
+            fetchCatalogPage(
+                manifestUrl = addon.manifestUrl,
+                type = source.type,
+                catalogId = source.catalogId,
+                genre = source.genre,
+                maxItems = 4,
+            ).items.mapNotNull { it.poster?.takeIf(String::isNotBlank) }.take(4)
+        }.getOrDefault(emptyList())
+        if (urls.isNotEmpty()) {
+            lock.withLock {
+                if (cache.size > 60) cache.remove(cache.keys.first())
+                cache[key] = urls
+            }
+        }
+        return urls
+    }
+}
 
 @Composable
 fun HomeCollectionRowSection(
@@ -124,6 +163,22 @@ private fun CollectionFolderCard(
     ) {
         val shapeCorner = RoundedCornerShape(posterCardStyle.cornerRadiusDp.dp)
         val imageUrl = collectionFolderCardImageUrl(folder)
+        val xperienceState by remember {
+            XperienceSettings.ensureLoaded()
+            XperienceSettings.state
+        }.collectAsStateWithLifecycle()
+        val dynamicPosters by produceState(
+            initialValue = emptyList<String>(),
+            key1 = folder.id,
+            key2 = xperienceState.dynamicCollectionCovers,
+            key3 = imageUrl,
+        ) {
+            value = if (xperienceState.dynamicCollectionCovers && imageUrl.isNullOrBlank()) {
+                DynamicFolderCoverCache.postersFor(folder)
+            } else {
+                emptyList()
+            }
+        }
         Card(
             modifier = Modifier
                 .fillMaxWidth()
@@ -152,8 +207,18 @@ private fun CollectionFolderCard(
                             modifier = Modifier.fillMaxSize(),
                             contentScale = ContentScale.Crop,
                             animateIfPossible = animateGifs &&
+                                xperienceState.hubAnimationsEnabled &&
+                                xperienceState.canvasCollectionsEnabled &&
                                 isAnimatedCollectionFolderImage(folder, imageUrl) &&
                                 LocalScreenActive.current,
+                        )
+                    }
+                    xperienceState.dynamicCollectionCovers && dynamicPosters.isNotEmpty() -> {
+                        DynamicPosterWallCover(
+                            imageUrls = dynamicPosters,
+                            title = folder.title,
+                            style = xperienceState.dynamicCoverStyle,
+                            modifier = Modifier.fillMaxSize(),
                         )
                     }
                     !folder.coverEmoji.isNullOrBlank() -> {

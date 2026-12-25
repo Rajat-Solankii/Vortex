@@ -35,8 +35,10 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.produceState
+import androidx.compose.runtime.remember
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
+import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import co.touchlab.kermit.Logger
 import com.rajatsolankii.vortex.core.ui.NuvioLoadingIndicator
 import com.rajatsolankii.vortex.core.ui.nuvio
@@ -54,6 +56,9 @@ import com.rajatsolankii.vortex.features.home.components.HomeTop10Section
 import com.rajatsolankii.vortex.features.home.components.PosterRatingRow
 import com.rajatsolankii.vortex.features.home.components.ShowcaseSectionHeader
 import com.rajatsolankii.vortex.features.manga.MangaDiscoveryBackend
+import com.rajatsolankii.vortex.features.settings.ContentFilterSettings
+import com.rajatsolankii.vortex.features.tmdb.DirectTmdbApi
+import com.rajatsolankii.vortex.features.tmdb.TmdbSettingsRepository
 import com.rajatsolankii.vortex.features.vortex.VortexAnimeBackend
 import com.rajatsolankii.vortex.features.vortex.CinemetaApi
 import com.rajatsolankii.vortex.features.vortex.VortexBuiltinAddon
@@ -104,28 +109,60 @@ internal object HomeGenreRowCache {
     private val syncLock = kotlinx.atomicfu.locks.SynchronizedObject()
     private val cache = LinkedHashMap<String, List<MetaPreview>>()
 
+    init {
+        TmdbSettingsRepository.registerKeyChangeListener {
+            kotlinx.atomicfu.locks.synchronized(syncLock) { cache.clear() }
+        }
+        ContentFilterSettings.registerChangeListener {
+            kotlinx.atomicfu.locks.synchronized(syncLock) { cache.clear() }
+        }
+    }
+
+    private fun cacheKey(mode: HomeContentMode, genre: String): String {
+        val tmdbTag = if (!mode.isAnime && !mode.isManga && DirectTmdbApi.hasPersonalKey()) {
+            "t${DirectTmdbApi.personalApiKey().hashCode()}"
+        } else {
+            "c"
+        }
+        return "${mode.key}|$genre|$tmdbTag|${ContentFilterSettings.isHidingAdultContent()}"
+    }
+
     fun peek(mode: HomeContentMode, genre: String): List<MetaPreview>? =
-        kotlinx.atomicfu.locks.synchronized(syncLock) { cache["${mode.key}|$genre"] }
+        kotlinx.atomicfu.locks.synchronized(syncLock) { cache[cacheKey(mode, genre)] }
 
     suspend fun items(mode: HomeContentMode, genre: String): List<MetaPreview> {
-        val key = "${mode.key}|$genre"
+        val key = cacheKey(mode, genre)
         lock.withLock {
             kotlinx.atomicfu.locks.synchronized(syncLock) { cache[key] }
         }?.let { return it }
-        val section = homeGenreSection(mode, genre)
-        val target = section.target as CatalogTarget.Addon
-        val items = runCatching {
-            fetchCatalogPage(
-                manifestUrl = target.manifestUrl,
-                type = target.contentType,
-                catalogId = target.catalogId,
-                genre = genre,
-                maxItems = 18,
-            ).items
-        }.onFailure { err ->
-            if (err is kotlinx.coroutines.CancellationException) throw err
-            log.w { "Genre row failed for $key: ${err.message}" }
-        }.getOrDefault(emptyList())
+        val tmdbItems = if (!mode.isAnime && !mode.isManga && DirectTmdbApi.hasPersonalKey()) {
+            runCatching {
+                DirectTmdbApi.discoverByGenre(genre, mode.catalogType).take(18)
+            }.onFailure { err ->
+                if (err is kotlinx.coroutines.CancellationException) throw err
+                log.w { "Direct TMDB genre row failed for $key: ${err.message}" }
+            }.getOrDefault(emptyList())
+        } else {
+            emptyList()
+        }
+        val items = (if (tmdbItems.isNotEmpty()) {
+            tmdbItems
+        } else {
+            val section = homeGenreSection(mode, genre)
+            val target = section.target as CatalogTarget.Addon
+            runCatching {
+                fetchCatalogPage(
+                    manifestUrl = target.manifestUrl,
+                    type = target.contentType,
+                    catalogId = target.catalogId,
+                    genre = genre,
+                    maxItems = 18,
+                ).items
+            }.onFailure { err ->
+                if (err is kotlinx.coroutines.CancellationException) throw err
+                log.w { "Genre row failed for $key: ${err.message}" }
+            }.getOrDefault(emptyList())
+        }).distinctBy { it.id.lowercase() }
         if (items.isNotEmpty()) {
             lock.withLock {
                 kotlinx.atomicfu.locks.synchronized(syncLock) {
@@ -248,11 +285,12 @@ internal fun LazyListScope.homeBrowseByGenreItem(
 ) {
     item(key = "home_browse_genre_${mode.key}", contentType = "browse_genre") {
         val genres = (preferredGenres + homeGenresFor(mode)).distinct()
+        val tmdbState by remember { TmdbSettingsRepository.uiState }.collectAsStateWithLifecycle()
         var selected by rememberSaveable(mode) { mutableStateOf(genres.firstOrNull()) }
         var retryKey by rememberSaveable(mode) { mutableIntStateOf(0) }
         val activeGenre = selected?.takeIf { it in genres } ?: genres.firstOrNull()
         val cached = activeGenre?.let { HomeGenreRowCache.peek(mode, it) }
-        val items by produceState<List<MetaPreview>?>(cached, mode, activeGenre, retryKey) {
+        val items by produceState<List<MetaPreview>?>(cached, mode, activeGenre, retryKey, tmdbState.apiKey) {
             val g = activeGenre ?: run { value = emptyList(); return@produceState }
             if (retryKey == 0) {
                 HomeGenreRowCache.peek(mode, g)?.let {
@@ -333,8 +371,9 @@ internal fun LazyListScope.homeGenreRowItems(
     if (genres.isEmpty()) return
     genres.forEach { genre ->
         item(key = "home_genre_row_${mode.key}_$genre", contentType = "genre_row") {
+            val tmdbState by remember { TmdbSettingsRepository.uiState }.collectAsStateWithLifecycle()
             val cached = HomeGenreRowCache.peek(mode, genre)
-            val items by produceState<List<MetaPreview>?>(cached, mode, genre) {
+            val items by produceState<List<MetaPreview>?>(cached, mode, genre, tmdbState.apiKey) {
                 if (cached != null) return@produceState
                 if (listState != null && listState.isScrollInProgress) {
                     snapshotFlow { listState.isScrollInProgress }.first { !it }

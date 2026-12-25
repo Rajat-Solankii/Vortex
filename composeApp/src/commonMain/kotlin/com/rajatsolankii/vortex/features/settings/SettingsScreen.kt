@@ -699,6 +699,7 @@ private fun MobileSettingsScreen(
                 SettingsPage.Sources -> sourcesSettingsContent(isTablet = false)
                 SettingsPage.Taste -> tasteSettingsContent(isTablet = false)
                 SettingsPage.GenreRows -> genreRowsSettingsContent(isTablet = false)
+                SettingsPage.Xperience -> xperienceSettingsContent(isTablet = false)
                 SettingsPage.MetaScreen -> metaScreenSettingsContent(
                     isTablet = false,
                     uiState = metaScreenSettingsUiState,
@@ -1076,6 +1077,7 @@ private fun TabletSettingsScreen(
                     SettingsPage.Sources -> sourcesSettingsContent(isTablet = true)
                     SettingsPage.Taste -> tasteSettingsContent(isTablet = true)
                     SettingsPage.GenreRows -> genreRowsSettingsContent(isTablet = true)
+                    SettingsPage.Xperience -> xperienceSettingsContent(isTablet = true)
                     SettingsPage.MetaScreen -> metaScreenSettingsContent(
                         isTablet = true,
                         uiState = metaScreenSettingsUiState,

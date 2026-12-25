@@ -129,4 +129,8 @@
     <string name="settings_root_profile_switch">Switch profile</string>
     <string name="settings_root_playback_tile">Playback</string>
     <string name="settings_root_subtitles_tile">Subtitles</string>
+
+    <!-- Xperience features -->
+    <string name="settings_xperience_title">Xperience features</string>
+    <string name="settings_xperience_description">Hubs, hide watched, shuffle, dynamic covers &amp; filters</string>
 </resources>

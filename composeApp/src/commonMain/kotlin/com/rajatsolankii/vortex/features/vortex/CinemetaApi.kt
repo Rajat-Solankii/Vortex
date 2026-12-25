@@ -275,6 +275,7 @@ object CinemetaApi {
             item.releaseInfo()?.let { put("releaseInfo", it) }
             item.str("released")?.let { put("released", it) }
             item.ratingString()?.let { put("imdbRating", it) }
+            (item.str("language") ?: item.str("country"))?.let { put("language", it) }
             val genres = item.genres()
             if (genres.isNotEmpty()) putJsonArray("genres") { genres.forEach { add(it) } }
         }
@@ -403,12 +404,14 @@ object CinemetaApi {
             type = normalizeType(type),
             name = name,
             poster = poster,
-            banner = item.str("background"),
+            banner = item.str("background") ?: "https://images.metahub.space/background/medium/$imdbId/img",
+            logo = item.str("logo") ?: "https://images.metahub.space/logo/medium/$imdbId/img",
             description = item.str("description"),
             releaseInfo = item.releaseInfo(),
             rawReleaseDate = released?.take(10),
             imdbRating = item.ratingString(),
             genres = item.genres(),
+            language = item.str("language") ?: item.str("country"),
         )
     }
 

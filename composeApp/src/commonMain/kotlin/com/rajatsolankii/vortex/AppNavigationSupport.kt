@@ -31,6 +31,7 @@ internal val navigationSavedStateConfiguration = SavedStateConfiguration {
             subclass(MangaReaderRoute::class, MangaReaderRoute.serializer())
             subclass(PersonDetailRoute::class, PersonDetailRoute.serializer())
             subclass(EntityBrowseRoute::class, EntityBrowseRoute.serializer())
+            subclass(XperienceHubRoute::class, XperienceHubRoute.serializer())
             subclass(SettingsPageRoute::class, SettingsPageRoute.serializer())
             subclass(HomescreenSettingsRoute::class, HomescreenSettingsRoute.serializer())
             subclass(MetaScreenSettingsRoute::class, MetaScreenSettingsRoute.serializer())

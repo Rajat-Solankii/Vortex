@@ -258,6 +258,68 @@ internal fun settingsSearchEntries(
         description = stringResource(Res.string.compose_settings_root_streams_description),
     )
     addPage(
+        page = SettingsPage.Xperience,
+        key = "xperience-features",
+        title = stringResource(Res.string.settings_xperience_title),
+        description = stringResource(Res.string.settings_xperience_description),
+    )
+    addRow(
+        page = SettingsPage.Xperience,
+        key = "xperience-hide-watched",
+        title = "Hide watched titles",
+        description = "Hide movies, series, and anime already marked watched across Home and Discover",
+        pageLabel = stringResource(Res.string.settings_xperience_title),
+        section = "Discovery & Watch History",
+    )
+    addRow(
+        page = SettingsPage.Xperience,
+        key = "xperience-shuffle",
+        title = "Row shuffle mode",
+        description = "Shuffle Home rows Off, Daily, Weekly, or Always",
+        pageLabel = stringResource(Res.string.settings_xperience_title),
+        section = "Discovery & Watch History",
+    )
+    addRow(
+        page = SettingsPage.Xperience,
+        key = "xperience-streaming-hubs",
+        title = "Streaming platforms row",
+        description = "Animated Netflix, Apple TV+, Prime Video, Paramount+, Disney+, and Max hubs on Home",
+        pageLabel = stringResource(Res.string.settings_xperience_title),
+        section = "Home Hubs & Dynamic Covers",
+    )
+    addRow(
+        page = SettingsPage.Xperience,
+        key = "xperience-hubs",
+        title = "Franchise, universe & category hubs",
+        description = "Toggle Marvel, DC, Star Wars, Animation, Anime, Upcoming, and Now Playing hubs on Home",
+        pageLabel = stringResource(Res.string.settings_xperience_title),
+        section = "Home Hubs & Dynamic Covers",
+    )
+    addRow(
+        page = SettingsPage.Xperience,
+        key = "xperience-hub-animations",
+        title = "Canvas (animated clips & artwork effects)",
+        description = "Diagonal shine sweep, Ken Burns drift, border glow, speed, intensity, and per-section Canvas switches",
+        pageLabel = stringResource(Res.string.settings_xperience_title),
+        section = "Home Hubs & Dynamic Covers",
+    )
+    addRow(
+        page = SettingsPage.Xperience,
+        key = "xperience-dynamic-covers",
+        title = "Dynamic collection covers",
+        description = "Poster Wall collage or Duotone split artwork generated from folder titles",
+        pageLabel = stringResource(Res.string.settings_xperience_title),
+        section = "Home Hubs & Dynamic Covers",
+    )
+    addRow(
+        page = SettingsPage.Xperience,
+        key = "xperience-filters",
+        title = "Home & Discover filters",
+        description = "Hide unreleased titles, set minimum rating, and exclude languages or regions (Korean, Hindi, Japanese, etc.)",
+        pageLabel = stringResource(Res.string.settings_xperience_title),
+        section = "Home & Discover Filters",
+    )
+    addPage(
         page = SettingsPage.Sources,
         key = "sources",
         title = stringResource(Res.string.settings_sources_title),
@@ -270,6 +332,14 @@ internal fun settingsSearchEntries(
         description = "Hide or show 18+ anime and manga content (NSFW) across catalogs and search",
         pageLabel = stringResource(Res.string.settings_sources_title),
         section = "Content filter",
+    )
+    addRow(
+        page = SettingsPage.Sources,
+        key = "sources-tmdb-api",
+        title = "TMDB API key",
+        description = "Add your free TMDB API key (v3 or v4) for live streaming providers and genre discovery",
+        pageLabel = stringResource(Res.string.settings_sources_title),
+        section = "TMDB API (Providers & Genres)",
     )
     addRow(
         page = SettingsPage.Sources,

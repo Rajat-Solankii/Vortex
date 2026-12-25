@@ -111,6 +111,7 @@ internal data class AppTabActions(
     val onCollectionsSettingsClick: () -> Unit = {},
     val onWatchPartySettingsClick: () -> Unit = {},
     val onFolderClick: ((collectionId: String, folderId: String) -> Unit)? = null,
+    val onXperienceHubClick: ((com.rajatsolankii.vortex.features.xperience.XperienceHubCard) -> Unit)? = null,
     val onRequestedSettingsPageConsumed: () -> Unit = {},
     val onInitialHomeContentRendered: () -> Unit = {},
 )
@@ -143,6 +144,8 @@ internal fun AppTabHost(
                         onContinueWatchingLongPress = actions.onContinueWatchingLongPress,
                         continueWatchingDisintegrationRequest = state.continueWatchingDisintegrationRequest,
                         onFolderClick = actions.onFolderClick,
+                        onXperienceHubClick = actions.onXperienceHubClick,
+                        onOpenSourcesSettings = actions.onOpenContentFilterSetting,
                         onFirstCatalogRendered = actions.onInitialHomeContentRendered,
                     )
                 }

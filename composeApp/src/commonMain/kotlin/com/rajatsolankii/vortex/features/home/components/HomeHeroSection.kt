@@ -431,7 +431,7 @@ private fun HeroContentBlock(
     var logoLoadError by remember(item.type, item.id, item.logo) {
         mutableStateOf(false)
     }
-    val logoUrl = item.logo?.takeIf { it.isNotBlank() }
+    val logoUrl = officialLogoUrlFor(item.id, item.logo)
 
     Column(
         modifier = Modifier

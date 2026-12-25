@@ -97,6 +97,60 @@ object WatchOrderRepository {
         return movieUniverseGuideFor(meta) ?: collectionGuideFor(meta)
     }
 
+    internal data class UniverseHubSummary(
+        val slug: String,
+        val title: String,
+        val kindLabel: String,
+        val count: Int,
+        val badgeText: String,
+        val posterUrls: List<String>,
+        val backdropUrl: String?,
+    )
+
+    internal fun universeSlug(title: String): String =
+        title.lowercase().replace(Regex("[^a-z0-9]+"), "-").trim('-')
+
+    internal fun universeHubSummaries(): List<UniverseHubSummary> =
+        MOVIE_UNIVERSES.map { u ->
+            val slug = universeSlug(u.title)
+            val featuredIds = u.entries.takeLast(4).reversed().map { it.imdbId }
+            val heroId = u.entries.lastOrNull()?.imdbId ?: u.entries.first().imdbId
+            UniverseHubSummary(
+                slug = slug,
+                title = u.title,
+                kindLabel = u.kindLabel,
+                count = u.entries.size,
+                badgeText = "${u.entries.size} MOVIES",
+                posterUrls = featuredIds.map { "https://images.metahub.space/poster/medium/$it/img" },
+                backdropUrl = "https://images.metahub.space/background/medium/$heroId/img",
+            )
+        }
+
+    internal fun universeGuideBySlug(slug: String): WatchOrderGuide? {
+        val universe = MOVIE_UNIVERSES.firstOrNull { universeSlug(it.title) == slug } ?: return null
+        val items = universe.entries.mapIndexed { idx, entry ->
+            WatchOrderItem(
+                id = entry.imdbId,
+                type = "movie",
+                title = entry.title,
+                year = entry.year,
+                badge = entry.badge,
+                poster = "https://images.metahub.space/poster/medium/${entry.imdbId}/img",
+                releaseIndex = idx,
+                timelineIndex = entry.timelineOrder,
+                isCurrent = false,
+                relationNote = entry.note,
+            )
+        }
+        return WatchOrderGuide(
+            title = universe.title,
+            subtitle = "${items.size} movies · ${universe.kindLabel}",
+            items = items,
+            supportsTimelineToggle = items.any { it.releaseIndex != it.timelineIndex },
+            sourceLabel = universe.kindLabel,
+        )
+    }
+
     internal fun movieUniverseGuideFor(meta: MetaDetails): WatchOrderGuide? {
         val candidateIds = buildSet {
             meta.imdbId?.trim()?.lowercase()?.takeIf { it.startsWith("tt") }?.let(::add)

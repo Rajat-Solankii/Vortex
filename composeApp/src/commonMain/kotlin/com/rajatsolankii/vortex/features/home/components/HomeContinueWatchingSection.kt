@@ -1,6 +1,15 @@
 package com.rajatsolankii.vortex.features.home.components
 
+import androidx.compose.animation.core.FastOutSlowInEasing
+import androidx.compose.animation.core.LinearEasing
+import androidx.compose.animation.core.RepeatMode
+import androidx.compose.animation.core.animateFloat
+import androidx.compose.animation.core.animateFloatAsState
+import androidx.compose.animation.core.infiniteRepeatable
+import androidx.compose.animation.core.rememberInfiniteTransition
+import androidx.compose.animation.core.tween
 import androidx.compose.foundation.ExperimentalFoundationApi
+import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.combinedClickable
@@ -29,7 +38,10 @@ import com.rajatsolankii.vortex.features.shuffle.ShuffleBadge
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.key
+import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
+import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.blur
@@ -708,6 +720,22 @@ private fun ContinueWatchingCard(
     val badgeText = continueWatchingCardBadgeText(item = item, airDateText = airDateText)
     val backgroundColor = MaterialTheme.colorScheme.background
     val badgeBackground = continueWatchingBadgeBackground(item)
+    val xperienceState by remember {
+        com.rajatsolankii.vortex.features.xperience.XperienceSettings.ensureLoaded()
+        com.rajatsolankii.vortex.features.xperience.XperienceSettings.state
+    }.collectAsStateWithLifecycle()
+    val canvasOn = xperienceState.hubAnimationsEnabled && xperienceState.canvasContinueWatchingEnabled
+    val cwMotion = rememberArtworkMotion(
+        seedKey = "cw_${item.parentMetaId}",
+        enabled = canvasOn,
+        state = xperienceState,
+    )
+    var cwImageLoaded by remember(imageUrl) { mutableStateOf(false) }
+    val cwImageAlpha by animateFloatAsState(
+        targetValue = if (cwImageLoaded || imageUrl == null || !canvasOn) 1f else 0f,
+        animationSpec = tween(durationMillis = 360, easing = FastOutSlowInEasing),
+        label = "cw_image_fade",
+    )
 
     Box(
         modifier = Modifier
@@ -715,6 +743,17 @@ private fun ContinueWatchingCard(
             .aspectRatio(PosterLandscapeAspectRatio)
             .clip(RoundedCornerShape(cardMetrics.cornerRadius))
             .background(MaterialTheme.colorScheme.surfaceVariant)
+            .then(
+                if (cwMotion.glowAlpha > 0f) {
+                    Modifier.border(
+                        1.5.dp,
+                        MaterialTheme.colorScheme.primary.copy(alpha = cwMotion.glowAlpha),
+                        RoundedCornerShape(cardMetrics.cornerRadius),
+                    )
+                } else {
+                    Modifier
+                },
+            )
             .nuvioCardDepth(
                 shape = RoundedCornerShape(cardMetrics.cornerRadius),
                 surface = NuvioCardDepthSurface.ContinueWatching,
@@ -735,8 +774,15 @@ private fun ContinueWatchingCard(
             AsyncImage(
                 model = cwImageModel,
                 contentDescription = item.title,
+                onSuccess = { cwImageLoaded = true },
                 modifier = Modifier
                     .fillMaxSize()
+                    .graphicsLayer {
+                        alpha = cwImageAlpha
+                        scaleX = cwMotion.scale
+                        scaleY = cwMotion.scale
+                        translationX = cwMotion.translationX
+                    }
                     .then(if (shouldBlurArtwork) Modifier.blur(18.dp) else Modifier)
                     .drawWithContent {
                         drawContent()
@@ -761,6 +807,11 @@ private fun ContinueWatchingCard(
                 contentScale = ContentScale.Crop,
             )
         }
+        ArtworkDiagonalShineOverlay(
+            progress = cwMotion.shineProgress,
+            maxAlpha = cwMotion.shineAlpha,
+            modifier = Modifier.fillMaxSize(),
+        )
         if (item.shufflePlayback) ShuffleBadge(Modifier.align(Alignment.TopStart).padding(8.dp))
         Column(
             modifier = Modifier
@@ -780,15 +831,18 @@ private fun ContinueWatchingCard(
                     overflow = TextOverflow.Ellipsis,
                 )
             }
-            Text(
-                text = item.title,
-                style = MaterialTheme.typography.titleSmall.copy(
+            OfficialLogoOrTitle(
+                id = item.parentMetaId,
+                explicitLogo = item.logo,
+                title = item.title,
+                maxLogoWidth = 146.dp,
+                maxLogoHeight = 36.dp,
+                maxLines = 1,
+                textStyle = MaterialTheme.typography.titleSmall.copy(
                     fontSize = cardMetrics.titleTextSize,
                     fontWeight = FontWeight.SemiBold,
                 ),
-                color = MaterialTheme.colorScheme.onBackground,
-                maxLines = 1,
-                overflow = TextOverflow.Ellipsis,
+                textColor = MaterialTheme.colorScheme.onBackground,
             )
             if (episodeTitle != null) {
                 Text(

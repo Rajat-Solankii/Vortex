@@ -87,6 +87,12 @@ data class EntityBrowseRoute(
         get() = entityName
 }
 
+@Serializable
+data class XperienceHubRoute(
+    val hubId: String,
+    override val title: String = "",
+) : AppRoute
+
 /** A settings leaf promoted from the former in-screen page state machine. */
 @Serializable
 data class SettingsPageRoute(

@@ -142,6 +142,10 @@ fun SearchScreen(
     val recentSearches by SearchHistoryRepository.uiState.collectAsStateWithLifecycle()
     val watchedUiState by WatchedRepository.uiState.collectAsStateWithLifecycle()
     val fullyWatchedSeriesKeys by WatchedRepository.fullyWatchedSeriesKeys.collectAsStateWithLifecycle()
+    val xperienceSettings by remember {
+        com.rajatsolankii.vortex.features.xperience.XperienceSettings.ensureLoaded()
+        com.rajatsolankii.vortex.features.xperience.XperienceSettings.state
+    }.collectAsStateWithLifecycle()
     val networkStatusUiState by NetworkStatusRepository.uiState.collectAsStateWithLifecycle()
     val contentMode by remember {
         HomeContentModeRepository.ensureLoaded()
@@ -449,8 +453,17 @@ fun SearchScreen(
                     )
                 }
             }
+                val filteredBrowseState = browseState.copy(
+                    items = com.rajatsolankii.vortex.features.xperience.XperienceFilterEngine.applyFilters(
+                        items = browseState.items,
+                        settings = xperienceSettings,
+                        watchedKeys = watchedUiState.watchedKeys,
+                        fullyWatchedSeriesKeys = fullyWatchedSeriesKeys,
+                        allowShuffle = false,
+                    ),
+                )
                 discoverBrowseContent(
-                    state = browseState,
+                    state = filteredBrowseState,
                     columns = discoverColumns.coerceAtLeast(3),
                     sectionPadding = homeSectionPadding,
                     onModeSelected = HomeContentModeRepository::setMode,

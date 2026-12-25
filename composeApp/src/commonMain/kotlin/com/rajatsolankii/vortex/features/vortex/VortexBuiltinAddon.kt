@@ -195,6 +195,75 @@ object VortexBuiltinAddon {
         if (isTop10 && skip > 0) return buildJsonObject { putJsonArray("metas") {} }
 
         val cinemetaType = CinemetaApi.normalizeType(type)
+        if (genreName != null && !def.isSearch) {
+            val hasKey = com.rajatsolankii.vortex.features.tmdb.DirectTmdbApi.hasPersonalKey()
+            val tmdbTag = if (hasKey) {
+                "t${com.rajatsolankii.vortex.features.tmdb.DirectTmdbApi.personalApiKey().hashCode()}"
+            } else {
+                "c"
+            }
+            val sourceKey = "$cinemetaType|${def.id}|${genreName.trim().lowercase()}|$tmdbTag"
+            ensureGenreSourceListener()
+            val lockedSource = kotlinx.atomicfu.locks.synchronized(genreSourceLock) {
+                genreCatalogSources[sourceKey]
+            }
+            val shouldTryTmdb = when {
+                !hasKey -> false
+                skip <= 0 -> true
+                lockedSource == true -> true
+                lockedSource == false -> false
+                else -> true
+            }
+            if (shouldTryTmdb) {
+                val tmdbPage = com.rajatsolankii.vortex.features.tmdb.DirectTmdbApi.tmdbPageForSkip(skip)
+                val sortBy = if (def.id == "vortex.top_rated") "vote_average.desc" else "popularity.desc"
+                val minVotes = if (def.id == "vortex.top_rated") 200 else 50
+                val tmdbItems = com.rajatsolankii.vortex.features.tmdb.DirectTmdbApi.discoverByGenre(
+                    genreName = genreName,
+                    type = cinemetaType,
+                    page = tmdbPage,
+                    sortBy = sortBy,
+                    minVoteCount = minVotes,
+                ).distinctBy { it.id.lowercase() }
+                if (tmdbItems.isNotEmpty()) {
+                    if (skip <= 0) recordGenreSource(sourceKey, true)
+                    return buildJsonObject {
+                        putJsonArray("metas") {
+                            tmdbItems.forEach { item ->
+                                add(
+                                    buildJsonObject {
+                                        put("id", item.id)
+                                        if (item.id.startsWith("tt", ignoreCase = true)) {
+                                            put("imdb_id", item.id)
+                                        }
+                                        put("type", cinemetaType)
+                                        put("name", item.name)
+                                        item.poster?.let { put("poster", it) }
+                                        item.banner?.let { put("background", it) }
+                                        item.logo?.let { put("logo", it) }
+                                        item.description?.let { put("description", it) }
+                                        item.releaseInfo?.let { put("releaseInfo", it) }
+                                        item.rawReleaseDate?.let { put("released", it) }
+                                        item.imdbRating?.let { put("imdbRating", it) }
+                                        item.language?.let { put("language", it) }
+                                        if (item.genres.isNotEmpty()) {
+                                            putJsonArray("genres") {
+                                                item.genres.forEach { add(kotlinx.serialization.json.JsonPrimitive(it)) }
+                                            }
+                                        }
+                                    },
+                                )
+                            }
+                        }
+                    }
+                } else if (skip > 0 && lockedSource == true) {
+                    // Never splice Cinemeta page N+1 onto a TMDB-started catalog.
+                    return buildJsonObject { putJsonArray("metas") {} }
+                } else if (skip <= 0) {
+                    recordGenreSource(sourceKey, false)
+                }
+            }
+        }
         val rawResults = when {
             def.isSearch -> CinemetaApi.catalog(cinemetaType, "top", search = search, skip = skip)
             genreName != null -> {
@@ -260,6 +329,29 @@ object VortexBuiltinAddon {
     }
 
     private const val FOR_YOU_PAGE_SIZE = 40
+    private val genreSourceLock = kotlinx.atomicfu.locks.SynchronizedObject()
+    private val genreCatalogSources = LinkedHashMap<String, Boolean>()
+    private var genreSourceListenerRegistered = false
+
+    private fun ensureGenreSourceListener() {
+        kotlinx.atomicfu.locks.synchronized(genreSourceLock) {
+            if (!genreSourceListenerRegistered) {
+                genreSourceListenerRegistered = true
+                com.rajatsolankii.vortex.features.tmdb.TmdbSettingsRepository.registerKeyChangeListener {
+                    kotlinx.atomicfu.locks.synchronized(genreSourceLock) { genreCatalogSources.clear() }
+                }
+            }
+        }
+    }
+
+    private fun recordGenreSource(sourceKey: String, isTmdb: Boolean) {
+        kotlinx.atomicfu.locks.synchronized(genreSourceLock) {
+            if (genreCatalogSources.size > 64) {
+                genreCatalogSources.remove(genreCatalogSources.keys.first())
+            }
+            genreCatalogSources[sourceKey] = isTmdb
+        }
+    }
 
     /** For You: titles recommended from the profile's taste picks, or popular when there are none. */
     private suspend fun forYouCatalog(type: String, skip: Int): JsonObject {

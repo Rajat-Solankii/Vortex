@@ -75,6 +75,13 @@ internal fun LazyListScope.settingsRootContent(
                             isTablet = isTablet,
                             onPageClick = onPageClick,
                         )
+                        SettingsGroupDivider(isTablet = isTablet)
+                        SettingsPageRow(
+                            page = SettingsPage.Xperience,
+                            description = Res.string.settings_xperience_description,
+                            isTablet = isTablet,
+                            onPageClick = onPageClick,
+                        )
                         if (onCollectionsClick != null) {
                             SettingsGroupDivider(isTablet = isTablet)
                             SettingsNavigationRow(
