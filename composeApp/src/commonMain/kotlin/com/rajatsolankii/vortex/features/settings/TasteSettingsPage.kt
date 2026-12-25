@@ -55,7 +55,7 @@ import com.rajatsolankii.vortex.features.taste.TastePickerMode
 import com.rajatsolankii.vortex.features.taste.TastePickerScreen
 import com.rajatsolankii.vortex.features.taste.TasteRepository
 import com.rajatsolankii.vortex.features.taste.refreshHomeForTaste
-import com.rajatsolankii.vortex.features.vortex.TmdbGenres
+import com.rajatsolankii.vortex.features.vortex.CinemetaApi
 import com.rajatsolankii.vortex.generated.resources.*
 import org.jetbrains.compose.resources.stringResource
 
@@ -101,7 +101,7 @@ internal fun LazyListScope.tasteSettingsContent(isTablet: Boolean) {
                                 contentPadding = PaddingValues(horizontal = 16.dp),
                                 horizontalArrangement = Arrangement.spacedBy(8.dp),
                             ) {
-                                items(picks, key = { "${it.type}_${it.tmdbId}" }) { pick -> TastePickThumb(pick) }
+                                items(picks, key = { "${it.type}_${it.stableKey()}" }) { pick -> TastePickThumb(pick) }
                             }
                         }
                     }
@@ -166,7 +166,7 @@ internal fun LazyListScope.genreRowsSettingsContent(isTablet: Boolean) {
         }.collectAsStateWithLifecycle()
         var type by rememberSaveable { mutableStateOf("movie") }
         val chosen = if (type == "series") taste.seriesGenreRows else taste.movieGenreRows
-        val all = TmdbGenres.forType(type).values.toList()
+        val all = CinemetaApi.genresFor(type)
         fun update(list: List<String>) {
             TasteRepository.setGenreRows(type, list)
         }

@@ -93,6 +93,14 @@ internal object MoodPolicy {
         else -> null
     }
 
+    fun excludedCinemetaGenres(moodKey: String): Set<String> = when (moodKey) {
+        "mood:comfort" -> setOf("Horror", "Crime", "Thriller")
+        "mood:romance" -> setOf("Horror", "Thriller")
+        "mood:laugh" -> setOf("Horror", "Thriller")
+        "mood:sports" -> setOf("Horror")
+        else -> emptySet()
+    }
+
     fun matchesAnime(
         genres: List<String>,
         status: String?,

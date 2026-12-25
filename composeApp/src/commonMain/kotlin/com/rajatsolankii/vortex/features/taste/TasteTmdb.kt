@@ -1,19 +1,15 @@
 package com.rajatsolankii.vortex.features.taste
 
-import co.touchlab.kermit.Logger
-import com.rajatsolankii.vortex.features.vortex.VortexApi
-import com.rajatsolankii.vortex.features.vortex.VortexBuiltinAddon
+import com.rajatsolankii.vortex.features.vortex.CinemetaApi
+import com.rajatsolankii.vortex.features.vortex.TmdbGenres
 import kotlinx.coroutines.async
 import kotlinx.coroutines.awaitAll
 import kotlinx.coroutines.coroutineScope
 import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
-import kotlinx.serialization.json.JsonArray
 import kotlinx.serialization.json.JsonObject
 import kotlinx.serialization.json.JsonPrimitive
 import kotlinx.serialization.json.contentOrNull
-import kotlinx.serialization.json.doubleOrNull
-import kotlinx.serialization.json.intOrNull
 
 /** A title offered in the taste picker. */
 data class TasteCandidate(
@@ -23,97 +19,84 @@ data class TasteCandidate(
     val poster: String?,
     val genreIds: List<Int>,
     val genres: List<String> = emptyList(),
+    val imdbId: String? = null,
 ) {
-    fun toPick(): TastePick = TastePick(tmdbId, type, name, poster, genreIds, genres)
+    fun stableKey(): String = imdbId?.takeIf(String::isNotBlank) ?: tmdbId.toString()
+    fun toPick(): TastePick = TastePick(tmdbId, type, name, poster, genreIds, genres, imdbId)
 }
 
-/** TMDB lookups behind the taste picker and the For You rows. */
+/**
+ * Movie & series lookups behind the taste picker, Home's For You rows, and Pick suggestions.
+ * Backed by [CinemetaApi] (`https://v3-cinemeta.strem.io`).
+ */
 object TasteTmdb {
-    private val log = Logger.withTag("TasteTmdb")
     private val cacheLock = Mutex()
     private val recommendationCache = mutableMapOf<String, List<JsonObject>>()
 
-    private fun tmdbType(type: String) = if (type == "series") "tv" else "movie"
-
-    /** Well-known titles to pick from: this week's trending, then all-time popular. */
+    /** Well-known titles to pick from: Cinemeta popular and featured catalogs. */
     suspend fun starterCandidates(type: String): List<TasteCandidate> = coroutineScope {
-        val kind = tmdbType(type)
+        val cinemetaType = CinemetaApi.normalizeType(type)
         val pages = listOf(
-            async { results("trending/$kind/week", mapOf("page" to "1")) },
-            async { results("$kind/popular", mapOf("page" to "1")) },
-            async { results("$kind/top_rated", mapOf("page" to "1")) },
+            async { CinemetaApi.catalog(cinemetaType, "top", skip = 0) },
+            async { CinemetaApi.catalog(cinemetaType, "imdbRating", skip = 0) },
         ).awaitAll()
-        pages.flatten().toCandidates(type)
+        pages.flatten().toCandidates(cinemetaType)
     }
 
     suspend fun search(type: String, query: String): List<TasteCandidate> {
         val trimmed = query.trim()
         if (trimmed.isEmpty()) return emptyList()
-        return results("search/${tmdbType(type)}", mapOf("query" to trimmed, "include_adult" to "false"))
-            .toCandidates(type)
+        val cinemetaType = CinemetaApi.normalizeType(type)
+        return CinemetaApi.catalog(cinemetaType, "top", search = trimmed, skip = 0)
+            .toCandidates(cinemetaType)
     }
 
     /** Titles similar to [picks] of [type], best matches first, picks themselves left out. */
     suspend fun similarTo(type: String, picks: List<TastePick>): List<TasteCandidate> =
-        recommendedRaw(type, picks).toCandidates(type)
+        recommendedCinemeta(type, picks).toCandidates(CinemetaApi.normalizeType(type))
+
+    suspend fun recommendedRaw(type: String, picks: List<TastePick>): List<JsonObject> =
+        recommendedCinemeta(type, picks)
 
     /**
-     * Raw TMDB results for a For You row: recommendations for every pick, scored by how many
-     * picks recommend a title and how high, padded with popular titles in the viewer's top genres.
+     * Ranked Cinemeta catalog objects tailored to [picks] of [type].
+     * Scores titles by overlap with the viewer's most frequent picked genres (supporting
+     * both new Cinemeta genre strings and legacy TMDB `genreIds`), IMDb rating, and rank.
      */
-    suspend fun recommendedRaw(type: String, picks: List<TastePick>): List<JsonObject> {
-        val typePicks = picks.filter { it.type == type }
-        val cacheKey = type + ":" + typePicks.joinToString(",") { it.tmdbId.toString() }
+    suspend fun recommendedCinemeta(type: String, picks: List<TastePick>): List<JsonObject> {
+        val cinemetaType = CinemetaApi.normalizeType(type)
+        val typePicks = picks.filter { it.type == cinemetaType }
+        val genreWeights = genreWeightsFromPicks(cinemetaType, typePicks)
+        val topGenres = genreWeights.entries.sortedByDescending { it.value }.take(2).map { it.key }
+        val cacheKey = cinemetaType + ":" +
+            typePicks.joinToString(",") { it.stableKey() } +
+            "|" + topGenres.joinToString(",")
         cacheLock.withLock { recommendationCache[cacheKey] }?.let { return it }
 
-        val kind = tmdbType(type)
-        val pickedIds = typePicks.map { it.tmdbId }.toSet()
-        val scores = LinkedHashMap<Int, Double>()
-        val itemsById = HashMap<Int, JsonObject>()
-
-        val perPick = coroutineScope {
-            typePicks.takeLast(12).map { pick ->
-                async { results("$kind/${pick.tmdbId}/recommendations", mapOf("page" to "1")) }
-            }.awaitAll()
-        }
-        perPick.forEach { list ->
-            list.forEachIndexed { index, item ->
-                val id = item.intField("id") ?: return@forEachIndexed
-                if (id in pickedIds || VortexBuiltinAddon.isTmdbJapaneseAnime(item)) return@forEachIndexed
-                itemsById.putIfAbsent(id, item)
-                val rank = 1.0 - (index / 40.0)
-                scores[id] = (scores[id] ?: 0.0) + 1.0 + rank
+        val pools = coroutineScope {
+            if (topGenres.isNotEmpty()) {
+                topGenres.flatMap { genre ->
+                    listOf(
+                        async { CinemetaApi.catalog(cinemetaType, "top", genre = genre, skip = 0) },
+                        async { CinemetaApi.catalog(cinemetaType, "imdbRating", genre = genre, skip = 0) },
+                    )
+                }.awaitAll()
+            } else {
+                listOf(
+                    async { CinemetaApi.catalog(cinemetaType, "top", skip = 0) },
+                    async { CinemetaApi.catalog(cinemetaType, "imdbRating", skip = 0) },
+                ).awaitAll()
             }
         }
 
-        val topGenres = typePicks.flatMap { it.genreIds }
-            .groupingBy { it }.eachCount()
-            .entries.sortedByDescending { it.value }
-            .take(2).map { it.key }
-        val padding = if (itemsById.size < 30) {
-            val query = buildMap {
-                put("sort_by", "popularity.desc")
-                put("vote_count.gte", "200")
-                put("page", "1")
-                if (topGenres.isNotEmpty()) put("with_genres", topGenres.joinToString("|"))
-            }
-            results("discover/$kind", query)
-        } else {
-            emptyList()
-        }
-        padding.forEach { item ->
-            val id = item.intField("id") ?: return@forEach
-            if (id in pickedIds || VortexBuiltinAddon.isTmdbJapaneseAnime(item)) return@forEach
-            itemsById.putIfAbsent(id, item)
-            scores.putIfAbsent(id, 0.5)
-        }
-
-        val ranked = scores.entries
-            .sortedWith(
-                compareByDescending<Map.Entry<Int, Double>> { it.value }
-                    .thenByDescending { itemsById[it.key]?.doubleField("popularity") ?: 0.0 },
-            )
-            .mapNotNull { itemsById[it.key] }
+        val pickedImdbIds = typePicks.mapNotNull { it.imdbId?.lowercase() }.toSet()
+        val pickedTmdbIds = typePicks.mapNotNull { it.tmdbId.takeIf { id -> id > 0 } }.toSet()
+        val ranked = scoreCinemetaRecommendations(
+            pools = pools,
+            genreWeights = genreWeights,
+            pickedImdbIds = pickedImdbIds,
+            pickedTmdbIds = pickedTmdbIds,
+        )
         if (ranked.isNotEmpty()) {
             cacheLock.withLock {
                 if (recommendationCache.size > 16) recommendationCache.clear()
@@ -123,35 +106,88 @@ object TasteTmdb {
         return ranked
     }
 
-    private suspend fun results(path: String, query: Map<String, String>): List<JsonObject> =
-        runCatching { VortexApi.tmdb(path, query + ("include_adult" to "false")) }
-            .onFailure { log.w { "TMDB $path failed: ${it.message}" } }
-            .getOrNull()
-            ?.get("results")
-            ?.let { it as? JsonArray }
-            ?.mapNotNull { it as? JsonObject }
-            .orEmpty()
+    internal fun genreWeightsFromPicks(type: String, picks: List<TastePick>): Map<String, Int> {
+        val counts = LinkedHashMap<String, Int>()
+        val tmdbMap = TmdbGenres.forType(type)
+        picks.forEach { pick ->
+            val rawGenres = if (pick.genres.isNotEmpty()) {
+                pick.genres
+            } else {
+                pick.genreIds.mapNotNull { tmdbMap[it] }
+            }
+            rawGenres.mapNotNull { CinemetaApi.normalizeGenre(it, type) }
+                .distinct()
+                .forEach { genre ->
+                    counts[genre] = (counts[genre] ?: 0) + 1
+                }
+        }
+        return counts
+    }
+
+    internal fun scoreCinemetaRecommendations(
+        pools: List<List<JsonObject>>,
+        genreWeights: Map<String, Int>,
+        pickedImdbIds: Set<String> = emptySet(),
+        pickedTmdbIds: Set<Int> = emptySet(),
+    ): List<JsonObject> {
+        val scores = LinkedHashMap<String, Double>()
+        val itemsById = HashMap<String, JsonObject>()
+        val maxWeight = (genreWeights.values.maxOrNull() ?: 1).coerceAtLeast(1)
+
+        pools.forEach { list ->
+            list.forEachIndexed { index, item ->
+                val imdbId = CinemetaApi.itemImdbId(item)?.lowercase() ?: return@forEachIndexed
+                val moviedbId = CinemetaApi.itemMoviedbId(item)
+                if (imdbId in pickedImdbIds) return@forEachIndexed
+                if (moviedbId != null && moviedbId in pickedTmdbIds) return@forEachIndexed
+                if (CinemetaApi.isLikelyJapaneseAnime(item)) return@forEachIndexed
+
+                itemsById.putIfAbsent(imdbId, item)
+                val genreScore = CinemetaApi.itemGenres(item).sumOf { genre ->
+                    val weight = genreWeights.entries.firstOrNull { it.key.equals(genre, ignoreCase = true) }?.value ?: 0
+                    weight.toDouble() / maxWeight.toDouble()
+                }
+                val ratingBoost = ((CinemetaApi.itemRatingDouble(item) ?: 6.0) - 5.0).coerceAtLeast(0.0) * 0.25
+                val rankBoost = (1.0 - (index / 60.0)).coerceAtLeast(0.1) * 0.6
+                val existing = scores[imdbId]
+                val candidateScore = genreScore + ratingBoost + rankBoost
+                if (existing == null) {
+                    scores[imdbId] = candidateScore
+                } else {
+                    scores[imdbId] = maxOf(existing, candidateScore) + 0.2
+                }
+            }
+        }
+
+        return scores.entries
+            .sortedWith(
+                compareByDescending<Map.Entry<String, Double>> { it.value }
+                    .thenByDescending { itemsById[it.key]?.let(CinemetaApi::itemRatingDouble) ?: 0.0 },
+            )
+            .mapNotNull { itemsById[it.key] }
+    }
 
     private fun List<JsonObject>.toCandidates(type: String): List<TasteCandidate> {
-        val seen = mutableSetOf<Int>()
+        val seen = mutableSetOf<String>()
         return mapNotNull { item ->
-            val id = item.intField("id") ?: return@mapNotNull null
-            if (!seen.add(id)) return@mapNotNull null
-            if (VortexBuiltinAddon.isTmdbJapaneseAnime(item)) return@mapNotNull null
-            val poster = VortexApi.image(item.stringField("poster_path"), "w342") ?: return@mapNotNull null
+            val imdbId = CinemetaApi.itemImdbId(item) ?: return@mapNotNull null
+            if (!seen.add(imdbId.lowercase())) return@mapNotNull null
+            if (CinemetaApi.isLikelyJapaneseAnime(item)) return@mapNotNull null
+            val numericId = CinemetaApi.tasteNumericId(item) ?: return@mapNotNull null
+            val poster = item.stringField("poster") ?: return@mapNotNull null
+            val name = item.stringField("name") ?: return@mapNotNull null
             TasteCandidate(
-                tmdbId = id,
+                tmdbId = numericId,
                 type = type,
-                name = item.stringField("title") ?: item.stringField("name") ?: return@mapNotNull null,
+                name = name,
                 poster = poster,
-                genreIds = (item["genre_ids"] as? JsonArray).orEmpty()
-                    .mapNotNull { (it as? JsonPrimitive)?.intOrNull },
+                genreIds = emptyList(),
+                genres = CinemetaApi.itemGenres(item),
+                imdbId = imdbId,
             )
         }
     }
 }
 
-private fun JsonObject.intField(name: String): Int? = (this[name] as? JsonPrimitive)?.intOrNull
-private fun JsonObject.doubleField(name: String): Double? = (this[name] as? JsonPrimitive)?.doubleOrNull
 private fun JsonObject.stringField(name: String): String? =
     (this[name] as? JsonPrimitive)?.contentOrNull?.takeIf { it.isNotBlank() }

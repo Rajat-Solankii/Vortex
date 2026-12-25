@@ -207,9 +207,10 @@ fun TastePickerScreen(
                     }
                 }
                 is TasteGridState.Ready -> {
-                    val pickedIds = typePicks.map { it.tmdbId }.toSet()
                     val showPicksFirst = query.isBlank()
-                    val rest = state.items.filter { !showPicksFirst || it.tmdbId !in pickedIds }
+                    val rest = state.items.filter { candidate ->
+                        !showPicksFirst || typePicks.none { it.matches(candidate.type, candidate.tmdbId, candidate.imdbId) }
+                    }
                     val gridState = rememberLazyGridState()
                     LazyVerticalGrid(
                         columns = gridColumns,
@@ -222,7 +223,7 @@ fun TastePickerScreen(
                             item(span = { GridItemSpan(maxLineSpan) }, key = "picks_header") {
                                 SectionLabel(stringResource(Res.string.taste_your_picks))
                             }
-                            items(typePicks.reversed(), key = { "pick_${it.type}_${it.tmdbId}" }) { pick ->
+                            items(typePicks.reversed(), key = { "pick_${it.type}_${it.stableKey()}" }) { pick ->
                                 TastePosterCard(
                                     name = pick.name,
                                     poster = pick.poster,
@@ -243,11 +244,11 @@ fun TastePickerScreen(
                                 )
                             }
                         }
-                        items(rest, key = { "c_${it.type}_${it.tmdbId}" }) { candidate ->
+                        items(rest, key = { "c_${it.type}_${it.stableKey()}" }) { candidate ->
                             TastePosterCard(
                                 name = candidate.name,
                                 poster = candidate.poster,
-                                selected = candidate.tmdbId in pickedIds,
+                                selected = typePicks.any { it.matches(candidate.type, candidate.tmdbId, candidate.imdbId) },
                                 onClick = { TasteRepository.togglePick(candidate.toPick()) },
                             )
                         }

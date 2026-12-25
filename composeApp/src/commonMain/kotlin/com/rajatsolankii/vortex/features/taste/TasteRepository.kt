@@ -12,16 +12,27 @@ import kotlinx.serialization.json.Json
 /** A title the viewer said they love, picked during setup or in Settings → Your taste. */
 @Serializable
 data class TastePick(
-    /** TMDB ID for "movie"/"series", or AniList ID for "anime". */
+    /** TMDB ID (or negative IMDb fallback key) for "movie"/"series", or AniList ID for "anime". */
     val tmdbId: Int,
     /** "movie", "series", or "anime". */
     val type: String,
     val name: String,
     val poster: String? = null,
     val genreIds: List<Int> = emptyList(),
-    /** Genre names (used by AniList anime picks for offline taste scoring & recommendations). */
+    /** Genre names (used by Cinemeta and AniList picks for taste scoring & recommendations). */
     val genres: List<String> = emptyList(),
-)
+    /** IMDb `tt...` ID for Cinemeta movie/series picks. */
+    val imdbId: String? = null,
+) {
+    fun stableKey(): String = imdbId?.takeIf(String::isNotBlank) ?: tmdbId.toString()
+
+    fun matches(type: String, tmdbId: Int, imdbId: String? = null): Boolean {
+        if (this.type != type) return false
+        val a = this.imdbId?.takeIf(String::isNotBlank)
+        val b = imdbId?.takeIf(String::isNotBlank)
+        return if (a != null && b != null) a.equals(b, ignoreCase = true) else this.tmdbId == tmdbId
+    }
+}
 
 /** Per-profile taste: the picks behind For You and the genre rows shown on Home. */
 @Serializable
@@ -36,11 +47,12 @@ data class TasteProfile(
 ) {
     fun picksOf(type: String): List<TastePick> = picks.filter { it.type == type }
 
-    fun isPicked(type: String, tmdbId: Int): Boolean = picks.any { it.type == type && it.tmdbId == tmdbId }
+    fun isPicked(type: String, tmdbId: Int, imdbId: String? = null): Boolean =
+        picks.any { it.matches(type, tmdbId, imdbId) }
 
     /** A key that changes whenever the picks change, for caches keyed on taste. */
     val picksSignature: String
-        get() = picks.joinToString(",") { "${it.type.first()}${it.tmdbId}" }
+        get() = picks.joinToString(",") { "${it.type.first()}${it.stableKey()}" }
 
     companion object {
         val DEFAULT_MOVIE_GENRE_ROWS = listOf("Action", "Comedy", "Horror", "Science Fiction", "Animation")
@@ -110,8 +122,8 @@ object TasteRepository {
     fun completeSetup() = updateSetup { it.copy(setupCompleted = true, acceptedTermsVersion = TERMS_VERSION) }
 
     fun togglePick(pick: TastePick) = updateTaste { current ->
-        val picks = if (current.isPicked(pick.type, pick.tmdbId)) {
-            current.picks.filterNot { it.type == pick.type && it.tmdbId == pick.tmdbId }
+        val picks = if (current.isPicked(pick.type, pick.tmdbId, pick.imdbId)) {
+            current.picks.filterNot { it.matches(pick.type, pick.tmdbId, pick.imdbId) }
         } else {
             current.picks + pick
         }

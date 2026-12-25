@@ -10,8 +10,8 @@ import com.rajatsolankii.vortex.features.taste.TasteAnime
 import com.rajatsolankii.vortex.features.taste.TasteRepository
 import com.rajatsolankii.vortex.features.taste.TasteTmdb
 import com.rajatsolankii.vortex.features.vortex.AnilumosAnimeBackend
-import com.rajatsolankii.vortex.features.vortex.VortexApi
-import com.rajatsolankii.vortex.features.vortex.VortexBuiltinAddon
+import com.rajatsolankii.vortex.features.vortex.CinemetaApi
+import com.rajatsolankii.vortex.features.vortex.TmdbGenres
 import com.rajatsolankii.vortex.features.watchprogress.WatchProgressRepository
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.flow.MutableStateFlow
@@ -45,8 +45,8 @@ data class MoodDiscoveryUiState(
  * State & deck manager for AniLumos-style random swipe discovery across Movies, Series, and Anime.
  *
  * Designed for low data usage:
- * - Fetches 1 page at a time (20 TMDB or 25 AniList items).
- * - Uses `w342` TMDB posters & `large` AniList covers.
+ * - Fetches 1 page at a time (50 Cinemeta or 25 AniList items).
+ * - Uses Cinemeta Metahub posters & `large` AniList covers.
  * - Preloads only `upNext`'s poster (handled by the screen).
  * - "My List" reads straight from the in-memory `LibraryRepository` with zero network requests.
  */
@@ -241,8 +241,15 @@ object MoodDiscoveryRepository {
         lastTasteSignature = taste.picksSignature
         val modePicks = taste.picksOf(mode.catalogType)
         val hasTaste = modePicks.isNotEmpty()
-        val pickedIds = modePicks.map { pick ->
-            if (mode.isAnime) "anilist:${pick.tmdbId}" else "tmdb:${pick.tmdbId}"
+        val pickedIds = modePicks.flatMap { pick ->
+            if (mode.isAnime) {
+                listOf("anilist:${pick.tmdbId}")
+            } else {
+                buildList {
+                    if (pick.tmdbId > 0) add("tmdb:${pick.tmdbId}")
+                    pick.imdbId?.takeIf(String::isNotBlank)?.let { add(it) }
+                }
+            }
         }.toSet()
         val watched = if (source.isMyList) emptySet() else watchedMetaIds()
         val excluded = if (source.isMyList) emptySet() else watched + pickedIds
@@ -295,14 +302,14 @@ object MoodDiscoveryRepository {
                             if (source.isAnything && tasteCards.size >= 10) {
                                 tasteCards
                             } else {
-                                val fallback = fetchTmdbPage(isSeries, source, 1)
+                                val fallback = fetchCinemetaPage(isSeries, source, 1)
                                 blendTasteCards(tasteCards, fallback, pickedIds)
                             }
                         } else {
-                            fetchTmdbPage(isSeries, source, page)
+                            fetchCinemetaPage(isSeries, source, page)
                         }
                     },
-                    pageCount = if (source.isMood) 10 else 18,
+                    pageCount = if (source.isMood) 5 else 8,
                     skip = { it.id in excluded },
                     sparsePages = source.isMood,
                     prioritizeFirstPage = hasTaste,
@@ -375,23 +382,18 @@ object MoodDiscoveryRepository {
         } else {
             val isSeries = mode == HomeContentMode.Series
             val type = if (isSeries) "series" else "movie"
-            val wantedGenreId = if (isSeries) source.tmdbTvGenreId else source.tmdbMovieGenreId
-            val excludedGenreIds = if (source.isMood) {
-                MoodPolicy.excludedTmdbGenres(source.key, isSeries)
-                    ?.split(',')
-                    ?.mapNotNull(String::toIntOrNull)
-                    ?.toSet()
-                    .orEmpty()
-            } else {
-                emptySet()
-            }
-            TasteTmdb.recommendedRaw(type, picks)
+            val wantedGenre = cinemetaGenreForSource(source, isSeries)
+            val excludedGenres = if (source.isMood) MoodPolicy.excludedCinemetaGenres(source.key) else emptySet()
+            TasteTmdb.recommendedCinemeta(type, picks)
                 .mapNotNull { obj ->
-                    val genreIds = (obj["genre_ids"] as? JsonArray).orEmpty()
-                        .mapNotNull { (it as? JsonPrimitive)?.intOrNull }
-                    if (wantedGenreId != null && wantedGenreId !in genreIds) return@mapNotNull null
-                    if (excludedGenreIds.isNotEmpty() && genreIds.any { it in excludedGenreIds }) return@mapNotNull null
-                    tmdbJsonToCard(obj, isSeries)
+                    val genres = CinemetaApi.itemGenres(obj)
+                    if (wantedGenre != null && genres.none { it.equals(wantedGenre, ignoreCase = true) }) {
+                        return@mapNotNull null
+                    }
+                    if (excludedGenres.isNotEmpty() && genres.any { g -> excludedGenres.any { it.equals(g, ignoreCase = true) } }) {
+                        return@mapNotNull null
+                    }
+                    cinemetaJsonToCard(obj, isSeries)
                 }
                 .filterNot { it.id in excludedIds }
         }
@@ -488,47 +490,47 @@ object MoodDiscoveryRepository {
         )
     }
 
-    private suspend fun fetchTmdbPage(isSeries: Boolean, source: MoodSource, page: Int): List<MoodDiscoveryCard> {
+    private fun cinemetaGenreForSource(source: MoodSource, isSeries: Boolean): String? {
+        if (!source.isMood) return null
+        if (source.key == "mood:sports") return "Sport"
+        val type = if (isSeries) "series" else "movie"
         val genreId = if (isSeries) source.tmdbTvGenreId else source.tmdbMovieGenreId
-        val without = if (source.isMood) MoodPolicy.excludedTmdbGenres(source.key, isSeries) else null
-        val params = buildMap {
-            put("page", page.toString())
-            put("include_adult", "false")
-            put("sort_by", "popularity.desc")
-            put("vote_count.gte", if (isSeries) "100" else "200")
-            put("vote_average.gte", "6.2")
-            if (genreId != null) put("with_genres", genreId.toString())
-            if (without != null) put("without_genres", without)
-        }
-        val endpoint = if (isSeries) "discover/tv" else "discover/movie"
-        val results = VortexApi.tmdb(endpoint, params)["results"] as? JsonArray ?: return emptyList()
-        return results.mapNotNull { el ->
-            val obj = el as? JsonObject ?: return@mapNotNull null
-            tmdbJsonToCard(obj, isSeries)
+        val tmdbName = genreId?.let { TmdbGenres.forType(type)[it] }
+        return CinemetaApi.normalizeGenre(tmdbName, type)
+    }
+
+    private suspend fun fetchCinemetaPage(isSeries: Boolean, source: MoodSource, page: Int): List<MoodDiscoveryCard> {
+        val type = if (isSeries) "series" else "movie"
+        val genre = cinemetaGenreForSource(source, isSeries)
+        val excludedGenres = if (source.isMood) MoodPolicy.excludedCinemetaGenres(source.key) else emptySet()
+        val skip = (page - 1) * CinemetaApi.PAGE_SIZE
+        val items = CinemetaApi.catalog(type = type, catalogId = "top", genre = genre, skip = skip)
+        return items.mapNotNull { obj ->
+            val genres = CinemetaApi.itemGenres(obj)
+            if (excludedGenres.isNotEmpty() && genres.any { g -> excludedGenres.any { it.equals(g, ignoreCase = true) } }) {
+                return@mapNotNull null
+            }
+            cinemetaJsonToCard(obj, isSeries)
         }
     }
 
-    private fun tmdbJsonToCard(obj: JsonObject, isSeries: Boolean): MoodDiscoveryCard? {
-        if (VortexBuiltinAddon.isTmdbJapaneseAnime(obj)) return null
-        val id = obj.int("id")?.takeIf { it > 0 } ?: return null
-        val title = (if (isSeries) obj.str("name") else obj.str("title")) ?: return null
-        val poster = VortexApi.image(obj.str("poster_path"), "w342") ?: return null
-        val date = if (isSeries) obj.str("first_air_date") else obj.str("release_date")
-        val rating = obj.dbl("vote_average")?.takeIf { it > 0.0 }?.let(::formatRating)
-        val genreIds = (obj["genre_ids"] as? JsonArray).orEmpty()
-            .mapNotNull { (it as? JsonPrimitive)?.intOrNull }
-        val genreMap = com.rajatsolankii.vortex.features.vortex.TmdbGenres.forType(if (isSeries) "series" else "movie")
-        val genreNames = genreIds.mapNotNull { genreMap[it] }
+    private fun cinemetaJsonToCard(obj: JsonObject, isSeries: Boolean): MoodDiscoveryCard? {
+        if (CinemetaApi.isLikelyJapaneseAnime(obj)) return null
+        val imdbId = CinemetaApi.itemImdbId(obj) ?: return null
+        val title = obj.str("name") ?: return null
+        val poster = obj.str("poster") ?: return null
+        val year = obj.str("releaseInfo") ?: obj.str("year") ?: obj.str("released")?.take(4)
+        val rating = CinemetaApi.itemRatingDouble(obj)?.let(::formatRating)
         return MoodDiscoveryCard(
-            id = "tmdb:$id",
+            id = imdbId,
             type = if (isSeries) "series" else "movie",
             title = title,
             poster = poster,
-            banner = VortexApi.image(obj.str("backdrop_path"), "w780") ?: poster,
-            year = date?.take(4),
+            banner = obj.str("background") ?: poster,
+            year = year,
             rating = rating,
-            genres = genreNames,
-            description = obj.str("overview"),
+            genres = CinemetaApi.itemGenres(obj),
+            description = obj.str("description"),
             isAnime = false,
         )
     }

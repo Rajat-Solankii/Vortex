@@ -2,6 +2,7 @@ package com.rajatsolankii.vortex.features.tmdb
 
 import co.touchlab.kermit.Logger
 import com.rajatsolankii.vortex.features.addons.httpGetText
+import com.rajatsolankii.vortex.features.vortex.CinemetaApi
 import com.rajatsolankii.vortex.features.vortex.VortexApi
 import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
@@ -52,6 +53,13 @@ object TmdbService {
         cacheMutex.withLock {
             tmdbToImdbCache[cacheKey]?.let { return it }
         }
+        CinemetaApi.cachedImdbIdForTmdbId(tmdbId, mediaType)?.let { cachedImdb ->
+            cacheMutex.withLock {
+                tmdbToImdbCache[cacheKey] = cachedImdb
+                imdbToTmdbCache["$cachedImdb:${normalizeMediaType(mediaType)}"] = tmdbId.toString()
+            }
+            return cachedImdb
+        }
 
         val endpoint = when (normalizeMediaType(mediaType)) {
             "tv" -> "tv/$tmdbId/external_ids"
@@ -72,6 +80,13 @@ object TmdbService {
         val cacheKey = "$imdbId:$normalizedType"
         cacheMutex.withLock {
             imdbToTmdbCache[cacheKey]?.let { return it }
+        }
+        CinemetaApi.resolveTmdbIdFromImdb(imdbId, normalizedType)?.toString()?.let { resolved ->
+            cacheMutex.withLock {
+                imdbToTmdbCache[cacheKey] = resolved
+                tmdbToImdbCache["$resolved:$normalizedType"] = imdbId
+            }
+            return resolved
         }
 
         val body = fetch<TmdbFindResponse>(

@@ -25,9 +25,10 @@ import kotlinx.serialization.json.putJsonObject
 
 /**
  * Vortex's built-in content source. It speaks the same catalog/meta/stream protocol the
- * rest of the app already understands, but every request is answered locally from the
- * Vortex API, and streams are the Vortex embed servers. It is always installed and cannot
- * be removed; it replaces user-installed add-ons.
+ * rest of the app already understands: movies and series come from Cinemeta v3
+ * (`https://v3-cinemeta.strem.io`), anime comes from AniList via [AnilumosAnimeBackend],
+ * and streams are the Vortex / AniLumos servers. It is always installed and cannot be
+ * removed; it replaces user-installed add-ons.
  */
 object VortexBuiltinAddon {
     const val ADDON_ID = "me.watchvortex.builtin"
@@ -158,7 +159,7 @@ object VortexBuiltinAddon {
                                         if (def.path.startsWith("anilumos/")) {
                                             AnilumosAnimeBackend.GENRES.forEach { add(it) }
                                         } else {
-                                            genresFor(def.type).values.forEach { add(it) }
+                                            CinemetaApi.genresFor(def.type).forEach { add(it) }
                                         }
                                     }
                                 }
@@ -177,7 +178,6 @@ object VortexBuiltinAddon {
         val def = catalogs.firstOrNull { it.type == type && it.id == id }
             ?: error("Unknown Vortex catalog $type/$id")
         val skip = extra["skip"]?.toIntOrNull()?.coerceAtLeast(0) ?: 0
-        val firstPage = skip / TMDB_PAGE_SIZE + 1
         val genreName = extra["genre"]
         val search = extra["search"]?.trim().orEmpty()
         if (def.isSearch && search.isBlank()) return buildJsonObject { putJsonArray("metas") {} }
@@ -191,50 +191,68 @@ object VortexBuiltinAddon {
             )
         }
 
-        val (path, query) = when {
-            def.isSearch -> def.path to mapOf("query" to search, "include_adult" to "false")
-            genreName != null -> {
-                val genreId = genresFor(type).entries.firstOrNull { it.value.equals(genreName, true) }?.key
-                val discoverPath = if (type == "series") "discover/tv" else "discover/movie"
-                val sort = if (def.id == "vortex.top_rated") "vote_average.desc" else "popularity.desc"
-                discoverPath to buildMap {
-                    put("sort_by", sort)
-                    if (def.id == "vortex.top_rated") put("vote_count.gte", "300")
-                    genreId?.let { put("with_genres", it.toString()) }
-                }
-            }
-            else -> def.path to def.query
-        }
-
         val isTop10 = def.id == TOP10_CATALOG_ID
         if (isTop10 && skip > 0) return buildJsonObject { putJsonArray("metas") {} }
-        val pageCount = if (def.isSearch || isTop10) 1 else PAGES_PER_REQUEST
-        val results = coroutineScope {
-            (firstPage until firstPage + pageCount).map { page ->
-                async {
-                    runCatching {
-                        VortexApi.tmdb(path, query + ("page" to page.toString()) + ("include_adult" to "false"))
-                    }.onFailure { log.w { "Catalog page $page of $path failed: ${it.message}" } }
-                        .getOrNull()
-                        ?.array("results")
-                        .orEmpty()
+
+        val cinemetaType = CinemetaApi.normalizeType(type)
+        val rawResults = when {
+            def.isSearch -> CinemetaApi.catalog(cinemetaType, "top", search = search, skip = skip)
+            genreName != null -> {
+                val normalizedGenre = CinemetaApi.normalizeGenre(genreName, cinemetaType)
+                val catalogId = if (def.id == "vortex.top_rated") "imdbRating" else "top"
+                val items = CinemetaApi.catalog(cinemetaType, catalogId, genre = normalizedGenre, skip = skip)
+                if (def.id == "vortex.top_rated") {
+                    items.sortedByDescending { CinemetaApi.itemRatingDouble(it) ?: -1.0 }
+                } else {
+                    items
                 }
-            }.awaitAll().flatten()
+            }
+            def.id == TOP10_CATALOG_ID || def.id == "vortex.trending" || def.id == "vortex.popular" ->
+                CinemetaApi.catalog(cinemetaType, "top", skip = skip)
+            def.id == FEATURED_CATALOG_ID ->
+                CinemetaApi.catalog(cinemetaType, "imdbRating", skip = skip)
+            def.id == "vortex.top_rated" ->
+                CinemetaApi.catalog(cinemetaType, "imdbRating", skip = skip)
+                    .sortedByDescending { CinemetaApi.itemRatingDouble(it) ?: -1.0 }
+            def.id == NEW_THIS_YEAR_CATALOG_ID || def.id == "vortex.now_playing" ->
+                CinemetaApi.catalog(cinemetaType, "year", genre = currentYear.toString(), skip = skip)
+            def.id == "vortex.drama" ->
+                CinemetaApi.catalog(cinemetaType, "top", genre = "Drama", skip = skip)
+            def.id == "vortex.cartoons" ->
+                CinemetaApi.catalog(cinemetaType, "top", genre = "Animation", skip = skip)
+            def.id == "vortex.bollywood" -> {
+                val pools = coroutineScope {
+                    listOf(
+                        async { CinemetaApi.catalog(cinemetaType, "top", skip = skip) },
+                        async { CinemetaApi.catalog(cinemetaType, "imdbRating", skip = skip) },
+                    ).awaitAll().flatten()
+                }
+                pools.filter { CinemetaApi.itemCountry(it)?.contains("India", ignoreCase = true) == true }
+            }
+            def.id == "vortex.hollywood" -> {
+                CinemetaApi.catalog(cinemetaType, "top", skip = skip).filter { item ->
+                    val country = CinemetaApi.itemCountry(item) ?: return@filter true
+                    country.contains("United States", ignoreCase = true) ||
+                        country.contains("USA", ignoreCase = true) ||
+                        country.contains("United Kingdom", ignoreCase = true) ||
+                        country.contains("Canada", ignoreCase = true) ||
+                        !country.contains("India", ignoreCase = true)
+                }
+            }
+            else -> CinemetaApi.catalog(cinemetaType, "top", skip = skip)
         }
 
-        val seen = mutableSetOf<Int>()
+        val seen = mutableSetOf<String>()
         val excludeJapaneseAnime = def.id != "vortex.now_playing"
-        val limited = if (isTop10) results.take(14) else results
         var added = 0
         return buildJsonObject {
             putJsonArray("metas") {
-                limited.forEach { element ->
+                rawResults.forEach { item ->
                     if (isTop10 && added >= 10) return@forEach
-                    val item = element as? JsonObject ?: return@forEach
-                    val tmdbId = item.int("id") ?: return@forEach
-                    if (!seen.add(tmdbId)) return@forEach
-                    if (excludeJapaneseAnime && isTmdbJapaneseAnime(item)) return@forEach
-                    add(previewMeta(item, type))
+                    val imdbId = CinemetaApi.itemImdbId(item) ?: return@forEach
+                    if (!seen.add(imdbId)) return@forEach
+                    if (excludeJapaneseAnime && CinemetaApi.isLikelyJapaneseAnime(item)) return@forEach
+                    add(CinemetaApi.previewJson(item, cinemetaType))
                     added++
                 }
             }
@@ -243,7 +261,7 @@ object VortexBuiltinAddon {
 
     private const val FOR_YOU_PAGE_SIZE = 40
 
-    /** For You: titles recommended from the profile's taste picks, or trending when there are none. */
+    /** For You: titles recommended from the profile's taste picks, or popular when there are none. */
     private suspend fun forYouCatalog(type: String, skip: Int): JsonObject {
         val picks = com.rajatsolankii.vortex.features.taste.TasteRepository.snapshot().picks
         if (type == "anime") {
@@ -263,18 +281,18 @@ object VortexBuiltinAddon {
             }
             return AnilumosAnimeBackend.catalog(catalogId = "vortex.anime_season", skip = skip)
         }
-        val ranked = if (picks.any { it.type == type }) {
-            com.rajatsolankii.vortex.features.taste.TasteTmdb.recommendedRaw(type, picks)
+        val cinemetaType = CinemetaApi.normalizeType(type)
+        val ranked = if (picks.any { it.type == cinemetaType }) {
+            com.rajatsolankii.vortex.features.taste.TasteTmdb.recommendedCinemeta(cinemetaType, picks)
         } else {
-            val kind = if (type == "series") "tv" else "movie"
-            runCatching { VortexApi.tmdb("trending/$kind/week", mapOf("page" to "1")) }
-                .getOrNull()?.array("results").orEmpty().mapNotNull { it as? JsonObject }
+            CinemetaApi.catalog(cinemetaType, "top", skip = skip)
         }
+        val slice = if (picks.any { it.type == cinemetaType }) ranked.drop(skip).take(FOR_YOU_PAGE_SIZE) else ranked
         return buildJsonObject {
             putJsonArray("metas") {
-                ranked.drop(skip).take(FOR_YOU_PAGE_SIZE).forEach { item ->
-                    if (item.int("id") == null || isTmdbJapaneseAnime(item)) return@forEach
-                    add(previewMeta(item, type))
+                slice.forEach { item ->
+                    if (CinemetaApi.itemImdbId(item) == null || CinemetaApi.isLikelyJapaneseAnime(item)) return@forEach
+                    add(CinemetaApi.previewJson(item, cinemetaType))
                 }
             }
         }
@@ -312,205 +330,28 @@ object VortexBuiltinAddon {
         if (AnilumosAnimeBackend.isAnilistId(id)) {
             return AnilumosAnimeBackend.meta(id)
         }
-        val isSeries = type == "series"
-        val tmdbId = resolveTmdbId(id, type) ?: error("No TMDB match for $id")
-        val tmdbType = if (isSeries) "tv" else "movie"
-        val append = if (isSeries) {
-            "credits,videos,external_ids,content_ratings,images,recommendations"
-        } else {
-            "credits,videos,external_ids,release_dates,images,recommendations"
-        }
-        val details = VortexApi.tmdb(
-            "$tmdbType/$tmdbId",
-            mapOf("append_to_response" to append, "include_image_language" to "en,null"),
-        )
-        val baseId = id.substringBefore(':').let { if (it == "tmdb") "tmdb:$tmdbId" else it }
-        val seasons = if (isSeries) seasonEpisodes(tmdbId, details) else emptyList()
-
-        val meta = buildJsonObject {
-            put("id", if (id.startsWith("tt")) baseId else "tmdb:$tmdbId")
-            put("type", type)
-            put("name", details.string("title") ?: details.string("name") ?: "")
-            (details.string("imdb_id") ?: details.obj("external_ids")?.string("imdb_id"))
-                ?.let { put("imdb_id", it) }
-            VortexApi.image(details.string("poster_path"), "w342")?.let { put("poster", it) }
-            VortexApi.image(details.string("backdrop_path"), "w780")?.let { put("background", it) }
-            bestLogo(details)?.let { put("logo", it) }
-            details.string("overview")?.takeIf(String::isNotBlank)?.let { put("description", it) }
-            val date = details.string("release_date") ?: details.string("first_air_date")
-            val endYear = details.string("last_air_date")?.take(4)
-            val year = date?.take(4)
-            if (year != null) {
-                val info = if (isSeries && details.string("status") == "Ended" && endYear != null && endYear != year) {
-                    "$year-$endYear"
-                } else if (isSeries && details.string("status") != "Ended") {
-                    "$year-"
-                } else {
-                    year
-                }
-                put("releaseInfo", info)
+        val cinemetaType = CinemetaApi.normalizeType(type)
+        val base = id.substringBefore(':')
+        val imdbId = when {
+            base.startsWith("tt", ignoreCase = true) -> base
+            base == "tmdb" -> {
+                val tmdbId = id.split(':').getOrNull(1)?.toIntOrNull()
+                    ?: error("Invalid TMDB id: $id")
+                CinemetaApi.cachedImdbIdForTmdbId(tmdbId, cinemetaType)
+                    ?: TmdbService.tmdbToImdb(tmdbId, cinemetaType)
+                    ?: error("No IMDb match in Cinemeta for $id")
             }
-            date?.let { put("released", "${it}T00:00:00.000Z") }
-            details.string("last_air_date")?.let { put("lastAirDate", it) }
-            details.string("status")?.let { put("status", it) }
-            details.rating()?.let { put("imdbRating", it) }
-            val runtime = details.int("runtime") ?: (details["episode_run_time"] as? JsonArray)
-                ?.firstOrNull()?.jsonPrimitive?.intOrNull
-            runtime?.takeIf { it > 0 }?.let { put("runtime", "$it min") }
-            val genres = details.array("genres").mapNotNull { (it as? JsonObject)?.string("name") }
-            if (genres.isNotEmpty()) putJsonArray("genres") { genres.forEach { add(it) } }
-            details.array("production_countries").firstOrNull()?.let { (it as? JsonObject)?.string("name") }
-                ?.let { put("country", it) }
-            details.array("spoken_languages").firstOrNull()?.let { (it as? JsonObject)?.string("english_name") }
-                ?.let { put("language", it) }
-            details.string("homepage")?.takeIf(String::isNotBlank)?.let { put("website", it) }
-            ageRating(details, isSeries)?.let { put("ageRating", it) }
-
-            val credits = details.obj("credits")
-            val directors = credits?.array("crew").orEmpty().mapNotNull { it as? JsonObject }
-                .filter { it.string("job") == "Director" }.mapNotNull { it.string("name") }.distinct()
-            val creators = details.array("created_by").mapNotNull { (it as? JsonObject)?.string("name") }
-            (directors.ifEmpty { creators }).takeIf { it.isNotEmpty() }?.let { names ->
-                putJsonArray("director") { names.take(4).forEach { add(it) } }
-            }
-            val writers = credits?.array("crew").orEmpty().mapNotNull { it as? JsonObject }
-                .filter { it.string("department") == "Writing" }.mapNotNull { it.string("name") }.distinct()
-            if (writers.isNotEmpty()) putJsonArray("writer") { writers.take(4).forEach { add(it) } }
-            val cast = credits?.array("cast").orEmpty().mapNotNull { it as? JsonObject }.take(20)
-            if (cast.isNotEmpty()) {
-                putJsonArray("cast") { cast.forEach { person -> person.string("name")?.let { add(it) } } }
-                putJsonObject("app_extras") {
-                    putJsonArray("cast") {
-                        cast.forEach { person ->
-                            val name = person.string("name") ?: return@forEach
-                            addJsonObject {
-                                put("name", name)
-                                person.string("character")?.let { put("character", it) }
-                                VortexApi.image(person.string("profile_path"), "w185")?.let { put("photo", it) }
-                            }
-                        }
-                    }
-                    val seasonPosters = details.array("seasons").mapNotNull { it as? JsonObject }
-                        .mapNotNull { season ->
-                            val number = season.int("season_number") ?: return@mapNotNull null
-                            val poster = VortexApi.image(season.string("poster_path"), "w342") ?: return@mapNotNull null
-                            number to poster
-                        }
-                    if (seasonPosters.isNotEmpty()) {
-                        putJsonObject("seasonPosters") { seasonPosters.forEach { (n, p) -> put(n.toString(), p) } }
-                    }
-                }
-            }
-
-            val trailers = details.obj("videos")?.array("results").orEmpty().mapNotNull { it as? JsonObject }
-                .filter { it.string("site") == "YouTube" && (it.string("type") == "Trailer" || it.string("type") == "Teaser") }
-                .sortedByDescending { if (it.string("type") == "Trailer") 1 else 0 }
-            if (trailers.isNotEmpty()) {
-                putJsonArray("trailers") {
-                    trailers.take(6).forEach { video ->
-                        addJsonObject {
-                            put("source", video.string("key"))
-                            put("key", video.string("key"))
-                            put("name", video.string("name") ?: "Trailer")
-                            put("type", video.string("type") ?: "Trailer")
-                            put("site", "YouTube")
-                            video.string("published_at")?.let { put("published_at", it) }
-                            put("official", video.boolean("official") ?: false)
-                        }
-                    }
-                }
-            }
-
-            if (isSeries) {
-                putJsonArray("videos") {
-                    seasons.forEach { episode ->
-                        val season = episode.int("season_number") ?: return@forEach
-                        val number = episode.int("episode_number") ?: return@forEach
-                        addJsonObject {
-                            put("id", "$baseId:$season:$number")
-                            put("title", episode.string("name") ?: "Episode $number")
-                            put("season", season)
-                            put("episode", number)
-                            episode.string("air_date")?.let { put("released", "${it}T00:00:00.000Z") }
-                            VortexApi.image(episode.string("still_path"), "w300")?.let { put("thumbnail", it) }
-                            episode.string("overview")?.takeIf(String::isNotBlank)?.let { put("overview", it) }
-                            episode.int("runtime")?.let { put("runtime", "$it min") }
-                            episode.double("vote_average")?.takeIf { it > 0 }?.let { put("rating", it.toString()) }
-                        }
-                    }
-                }
-            } else {
-                putJsonObject("behaviorHints") { put("defaultVideoId", "tmdb:$tmdbId") }
-            }
-
-            val recs = details.obj("recommendations")?.array("results").orEmpty()
-                .mapNotNull { it as? JsonObject }
-                .filter { (it.int("id") ?: 0) > 0 && !isTmdbJapaneseAnime(it) }
-                .take(12)
-            if (recs.isNotEmpty()) {
-                putJsonArray("moreLikeThis") {
-                    recs.forEach { rec ->
-                        val recId = rec.int("id") ?: return@forEach
-                        val recMediaType = rec.string("media_type")?.lowercase()
-                        val inferredType = when (recMediaType) {
-                            "tv" -> "series"
-                            "movie" -> "movie"
-                            else -> if (isSeries) "series" else "movie"
-                        }
-                        val recName = rec.string("title") ?: rec.string("name") ?: return@forEach
-                        addJsonObject {
-                            put("id", "tmdb:$recId")
-                            put("type", inferredType)
-                            put("name", recName)
-                            VortexApi.image(rec.string("poster_path"), "w342")?.let { put("poster", it) }
-                            VortexApi.image(rec.string("backdrop_path"), "w780")?.let { put("banner", it) }
-                            rec.string("overview")?.takeIf(String::isNotBlank)?.let { put("description", it) }
-                            (rec.string("release_date") ?: rec.string("first_air_date"))?.take(4)?.let { put("releaseInfo", it) }
-                            rec.rating()?.let { put("imdbRating", it) }
-                        }
-                    }
-                }
+            else -> {
+                val tmdbId = base.toIntOrNull() ?: error("Unsupported id: $id")
+                CinemetaApi.cachedImdbIdForTmdbId(tmdbId, cinemetaType)
+                    ?: TmdbService.tmdbToImdb(tmdbId, cinemetaType)
+                    ?: error("No IMDb match in Cinemeta for $id")
             }
         }
-        return buildJsonObject { put("meta", meta) }
+        val raw = CinemetaApi.meta(cinemetaType, imdbId)
+            ?: error("Cinemeta metadata unavailable for $cinemetaType/$imdbId")
+        return CinemetaApi.normalizeMetaResponse(raw, cinemetaType, requestedId = imdbId)
     }
-
-    private suspend fun seasonEpisodes(tmdbId: Int, details: JsonObject): List<JsonObject> {
-        val seasonNumbers = details.array("seasons").mapNotNull { (it as? JsonObject)?.int("season_number") }
-            .filter { it > 0 }
-            .ifEmpty { (1..(details.int("number_of_seasons") ?: 1)).toList() }
-        return coroutineScope {
-            seasonNumbers.chunked(12).flatMap { chunk ->
-                chunk.map { number ->
-                    async {
-                        runCatching { VortexApi.tmdb("tv/$tmdbId/season/$number") }
-                            .onFailure { log.w { "Season $number of $tmdbId failed: ${it.message}" } }
-                            .getOrNull()
-                            ?.array("episodes")
-                            .orEmpty()
-                            .mapNotNull { it as? JsonObject }
-                    }
-                }.awaitAll().flatten()
-            }
-        }
-    }
-
-    private fun bestLogo(details: JsonObject): String? {
-        val logos = details.obj("images")?.array("logos").orEmpty().mapNotNull { it as? JsonObject }
-        val logo = logos.firstOrNull { it.string("iso_639_1") == "en" } ?: logos.firstOrNull()
-        return VortexApi.image(logo?.string("file_path"), "w300")
-    }
-
-    private fun ageRating(details: JsonObject, isSeries: Boolean): String? =
-        if (isSeries) {
-            details.obj("content_ratings")?.array("results").orEmpty().mapNotNull { it as? JsonObject }
-                .firstOrNull { it.string("iso_3166_1") == "US" }?.string("rating")?.takeIf(String::isNotBlank)
-        } else {
-            details.obj("release_dates")?.array("results").orEmpty().mapNotNull { it as? JsonObject }
-                .firstOrNull { it.string("iso_3166_1") == "US" }
-                ?.array("release_dates").orEmpty().mapNotNull { (it as? JsonObject)?.string("certification") }
-                .firstOrNull(String::isNotBlank)
-        }
 
     fun instantStreamsFor(
         type: String?,
@@ -601,7 +442,9 @@ object VortexBuiltinAddon {
         val parts = id.split(':')
         return when {
             parts.first() == "tmdb" -> parts.getOrNull(1)?.toIntOrNull()
-            parts.first().startsWith("tt") -> TmdbService.ensureTmdbId(parts.first(), type)?.toIntOrNull()
+            parts.first().startsWith("tt", ignoreCase = true) ->
+                CinemetaApi.resolveTmdbIdFromImdb(parts.first(), type)
+                    ?: TmdbService.ensureTmdbId(parts.first(), type)?.toIntOrNull()
             else -> parts.first().toIntOrNull()
         }
     }

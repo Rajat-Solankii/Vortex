@@ -5,9 +5,7 @@ import com.rajatsolankii.vortex.core.time.CalendarMath
 import com.rajatsolankii.vortex.features.home.HomeContentMode
 import com.rajatsolankii.vortex.features.home.MetaPreview
 import com.rajatsolankii.vortex.features.vortex.AnilumosAnimeBackend
-import com.rajatsolankii.vortex.features.vortex.TmdbGenres
-import com.rajatsolankii.vortex.features.vortex.VortexApi
-import com.rajatsolankii.vortex.features.vortex.VortexBuiltinAddon
+import com.rajatsolankii.vortex.features.vortex.CinemetaApi
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
@@ -48,7 +46,7 @@ data class DiscoverBrowseState(
 
 /**
  * Backs the Discover page: a filterable grid for the current Home mode. Movies and Series come
- * from TMDB; Anime comes from AniList, called straight from the device.
+ * from Cinemeta v3; Anime comes from AniList, called straight from the device.
  */
 object DiscoverBrowseRepository {
     private val log = Logger.withTag("DiscoverBrowse")
@@ -107,7 +105,7 @@ object DiscoverBrowseRepository {
         _state.update { it.copy(isLoading = true, failed = false) }
         loadJob = scope.launch {
             val result = runCatching {
-                if (snapshot.mode.isAnime) animePage(snapshot, page) else tmdbPage(snapshot, page)
+                if (snapshot.mode.isAnime) animePage(snapshot, page) else cinemetaPage(snapshot, page)
             }.onFailure { log.w { "Discover page $page failed: ${it.message}" } }
             val items = result.getOrNull()
             if (items == null) {
@@ -150,62 +148,46 @@ object DiscoverBrowseRepository {
             if (mode.isAnime) {
                 aniListPage(search = null, genre = null, sort = listOf("POPULARITY_DESC"), year = null, page = page)
             } else {
-                tmdbPage(DiscoverBrowseState(mode = mode), page)
+                cinemetaPage(DiscoverBrowseState(mode = mode), page)
             }
         }.getOrDefault(emptyList())
         return items.randomOrNull()
     }
 
-    // ---- TMDB ---------------------------------------------------------------------------
+    // ---- Cinemeta -----------------------------------------------------------------------
 
-    private suspend fun tmdbPage(state: DiscoverBrowseState, page: Int): List<MetaPreview> {
+    private suspend fun cinemetaPage(state: DiscoverBrowseState, page: Int): List<MetaPreview> {
         val isSeries = state.mode == HomeContentMode.Series
         val type = if (isSeries) "series" else "movie"
-        val query = buildMap {
-            put("page", page.toString())
-            put("include_adult", "false")
-            put(
-                "sort_by",
-                when (state.sort) {
-                    DiscoverSort.Popularity -> "popularity.desc"
-                    DiscoverSort.TopRated -> "vote_average.desc"
-                    DiscoverSort.Newest -> if (isSeries) "first_air_date.desc" else "primary_release_date.desc"
-                },
-            )
-            when (state.sort) {
-                DiscoverSort.TopRated -> put("vote_count.gte", "300")
-                DiscoverSort.Newest -> {
-                    put("vote_count.gte", "20")
-                    val today = CalendarMath.today().isoString()
-                    put(if (isSeries) "first_air_date.lte" else "primary_release_date.lte", today)
+        val skip = (page - 1) * CinemetaApi.PAGE_SIZE
+        val normalizedGenre = CinemetaApi.normalizeGenre(state.genre, type)
+        val (catalogId, genreParam) = when (state.sort) {
+            DiscoverSort.Popularity -> "top" to normalizedGenre
+            DiscoverSort.TopRated -> "imdbRating" to normalizedGenre
+            DiscoverSort.Newest -> "year" to (state.year?.toString() ?: CalendarMath.currentYear().toString())
+        }
+        val raw = CinemetaApi.catalogOrThrow(type = type, catalogId = catalogId, genre = genreParam, skip = skip)
+        val filtered = raw.filter { item ->
+            if (CinemetaApi.isLikelyJapaneseAnime(item)) return@filter false
+            if (state.sort == DiscoverSort.Newest && normalizedGenre != null) {
+                if (CinemetaApi.itemGenres(item).none { it.equals(normalizedGenre, ignoreCase = true) }) {
+                    return@filter false
                 }
-                DiscoverSort.Popularity -> put("vote_count.gte", "20")
             }
-            state.genre?.let { TmdbGenres.idFor(type, it) }?.let { put("with_genres", it.toString()) }
-            state.year?.let { put(if (isSeries) "first_air_date_year" else "primary_release_year", it.toString()) }
+            if (state.sort != DiscoverSort.Newest && state.year != null) {
+                val releaseYear = item.str("releaseInfo")?.take(4)?.toIntOrNull()
+                    ?: item.str("year")?.take(4)?.toIntOrNull()
+                    ?: item.str("released")?.take(4)?.toIntOrNull()
+                if (releaseYear != state.year) return@filter false
+            }
+            true
         }
-        val response = VortexApi.tmdb(if (isSeries) "discover/tv" else "discover/movie", query)
-        val genreNames = TmdbGenres.forType(type)
-        return (response["results"] as? JsonArray).orEmpty().mapNotNull { element ->
-            val item = element as? JsonObject ?: return@mapNotNull null
-            if (VortexBuiltinAddon.isTmdbJapaneseAnime(item)) return@mapNotNull null
-            val id = item.int("id") ?: return@mapNotNull null
-            val poster = VortexApi.image(item.str("poster_path"), "w342") ?: return@mapNotNull null
-            val date = item.str("release_date") ?: item.str("first_air_date")
-            MetaPreview(
-                id = "tmdb:$id",
-                type = type,
-                name = item.str("title") ?: item.str("name") ?: return@mapNotNull null,
-                poster = poster,
-                banner = VortexApi.image(item.str("backdrop_path"), "w780"),
-                description = item.str("overview"),
-                releaseInfo = date?.take(4),
-                rawReleaseDate = date,
-                imdbRating = item.double("vote_average")?.takeIf { it > 0 }?.let { formatRating(it) },
-                genres = (item["genre_ids"] as? JsonArray).orEmpty()
-                    .mapNotNull { (it as? JsonPrimitive)?.intOrNull?.let(genreNames::get) },
-            )
+        val ordered = if (state.sort == DiscoverSort.TopRated) {
+            filtered.sortedByDescending { CinemetaApi.itemRatingDouble(it) ?: -1.0 }
+        } else {
+            filtered
         }
+        return ordered.mapNotNull { CinemetaApi.toMetaPreview(it, type) }
     }
 
     // ---- AniList ------------------------------------------------------------------------

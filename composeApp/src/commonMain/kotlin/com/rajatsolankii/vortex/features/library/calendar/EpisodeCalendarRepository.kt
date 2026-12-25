@@ -8,8 +8,7 @@ import com.rajatsolankii.vortex.features.library.LibraryItem
 import com.rajatsolankii.vortex.features.library.LibraryRepository
 import com.rajatsolankii.vortex.features.tmdb.TmdbService
 import com.rajatsolankii.vortex.features.vortex.AnilumosAnimeBackend
-import com.rajatsolankii.vortex.features.vortex.VortexApi
-import com.rajatsolankii.vortex.features.vortex.VortexBuiltinAddon
+import com.rajatsolankii.vortex.features.vortex.CinemetaApi
 import com.rajatsolankii.vortex.features.watchprogress.CurrentDateProvider
 import kotlinx.coroutines.async
 import kotlinx.coroutines.awaitAll
@@ -41,15 +40,14 @@ data class CalendarEntry(
 )
 
 /**
- * Data for the episode calendar. Movies and Series come from TMDB; Anime comes from AniList's
- * airing schedule, called straight from the device. "Explore" is everything; "My List" is only
- * titles in the viewer's library.
+ * Data for the episode calendar. Movies and Series come from Cinemeta v3; Anime comes from
+ * AniList's airing schedule, called straight from the device. "Explore" is everything;
+ * "My List" is only titles in the viewer's library.
  */
 object EpisodeCalendarRepository {
     private val log = Logger.withTag("EpisodeCalendar")
     private val lock = Mutex()
     private val cache = HashMap<String, List<CalendarEntry>>()
-    private val seasonCache = HashMap<String, List<JsonObject>>()
 
     /** Minutes the phone's clock is ahead of UTC. */
     fun utcOffsetMinutes(): Int {
@@ -153,53 +151,40 @@ object EpisodeCalendarRepository {
     private fun libraryAnilistIds(): List<Int> =
         LibraryRepository.uiState.value.items.mapNotNull { AnilumosAnimeBackend.parseAnilistId(it.id) }.distinct()
 
-    // ---- TMDB: everything airing --------------------------------------------------------
+    // ---- Cinemeta: recent releases in range ---------------------------------------------
 
     private suspend fun exploreEntries(mode: HomeContentMode, start: SimpleDate, end: SimpleDate): List<CalendarEntry> {
         val isSeries = mode == HomeContentMode.Series
-        val days = generateSequence(start) { it.plusDays(1) }.takeWhile { it <= end }.toList()
+        val type = if (isSeries) "series" else "movie"
+        val years = (start.year..end.year).distinct()
         return coroutineScope {
-            days.map { day ->
+            years.map { year ->
                 async {
-                    val query = buildMap {
-                        put("sort_by", "popularity.desc")
-                        put("page", "1")
-                        put("include_adult", "false")
-                        if (isSeries) {
-                            put("air_date.gte", day.isoString())
-                            put("air_date.lte", day.isoString())
-                            put("vote_count.gte", "5")
-                        } else {
-                            put("primary_release_date.gte", day.isoString())
-                            put("primary_release_date.lte", day.isoString())
-                            put("with_release_type", "2|3|4")
+                    CinemetaApi.catalog(type = type, catalogId = "year", genre = year.toString(), skip = 0)
+                        .mapNotNull { item ->
+                            if (CinemetaApi.isLikelyJapaneseAnime(item)) return@mapNotNull null
+                            val imdbId = CinemetaApi.itemImdbId(item) ?: return@mapNotNull null
+                            val name = item.str("name") ?: return@mapNotNull null
+                            val poster = item.str("poster") ?: return@mapNotNull null
+                            val date = SimpleDate.parseIso(item.str("released")?.take(10)) ?: return@mapNotNull null
+                            if (date < start || date > end) return@mapNotNull null
+                            CalendarEntry(
+                                date = date,
+                                title = name,
+                                poster = poster,
+                                season = null,
+                                episode = null,
+                                time = null,
+                                sortMinutes = 0,
+                                preview = MetaPreview(id = imdbId, type = type, name = name, poster = poster),
+                            )
                         }
-                    }
-                    val results = runCatching { VortexApi.tmdb(if (isSeries) "discover/tv" else "discover/movie", query) }
-                        .getOrNull()?.get("results") as? JsonArray
-                    results.orEmpty().mapNotNull { element ->
-                        val item = element as? JsonObject ?: return@mapNotNull null
-                        if (VortexBuiltinAddon.isTmdbJapaneseAnime(item)) return@mapNotNull null
-                        val id = item.int("id") ?: return@mapNotNull null
-                        val name = item.str("name") ?: item.str("title") ?: return@mapNotNull null
-                        val poster = VortexApi.image(item.str("poster_path"), "w342") ?: return@mapNotNull null
-                        CalendarEntry(
-                            date = day,
-                            title = name,
-                            poster = poster,
-                            season = null,
-                            episode = null,
-                            time = null,
-                            sortMinutes = 0,
-                            preview = MetaPreview(id = "tmdb:$id", type = if (isSeries) "series" else "movie", name = name, poster = poster),
-                        )
-                    }
                 }
-            }.awaitAll().flatten()
+            }.awaitAll().flatten().distinctBy { "${it.preview.id}:${it.date}" }
         }
     }
 
-    // ---- TMDB: the viewer's library -----------------------------------------------------
+    // ---- Cinemeta: the viewer's library -------------------------------------------------
 
     private suspend fun libraryEntries(mode: HomeContentMode, start: SimpleDate, end: SimpleDate): List<CalendarEntry> {
         val wantSeries = mode == HomeContentMode.Series
@@ -222,51 +207,39 @@ object EpisodeCalendarRepository {
         end: SimpleDate,
     ): List<CalendarEntry> {
         val type = if (isSeries) "series" else "movie"
-        val tmdbId = when {
-            item.id.startsWith("tmdb:") -> item.id.removePrefix("tmdb:").substringBefore(':').toIntOrNull()
-            item.id.startsWith("tt") -> TmdbService.ensureTmdbId(item.id.substringBefore(':'), type)?.toIntOrNull()
-            else -> item.id.toIntOrNull()
+        val imdbId = when {
+            item.id.startsWith("tt", ignoreCase = true) -> item.id.substringBefore(':')
+            item.id.startsWith("tmdb:") -> {
+                val tmdbId = item.id.removePrefix("tmdb:").substringBefore(':').toIntOrNull() ?: return emptyList()
+                CinemetaApi.cachedImdbIdForTmdbId(tmdbId, type) ?: TmdbService.tmdbToImdb(tmdbId, type)
+            }
+            else -> item.id.toIntOrNull()?.let { tmdbId ->
+                CinemetaApi.cachedImdbIdForTmdbId(tmdbId, type) ?: TmdbService.tmdbToImdb(tmdbId, type)
+            }
         } ?: return emptyList()
+        val meta = CinemetaApi.meta(type, imdbId) ?: return emptyList()
         val preview = MetaPreview(id = item.id, type = type, name = item.name, poster = item.poster)
         if (!isSeries) {
-            val details = VortexApi.tmdb("movie/$tmdbId")
-            val date = SimpleDate.parseIso(details.str("release_date")) ?: return emptyList()
+            val date = SimpleDate.parseIso(meta.str("released")?.take(10)) ?: return emptyList()
             if (date < start || date > end) return emptyList()
             return listOf(CalendarEntry(date, item.name, item.poster, null, null, null, 0, preview))
         }
-        val episodes = seasonEpisodes(tmdbId)
-        return episodes.mapNotNull { episode ->
-            val date = SimpleDate.parseIso(episode.str("air_date")) ?: return@mapNotNull null
+        val videos = (meta["videos"] as? JsonArray).orEmpty().mapNotNull { it as? JsonObject }
+        return videos.mapNotNull { episode ->
+            val rawDate = (episode.str("released") ?: episode.str("firstAired"))?.take(10)
+            val date = SimpleDate.parseIso(rawDate) ?: return@mapNotNull null
             if (date < start || date > end) return@mapNotNull null
             CalendarEntry(
                 date = date,
                 title = item.name,
                 poster = item.poster,
-                season = episode.int("season_number"),
-                episode = episode.int("episode_number"),
+                season = episode.int("season"),
+                episode = episode.int("episode") ?: episode.int("number"),
                 time = null,
                 sortMinutes = 0,
                 preview = preview,
             )
         }
-    }
-
-    /** Episodes of the show's latest and upcoming seasons, cached per show. */
-    private suspend fun seasonEpisodes(tmdbId: Int): List<JsonObject> {
-        val key = tmdbId.toString()
-        lock.withLock { seasonCache[key] }?.let { return it }
-        val details = VortexApi.tmdb("tv/$tmdbId")
-        val seasons = listOfNotNull(
-            (details["last_episode_to_air"] as? JsonObject)?.int("season_number"),
-            (details["next_episode_to_air"] as? JsonObject)?.int("season_number"),
-        ).distinct()
-        val episodes = seasons.flatMap { season ->
-            runCatching { VortexApi.tmdb("tv/$tmdbId/season/$season") }.getOrNull()
-                ?.get("episodes")?.let { it as? JsonArray }.orEmpty()
-                .mapNotNull { it as? JsonObject }
-        }
-        lock.withLock { seasonCache[key] = episodes }
-        return episodes
     }
 
     private fun formatTime(minuteOfDay: Int): String {
