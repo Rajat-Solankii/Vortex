@@ -54,7 +54,7 @@ import com.rajatsolankii.vortex.features.home.components.HomeTop10Section
 import com.rajatsolankii.vortex.features.home.components.PosterRatingRow
 import com.rajatsolankii.vortex.features.home.components.ShowcaseSectionHeader
 import com.rajatsolankii.vortex.features.manga.MangaDiscoveryBackend
-import com.rajatsolankii.vortex.features.vortex.AnilumosAnimeBackend
+import com.rajatsolankii.vortex.features.vortex.VortexAnimeBackend
 import com.rajatsolankii.vortex.features.vortex.CinemetaApi
 import com.rajatsolankii.vortex.features.vortex.VortexBuiltinAddon
 import com.rajatsolankii.vortex.generated.resources.*
@@ -66,7 +66,13 @@ import org.jetbrains.compose.resources.stringResource
 internal fun homeGenresFor(mode: HomeContentMode): List<String> = when (mode) {
     HomeContentMode.Movies -> CinemetaApi.MOVIE_GENRES
     HomeContentMode.Series -> CinemetaApi.SERIES_GENRES
-    HomeContentMode.Anime -> AnilumosAnimeBackend.GENRES.filterNot { it == "Ecchi" }
+    HomeContentMode.Anime -> {
+        if (com.rajatsolankii.vortex.features.settings.ContentFilterSettings.isHidingAdultContent()) {
+            VortexAnimeBackend.GENRES.filterNot { it == "Ecchi" }
+        } else {
+            VortexAnimeBackend.GENRES
+        }
+    }
     HomeContentMode.Manga -> MangaDiscoveryBackend.GENRES
 }
 

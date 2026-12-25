@@ -59,7 +59,7 @@ import com.rajatsolankii.vortex.features.taste.TasteAnime
 import com.rajatsolankii.vortex.features.taste.TastePick
 import com.rajatsolankii.vortex.features.taste.TasteProfile
 import com.rajatsolankii.vortex.features.taste.TasteTmdb
-import com.rajatsolankii.vortex.features.vortex.AnilumosAnimeBackend
+import com.rajatsolankii.vortex.features.vortex.VortexAnimeBackend
 import com.rajatsolankii.vortex.features.vortex.CinemetaApi
 import kotlinx.coroutines.async
 import kotlinx.coroutines.awaitAll
@@ -355,7 +355,7 @@ internal object HomeRecommendationCache {
         }
         val genres = (item["genres"] as? JsonArray).orEmpty()
             .mapNotNull { (it as? JsonPrimitive)?.contentOrNull }
-        AnilumosAnimeBackend.rememberAniListSummary(item)
+        VortexAnimeBackend.rememberAniListSummary(item)
         return MetaPreview(
             id = "anilist:$id",
             type = if (format == "MOVIE" && (episodes == null || episodes <= 1)) "movie" else "series",

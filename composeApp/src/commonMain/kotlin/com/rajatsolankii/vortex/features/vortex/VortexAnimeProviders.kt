@@ -30,7 +30,7 @@ import kotlin.time.TimeMark
 import kotlin.time.TimeSource
 
 /**
- * Metadata describing an anime streaming server imported from AniLumos.
+ * Metadata describing an anime streaming server imported from Vortex Anime.
  *
  * [declaredLanguage] keeps non-English servers (Spanish, Hindi) visible in the server picker
  * while excluding them from automatic English/sub/dub fallback races.
@@ -45,6 +45,7 @@ internal data class AnimeServerDef(
     val tier: Tier = Tier.STANDARD,
     val supportsMultiQuality: Boolean = streamType == "hls" || streamType == "dash",
     val maxQualityHeight: Int = 1080,
+    val adultOnly: Boolean = false,
 ) {
     enum class Tier(val priorMs: Double, val priorSuccess: Double) {
         FAST(1_100.0, 0.88),
@@ -54,18 +55,18 @@ internal data class AnimeServerDef(
 
     val isAutoEligible: Boolean get() = declaredLanguage == null
     fun descriptorUrl(anilistId: Int, episode: Int): String =
-        "anilumos://$provider/$anilistId/${episode.coerceAtLeast(1)}/$audio"
+        "vortexanime://$provider/$anilistId/${episode.coerceAtLeast(1)}/$audio"
 }
 
 /**
- * Registry of all AniLumos anime servers integrated natively in KMP `commonMain`.
+ * Registry of all Vortex anime servers integrated natively in KMP `commonMain`.
  *
  * Preserves the original 6 Vortex Anime Server descriptors & display names for full backwards
  * compatibility with saved downloads and favorites, while adding Miruro's full catalog API
  * (all 9 native HLS servers behind a single shared request), KickAssAnime, Zoko, AnimeOnsen,
  * AniZone, AnimeGG, AniNeko, AnimeKai, AnimeAV1 (Spanish), and AnimeDekho (Hindi).
  */
-internal object AnilumosServerRegistry {
+internal object VortexAnimeServerRegistry {
     val ALL: List<AnimeServerDef> = listOf(
         // Original Vortex servers (kept first with stable names & URLs)
         AnimeServerDef("vortex2", "multi", "Vortex Anime Server 1 · Multi-Language", "Vortex movie Server 2 · Multi-language audio HLS", tier = AnimeServerDef.Tier.FAST),
@@ -95,7 +96,7 @@ internal object AnilumosServerRegistry {
         AnimeServerDef("knob", "sub", "Miruro · Knob (Sub)", "Miruro AniWaves · Hard-sub HLS", tier = AnimeServerDef.Tier.FAST),
         AnimeServerDef("knob", "dub", "Miruro · Knob (Dub)", "Miruro AniWaves · English Dub HLS", tier = AnimeServerDef.Tier.FAST),
 
-        // Direct HTTP Anivexa-compatible providers from AniLumos
+        // Direct HTTP Anivexa-compatible providers from Vortex Anime
         AnimeServerDef("kaa", "sub", "KickAssAnime (Sub)", "KickAssAnime CDN · Subtitled HLS + WebVTT", tier = AnimeServerDef.Tier.FAST),
         AnimeServerDef("kaa", "dub", "KickAssAnime (Dub)", "KickAssAnime CDN · English Dub HLS", tier = AnimeServerDef.Tier.FAST),
         AnimeServerDef("animekai", "sub", "AnimeKai (Sub)", "AnimeKai · Subtitled HLS + WebVTT", tier = AnimeServerDef.Tier.STANDARD),
@@ -106,7 +107,7 @@ internal object AnilumosServerRegistry {
         AnimeServerDef("animegg", "dub", "AnimeGG (Dub)", "AnimeGG · English Dub HLS/MP4", tier = AnimeServerDef.Tier.STANDARD),
         AnimeServerDef("anineko", "sub", "AniNeko (Sub)", "AniNeko · Subtitled HLS + WebVTT", tier = AnimeServerDef.Tier.STANDARD),
         AnimeServerDef("anineko", "dub", "AniNeko (Dub)", "AniNeko · English Dub HLS", tier = AnimeServerDef.Tier.STANDARD),
-        // Zoko stays in SLOW tier: fast catalogue and single fixed-1080p rendition (AniLumos degradedFastProviders).
+        // Zoko stays in SLOW tier: fast catalogue and single fixed-1080p rendition (Vortex Anime degradedFastProviders).
         AnimeServerDef("zoko", "sub", "Zoko (Sub)", "Zoko · Subtitled HLS + WebVTT & OP/ED skip", tier = AnimeServerDef.Tier.SLOW, supportsMultiQuality = false, maxQualityHeight = 1080),
         AnimeServerDef("zoko", "dub", "Zoko (Dub)", "Zoko · English Dub HLS + WebVTT", tier = AnimeServerDef.Tier.SLOW, supportsMultiQuality = false, maxQualityHeight = 1080),
 
@@ -114,22 +115,80 @@ internal object AnilumosServerRegistry {
         AnimeServerDef("animeav1", "sub", "AnimeAV1 (Español · Sub)", "AnimeAV1 · Spanish subtitles (VOE HLS)", declaredLanguage = "Spanish", tier = AnimeServerDef.Tier.STANDARD),
         AnimeServerDef("animeav1", "dub", "AnimeAV1 (Español · Dub)", "AnimeAV1 · Latino Spanish dub (VOE HLS)", declaredLanguage = "Spanish", tier = AnimeServerDef.Tier.STANDARD),
         AnimeServerDef("animedekho", "dub", "AnimeDekho (Hindi)", "AnimeDekho · Hindi / Multi-audio", declaredLanguage = "Hindi", tier = AnimeServerDef.Tier.SLOW),
+
+        // Adult-only servers: hidden & never queried while "Hide adult content" is ON.
+        AnimeServerDef(
+            provider = "hentaiplay",
+            audio = "sub",
+            displayName = "Backup Server 1 (Sub)",
+            description = "Backup Server 1 · Direct HD MP4",
+            streamType = "mp4",
+            tier = AnimeServerDef.Tier.STANDARD,
+            supportsMultiQuality = false,
+            maxQualityHeight = 720,
+            adultOnly = true,
+        ),
+        AnimeServerDef(
+            provider = "hentaigasm",
+            audio = "sub",
+            displayName = "Backup Server 2 (Sub)",
+            description = "Backup Server 2 · Uncensored Direct MP4",
+            streamType = "mp4",
+            tier = AnimeServerDef.Tier.STANDARD,
+            supportsMultiQuality = false,
+            maxQualityHeight = 720,
+            adultOnly = true,
+        ),
+        AnimeServerDef(
+            provider = "watchhentai",
+            audio = "sub",
+            displayName = "Backup Server 3 (Sub)",
+            description = "Backup Server 3 · Direct HD MP4",
+            streamType = "mp4",
+            tier = AnimeServerDef.Tier.STANDARD,
+            supportsMultiQuality = false,
+            maxQualityHeight = 720,
+            adultOnly = true,
+        ),
+        // HStream (ported from Vortex Anime): sitemap matching, 5 mirrors with live Range probe, H.264 MP4 + English WebVTT.
+        AnimeServerDef(
+            provider = "hstream",
+            audio = "sub",
+            displayName = "Backup Server 4 (Sub)",
+            description = "Backup Server 4 · Direct HD MP4 + Subs",
+            streamType = "mp4",
+            tier = AnimeServerDef.Tier.FAST,
+            supportsMultiQuality = false,
+            maxQualityHeight = 720,
+            adultOnly = true,
+        ),
     )
 
     val MIRURO_PROVIDERS: Set<String> = setOf("bee", "sun", "pewe", "hop", "ally", "kiwi", "moo", "bonk", "knob")
+    val ADULT_ONLY_PROVIDERS: Set<String> = ALL.filter { it.adultOnly }.mapTo(HashSet()) { it.provider }
+
+    fun visibleServers(
+        hideAdult: Boolean = com.rajatsolankii.vortex.features.settings.ContentFilterSettings.isHidingAdultContent(),
+        preferAdultFirst: Boolean = false,
+    ): List<AnimeServerDef> {
+        val filtered = if (hideAdult) ALL.filterNot { it.adultOnly } else ALL
+        if (!preferAdultFirst || hideAdult) return filtered
+        val (adult, rest) = filtered.partition { it.adultOnly }
+        return adult + rest
+    }
 
     private val byKey: Map<String, AnimeServerDef> = ALL.associateBy { "${it.provider}:${it.audio}" }
     private val firstByProvider: Map<String, AnimeServerDef> = ALL.groupBy { it.provider }.mapValues { it.value.first() }
 
-    /** Returns true if any stream in [streams] is an AniLumos anime server descriptor. */
+    /** Returns true if any stream in [streams] is an Vortex Anime anime server descriptor. */
     fun hasAnimeStreams(streams: List<com.rajatsolankii.vortex.features.streams.StreamItem>): Boolean =
-        streams.any { AnilumosAnimeBackend.isAnilumosStreamUrl(it.playableDirectUrl) }
+        streams.any { VortexAnimeBackend.isAnimeStreamUrl(it.playableDirectUrl) }
 
     /** Classifies an anime stream into `"sub"`, `"dub"`, or `"multi"` (appears in both tabs). */
     fun audioBucketOf(stream: com.rajatsolankii.vortex.features.streams.StreamItem): String {
         val url = stream.playableDirectUrl.orEmpty()
-        if (!AnilumosAnimeBackend.isAnilumosStreamUrl(url)) return "multi"
-        val spec = AnilumosAnimeBackend.parseStreamUrl(url) ?: return "sub"
+        if (!VortexAnimeBackend.isAnimeStreamUrl(url)) return "multi"
+        val spec = VortexAnimeBackend.parseStreamUrl(url) ?: return "sub"
         return when {
             spec.provider == "vortex2" || url.trimEnd('/').endsWith("/multi", ignoreCase = true) -> "multi"
             spec.audio.equals("dub", ignoreCase = true) -> "dub"
@@ -140,7 +199,7 @@ internal object AnilumosServerRegistry {
     /** Clean short label for anime server chips, avoiding repeated "(Sub)" / "(Dub)" clutter inside a filtered tab. */
     fun compactLabelFor(stream: com.rajatsolankii.vortex.features.streams.StreamItem): String {
         val url = stream.playableDirectUrl
-        val spec = AnilumosAnimeBackend.parseStreamUrl(url) ?: return stream.name ?: stream.streamLabel
+        val spec = VortexAnimeBackend.parseStreamUrl(url) ?: return stream.name ?: stream.streamLabel
         return when (spec.provider) {
             "vortex2" -> "Vortex 1 · Multi"
             "anipm" -> "Ani.pm"
@@ -165,6 +224,10 @@ internal object AnilumosServerRegistry {
             "zoko" -> "Zoko"
             "animeav1" -> "AnimeAV1 · ES"
             "animedekho" -> "AnimeDekho · HI"
+            "hentaiplay" -> "Backup Server 1"
+            "hentaigasm" -> "Backup Server 2"
+            "watchhentai" -> "Backup Server 3"
+            "hstream" -> "Backup Server 4"
             else -> stream.name ?: stream.streamLabel
         }
     }
@@ -197,7 +260,7 @@ internal object AnilumosServerRegistry {
         return streams.withIndex().sortedWith(
             compareBy<IndexedValue<com.rajatsolankii.vortex.features.streams.StreamItem>>(
                 { (_, stream) ->
-                    val spec = AnilumosAnimeBackend.parseStreamUrl(stream.playableDirectUrl) ?: return@compareBy 1
+                    val spec = VortexAnimeBackend.parseStreamUrl(stream.playableDirectUrl) ?: return@compareBy 1
                     val def = find(spec.provider, spec.audio) ?: return@compareBy 1
                     if (targetHeight >= 1080) {
                         when {
@@ -214,7 +277,7 @@ internal object AnilumosServerRegistry {
                     }
                 },
                 { (_, stream) ->
-                    val spec = AnilumosAnimeBackend.parseStreamUrl(stream.playableDirectUrl)
+                    val spec = VortexAnimeBackend.parseStreamUrl(stream.playableDirectUrl)
                         ?: return@compareBy Int.MAX_VALUE
                     AnimeProviderOptimizer.expectedWaitMs(spec.provider).toInt()
                 },
@@ -234,7 +297,7 @@ internal object AnilumosServerRegistry {
 }
 
 /**
- * Adaptive per-provider latency & failure-cooldown optimizer modeled on AniLumos's
+ * Adaptive per-provider latency & failure-cooldown optimizer modeled on Vortex Anime's
  * `ProviderSpeed` + `SourceFailureCooldowns`.
  *
  * - Tracks exponential moving averages (EMA) for resolve latency & success rate.
@@ -280,7 +343,7 @@ internal object AnimeProviderOptimizer {
         val key = provider.lowercase()
         val epKey = "$key:$anilistId:$episode:${audio.lowercase()}"
         synchronized(lock) {
-            val tier = AnilumosServerRegistry.tierFor(key)
+            val tier = VortexAnimeServerRegistry.tierFor(key)
             val prev = statsByProvider[key] ?: ProviderStats(
                 resolveMs = tier.priorMs,
                 success = tier.priorSuccess,
@@ -350,7 +413,7 @@ internal object AnimeProviderOptimizer {
     fun expectedWaitMs(provider: String): Double {
         val key = provider.lowercase()
         return synchronized(lock) {
-            val s = statsByProvider[key] ?: return@synchronized AnilumosServerRegistry.tierFor(key).let {
+            val s = statsByProvider[key] ?: return@synchronized VortexAnimeServerRegistry.tierFor(key).let {
                 it.priorMs + (1.0 - it.priorSuccess) * FAILURE_COST_MS
             }
             s.resolveMs + (1.0 - s.success) * FAILURE_COST_MS
@@ -367,14 +430,25 @@ internal object AnimeProviderOptimizer {
         episode: Int,
         preferDub: Boolean,
         nowMs: Long = CalendarMath.nowMillis(),
+        hideAdult: Boolean = com.rajatsolankii.vortex.features.settings.ContentFilterSettings.isHidingAdultContent(),
+        preferHentaiPlay: Boolean = false,
     ): List<AnimeServerDef> {
-        val eligible = candidates.filter { it.isAutoEligible }
+        val eligible = candidates.filter { it.isAutoEligible && (!hideAdult || !it.adultOnly) }
         val healthy = eligible.filterNot { isCooling(it.provider, anilistId, episode, it.audio, nowMs) }
             .ifEmpty { eligible }
-        // Keep vortex2 (multi-language) ahead, then sort by audio preference & expected wait.
-        return healthy.sortedWith(
+        // Keep adult backup servers ahead for adult Hentai-category titles (when Hide adult content is OFF
+        // and Dub wasn't requested); otherwise keep vortex2 (multi-language) ahead.
+        // Interleave independent backend families (Vortex Anime providerAttemptOrder style) so two
+        // aliases from the same upstream (e.g. Miruro) never occupy adjacent fallback slots.
+        val sorted = healthy.sortedWith(
             compareBy<AnimeServerDef>(
-                { if (it.provider == "vortex2") 0 else 1 },
+                {
+                    when {
+                        preferHentaiPlay && !hideAdult && !preferDub && it.adultOnly -> 0
+                        it.provider == "vortex2" -> 1
+                        else -> 2
+                    }
+                },
                 {
                     when {
                         it.audio == "multi" -> 0
@@ -386,7 +460,26 @@ internal object AnimeProviderOptimizer {
                 { expectedWaitMs(it.provider) },
             ),
         )
+        return interleaveByBackendFamily(sorted)
     }
+
+    internal fun interleaveByBackendFamily(ordered: List<AnimeServerDef>): List<AnimeServerDef> {
+        if (ordered.size <= 2) return ordered
+        val remaining = ordered.toMutableList()
+        val result = ArrayList<AnimeServerDef>(ordered.size)
+        var lastFamily: String? = null
+        while (remaining.isNotEmpty()) {
+            val nextIdx = remaining.indexOfFirst { backendFamilyOf(it.provider) != lastFamily }
+                .takeIf { it >= 0 } ?: 0
+            val chosen = remaining.removeAt(nextIdx)
+            result += chosen
+            lastFamily = backendFamilyOf(chosen.provider)
+        }
+        return result
+    }
+
+    private fun backendFamilyOf(provider: String): String =
+        if (provider in VortexAnimeServerRegistry.MIRURO_PROVIDERS) "miruro" else provider
 
     internal fun resetForTest() {
         synchronized(lock) {
@@ -396,9 +489,9 @@ internal object AnimeProviderOptimizer {
     }
 }
 
-/** Shared HTTP / matching / caching helpers for AniLumos pure-HTTP providers. */
-internal object AnilumosHttpProviders {
-    private val log = Logger.withTag("AnilumosProviders")
+/** Shared HTTP / matching / caching helpers for Vortex Anime pure-HTTP providers. */
+internal object VortexAnimeHttpProviders {
+    private val log = Logger.withTag("VortexAnimeProviders")
     private val json = Json { ignoreUnknownKeys = true; isLenient = true }
     private val clock = TimeSource.Monotonic
     private val lock = SynchronizedObject()
@@ -449,16 +542,25 @@ internal object AnilumosHttpProviders {
     private var kaiMirrorCursor = 0
     private val KAI_MIRRORS = listOf("https://www3.anikai.cc", "https://www1.anikai.cc", "https://www2.anikai.cc")
 
+    private val hentaiPlayEpisodesCache = LinkedHashMap<Int, CachedValue<Map<Int, String>>>()
+    private val hentaiGasmEpisodesCache = LinkedHashMap<Int, CachedValue<Map<Int, String>>>()
+    private val watchHentaiEpisodesCache = LinkedHashMap<Int, CachedValue<Map<Int, String>>>()
+    private val hstreamCatalogueCache = LinkedHashMap<String, CachedValue<Map<String, List<Int>>>>()
+    private val hstreamSlugCache = LinkedHashMap<Int, CachedValue<String>>()
+
+    fun hasMiruroPlayCache(anilistId: Int, episode: Int): Boolean =
+        getCached(miruroPlayCache, "$anilistId:$episode", PLAY_CACHE_TTL_MS) != null
+
     suspend fun resolve(
-        spec: AnilumosAnimeBackend.AnilumosStreamSpec,
+        spec: VortexAnimeBackend.AnimeStreamSpec,
         descriptorUrl: String,
     ): VortexExtractedMedia? {
         val provider = spec.provider.lowercase()
-        val display = AnilumosServerRegistry.displayNameFor(provider, spec.audio) ?: provider
+        val display = VortexAnimeServerRegistry.displayNameFor(provider, spec.audio) ?: provider
         return when {
             provider == "yenime" ->
                 resolveYenime(spec.anilistId, spec.episode, spec.audio, descriptorUrl, display)
-            provider in AnilumosServerRegistry.MIRURO_PROVIDERS ->
+            provider in VortexAnimeServerRegistry.MIRURO_PROVIDERS ->
                 resolveMiruro(spec.anilistId, spec.episode, provider, spec.audio, descriptorUrl, display)
             provider == "kaa" ->
                 resolveKickAssAnime(spec.anilistId, spec.episode, spec.audio, descriptorUrl, display)
@@ -478,6 +580,14 @@ internal object AnilumosHttpProviders {
                 resolveAnimeAv1(spec.anilistId, spec.episode, spec.audio, descriptorUrl, display)
             provider == "animedekho" ->
                 resolveAnimeDekho(spec.anilistId, spec.episode, descriptorUrl, display)
+            provider == "hentaiplay" ->
+                resolveHentaiPlay(spec.anilistId, spec.episode, descriptorUrl, display)
+            provider == "hentaigasm" ->
+                resolveHentaiGasm(spec.anilistId, spec.episode, descriptorUrl, display)
+            provider == "watchhentai" ->
+                resolveWatchHentai(spec.anilistId, spec.episode, descriptorUrl, display)
+            provider == "hstream" ->
+                resolveHStream(spec.anilistId, spec.episode, descriptorUrl, display)
             else -> null
         }
     }
@@ -494,7 +604,7 @@ internal object AnilumosHttpProviders {
         descriptorUrl: String,
         displayName: String,
     ): VortexExtractedMedia? = withTimeoutOrNull(TIMEOUT_MS) {
-        val malId = AnilumosAnimeBackend.resolveMalId(anilistId) ?: return@withTimeoutOrNull null
+        val malId = VortexAnimeBackend.resolveMalId(anilistId) ?: return@withTimeoutOrNull null
         val cacheKey = "$malId:$episode"
         val playObj = getCached(yenimePlayCache, cacheKey, YENIME_PLAY_CACHE_TTL_MS) ?: run {
             val fetched = getJson(
@@ -510,7 +620,7 @@ internal object AnilumosHttpProviders {
         }
 
         parseYenimeSkipWindow(playObj)?.let { window ->
-            AnilumosAnimeBackend.rememberSkipWindow(anilistId, episode, window)
+            VortexAnimeBackend.rememberSkipWindow(anilistId, episode, window)
         }
 
         val media = parseYenimePlay(playObj, audio, descriptorUrl, displayName)
@@ -518,7 +628,7 @@ internal object AnilumosHttpProviders {
         media
     }
 
-    internal fun parseYenimeSkipWindow(play: JsonObject): AnilumosAnimeBackend.AnilumosSkipWindow? {
+    internal fun parseYenimeSkipWindow(play: JsonObject): VortexAnimeBackend.AnimeSkipWindow? {
         fun validRange(obj: JsonObject?): Pair<Double, Double>? {
             val start = obj?.dbl("start") ?: return null
             val end = obj.dbl("end") ?: return null
@@ -527,7 +637,7 @@ internal object AnilumosHttpProviders {
         val intro = validRange(play.obj("intro"))
         val outro = validRange(play.obj("outro"))
         if (intro == null && outro == null) return null
-        return AnilumosAnimeBackend.AnilumosSkipWindow(
+        return VortexAnimeBackend.AnimeSkipWindow(
             introStart = intro?.first,
             introEnd = intro?.second,
             outroStart = outro?.first,
@@ -744,7 +854,7 @@ internal object AnilumosHttpProviders {
 
     // ---- KickAssAnime (JSON API -> krussdomi HLS) ----------------------------------------
 
-    private const val KAA_BASE = "https://kaa.lt"
+    private const val KAA_BASE = "https://kaa.al"
     private const val KAA_PLAYER_ORIGIN = "https://krussdomi.com"
     private const val KAA_HLS_BASE = "https://hls.krussdomi.com/manifest"
 
@@ -757,7 +867,7 @@ internal object AnilumosHttpProviders {
     ): VortexExtractedMedia? = withTimeoutOrNull(TIMEOUT_MS) {
         val show = synchronized(lock) { kaaShowCache[anilistId] } ?: run {
             if (isMissed("kaa:$anilistId")) return@withTimeoutOrNull null
-            val titles = AnilumosAnimeBackend.resolveTitleCandidates(anilistId)
+            val titles = VortexAnimeBackend.resolveTitleCandidates(anilistId)
             val candidates = titles.take(2).flatMap { title ->
                 val resp = runCatching {
                     httpRequestRaw(
@@ -855,7 +965,7 @@ internal object AnilumosHttpProviders {
         descriptorUrl: String,
         displayName: String,
     ): VortexExtractedMedia? = withTimeoutOrNull(TIMEOUT_MS) {
-        val malId = AnilumosAnimeBackend.resolveMalId(anilistId) ?: return@withTimeoutOrNull null
+        val malId = VortexAnimeBackend.resolveMalId(anilistId) ?: return@withTimeoutOrNull null
         val track = if (audio.equals("dub", ignoreCase = true)) "dub" else "sub"
         val html = getText("$ZOKO_BASE/stream/mal/$malId/$episode/$track") ?: return@withTimeoutOrNull null
         val payload = decodeZokoPayload(html) ?: return@withTimeoutOrNull null
@@ -864,10 +974,10 @@ internal object AnilumosHttpProviders {
         payload.obj("skip")?.let { skip ->
             val intro = skip.obj("intro")
             val outro = skip.obj("outro")
-            AnilumosAnimeBackend.rememberSkipWindow(
+            VortexAnimeBackend.rememberSkipWindow(
                 anilistId,
                 episode,
-                AnilumosAnimeBackend.AnilumosSkipWindow(
+                VortexAnimeBackend.AnimeSkipWindow(
                     introStart = intro?.dbl("start"),
                     introEnd = intro?.dbl("end"),
                     outroStart = outro?.dbl("start"),
@@ -936,8 +1046,8 @@ internal object AnilumosHttpProviders {
             if (isMissed("onsen:$anilistId")) return@withTimeoutOrNull null
             val searchTok = ensureOnsenSearchToken() ?: return@withTimeoutOrNull null
             val apiTok = ensureOnsenApiToken() ?: return@withTimeoutOrNull null
-            val titles = AnilumosAnimeBackend.resolveTitleCandidates(anilistId)
-            val malId = AnilumosAnimeBackend.resolveMalId(anilistId)
+            val titles = VortexAnimeBackend.resolveTitleCandidates(anilistId)
+            val malId = VortexAnimeBackend.resolveMalId(anilistId)
             val hits = titles.take(2).flatMap { q ->
                 val resp = runCatching {
                     httpRequestRaw(
@@ -1001,7 +1111,7 @@ internal object AnilumosHttpProviders {
             val s = epMeta.str("skipIntro_s")?.toDoubleOrNull() ?: epMeta.dbl("skipIntro_s")
             val e = epMeta.str("skipIntro_e")?.toDoubleOrNull() ?: epMeta.dbl("skipIntro_e")
             if (s != null && e != null && e > s) {
-                AnilumosAnimeBackend.rememberSkipWindow(anilistId, episode, AnilumosAnimeBackend.AnilumosSkipWindow(introStart = s, introEnd = e))
+                VortexAnimeBackend.rememberSkipWindow(anilistId, episode, VortexAnimeBackend.AnimeSkipWindow(introStart = s, introEnd = e))
             }
         }
 
@@ -1230,8 +1340,8 @@ internal object AnilumosHttpProviders {
     ): VortexExtractedMedia? = withTimeoutOrNull(TIMEOUT_MS + 1_500L) {
         val match = synchronized(lock) { kaiMatches[anilistId] } ?: run {
             if (isMissed("animekai:$anilistId")) return@withTimeoutOrNull null
-            val titles = AnilumosAnimeBackend.resolveTitleCandidates(anilistId)
-            val malId = AnilumosAnimeBackend.resolveMalId(anilistId)
+            val titles = VortexAnimeBackend.resolveTitleCandidates(anilistId)
+            val malId = VortexAnimeBackend.resolveMalId(anilistId)
             val start = synchronized(lock) { kaiMirrorCursor }
             var found: AnimeKaiMatch? = null
             for (offset in 0 until 2) {
@@ -1351,8 +1461,8 @@ internal object AnilumosHttpProviders {
     ): VortexExtractedMedia? = withTimeoutOrNull(TIMEOUT_MS) {
         val entry = synchronized(lock) { av1EntryCache[anilistId] } ?: run {
             if (isMissed("av1:$anilistId")) return@withTimeoutOrNull null
-            val titles = AnilumosAnimeBackend.resolveTitleCandidates(anilistId)
-            val malId = AnilumosAnimeBackend.resolveMalId(anilistId)
+            val titles = VortexAnimeBackend.resolveTitleCandidates(anilistId)
+            val malId = VortexAnimeBackend.resolveMalId(anilistId)
             val q = titles.firstOrNull() ?: return@withTimeoutOrNull null
             val searchJson = getJson("$AV1_BASE/catalogo/__data.json?search=${q.encodeQueryValue()}")?.let(::hydrateSvelteKit)
                 ?: return@withTimeoutOrNull null
@@ -1499,7 +1609,7 @@ internal object AnilumosHttpProviders {
         descriptorUrl: String,
         displayName: String,
     ): VortexExtractedMedia? = withTimeoutOrNull(TIMEOUT_MS + 1_500L) {
-        val titles = AnilumosAnimeBackend.resolveTitleCandidates(anilistId)
+        val titles = VortexAnimeBackend.resolveTitleCandidates(anilistId)
         val q = titles.firstOrNull() ?: return@withTimeoutOrNull null
         val searchHtml = getText("$DEKHO_BASE/?s=${q.encodeQueryValue()}", mapOf("Referer" to "$DEKHO_BASE/"))
             ?: return@withTimeoutOrNull null
@@ -1551,6 +1661,692 @@ internal object AnilumosHttpProviders {
         )
     }
 
+    // ---- HentaiPlay (18+ anime only; gated behind Hide adult content = OFF) --------------
+
+    private const val HENTAIPLAY_BASE = "https://hentaiplay.net"
+    private const val HENTAIPLAY_MIN_SCORE = 0.70
+
+    internal data class HentaiPlayCard(
+        val url: String,
+        val rawTitle: String,
+        val cleanTitle: String,
+        val episode: Int,
+    )
+
+    private suspend fun resolveHentaiPlay(
+        anilistId: Int,
+        episode: Int,
+        descriptorUrl: String,
+        displayName: String,
+    ): VortexExtractedMedia? = withTimeoutOrNull(TIMEOUT_MS + 2_000L) {
+        if (com.rajatsolankii.vortex.features.settings.ContentFilterSettings.isHidingAdultContent()) {
+            return@withTimeoutOrNull null
+        }
+        if (!VortexAnimeBackend.resolveIsAdult(anilistId)) return@withTimeoutOrNull null
+
+        val cachedUrl = getCached(hentaiPlayEpisodesCache, anilistId, TITLE_CACHE_TTL_MS)?.get(episode)
+        val epUrl = cachedUrl ?: run {
+            if (isMissed("hentaiplay:$anilistId:$episode")) return@withTimeoutOrNull null
+            val titles = VortexAnimeBackend.resolveTitleCandidates(anilistId)
+            val queries = buildHentaiPlaySearchQueries(titles, episode)
+            var foundMap: Map<Int, String> = emptyMap()
+            var matchedUrl: String? = null
+            for (query in queries) {
+                val html = getText(
+                    url = "$HENTAIPLAY_BASE/?s=${query.encodeQueryValue()}",
+                    headers = mapOf("Referer" to "$HENTAIPLAY_BASE/"),
+                ) ?: continue
+                val cards = parseHentaiPlaySearchCards(html)
+                val map = collectHentaiPlayEpisodeUrls(cards, titles)
+                if (map.isNotEmpty()) {
+                    foundMap = foundMap + map
+                    matchedUrl = foundMap[episode]
+                    if (matchedUrl != null) break
+                }
+            }
+            if (foundMap.isNotEmpty()) {
+                val merged = (getCached(hentaiPlayEpisodesCache, anilistId, TITLE_CACHE_TTL_MS).orEmpty()) + foundMap
+                putCached(hentaiPlayEpisodesCache, anilistId, merged)
+            }
+            if (matchedUrl == null) {
+                markMissed("hentaiplay:$anilistId:$episode")
+                return@withTimeoutOrNull null
+            }
+            matchedUrl
+        }
+
+        val epHtml = getText(epUrl, mapOf("Referer" to "$HENTAIPLAY_BASE/")) ?: return@withTimeoutOrNull null
+        val mediaUrl = extractHentaiPlayMediaUrl(epHtml) ?: return@withTimeoutOrNull null
+        val streamType = if (mediaUrl.contains(".m3u8", ignoreCase = true)) "hls" else "mp4"
+        log.i { "HentaiPlay resolved anilist:$anilistId ep=$episode: $streamType" }
+        VortexExtractedMedia(
+            url = mediaUrl,
+            headers = mapOf(
+                "User-Agent" to CHROME_UA,
+                "Referer" to "$HENTAIPLAY_BASE/",
+            ),
+            streamType = streamType,
+            embedUrl = descriptorUrl,
+            server = null,
+            displayNameOverride = displayName,
+        )
+    }
+
+    internal fun buildHentaiPlaySearchQueries(titles: List<String>, episode: Int): List<String> {
+        // Adult anime WordPress sites index romaji titles (often with different spacing or "wo"/"o"),
+        // so try 4-word and 3-word prefixes first, then the distinctive leading token (e.g. "Jimihen").
+        val queries = LinkedHashSet<String>()
+        val ordered = titles.map { it.trim() }.filter { it.isNotEmpty() }.distinct().asReversed()
+        for ((idx, title) in ordered.withIndex()) {
+            val words = normalizeTitleText(title).split(' ').filter { it.isNotBlank() }
+            if (words.isEmpty()) continue
+            if (words.size >= 4) {
+                queries += words.take(4).joinToString(" ")
+                queries += words.take(3).joinToString(" ")
+            } else {
+                queries += words.joinToString(" ")
+            }
+            val first = words.first()
+            if (idx == 0 && words.size >= 2 && first.length >= 5) {
+                queries += first
+            }
+        }
+        for (title in ordered.drop(1)) {
+            val words = normalizeTitleText(title).split(' ').filter { it.isNotBlank() }
+            val first = words.firstOrNull() ?: continue
+            if (words.size >= 2 && first.length >= 5) {
+                queries += first
+            }
+        }
+        // Long series may push Episode N past page 1; add a targeted query as a last fallback.
+        ordered.firstOrNull()?.let { first ->
+            val prefix = normalizeTitleText(first).split(' ').filter { it.isNotBlank() }.take(3).joinToString(" ")
+            if (prefix.isNotBlank()) queries += "$prefix Episode $episode"
+        }
+        return queries.take(6)
+    }
+
+    internal fun parseHentaiPlaySearchCards(html: String): List<HentaiPlayCard> {
+        return HTML_ANCHOR_TAG_REGEX.findAll(html).mapNotNull { match ->
+            val tag = match.value
+            val cls = htmlAttr(tag, "class")
+            if (!cls.contains("clip-link", ignoreCase = true)) return@mapNotNull null
+            val href = htmlAttr(tag, "href").takeIf { it.startsWith("http", ignoreCase = true) }
+                ?: return@mapNotNull null
+            val lowerHref = href.lowercase()
+            if (lowerHref.contains("/advanced-search") || lowerHref.contains("/category/") ||
+                lowerHref.contains("/tag/") || lowerHref.contains("/page/") ||
+                lowerHref.contains("-preview") || lowerHref.contains("-trailer")
+            ) return@mapNotNull null
+            val rawTitle = htmlAttr(tag, "title")
+                .removePrefix("Permalink to ")
+                .removePrefix("permalink to ")
+                .trim()
+                .ifBlank { return@mapNotNull null }
+            val lowerTitle = rawTitle.lowercase()
+            if (HENTAIPLAY_SKIP_REGEX.containsMatchIn(lowerTitle)) return@mapNotNull null
+            val ep = HENTAIPLAY_TITLE_EP_REGEX.find(rawTitle)?.groupValues?.get(1)?.toIntOrNull()
+                ?: HENTAIPLAY_SLUG_EP_REGEX.find(lowerHref)?.groupValues?.get(1)?.toIntOrNull()
+                ?: return@mapNotNull null
+            val cleanTitle = rawTitle
+                .replace(HENTAIPLAY_CLEAN_SUFFIX_REGEX, "")
+                .trim()
+                .ifBlank { return@mapNotNull null }
+            HentaiPlayCard(url = href, rawTitle = rawTitle, cleanTitle = cleanTitle, episode = ep)
+        }.distinctBy { it.url }.toList()
+    }
+
+    internal fun collectHentaiPlayEpisodeUrls(
+        cards: List<HentaiPlayCard>,
+        titles: List<String>,
+    ): Map<Int, String> {
+        return cards
+            .map { card -> card to compactTitleScore(titles, card.cleanTitle) }
+            .filter { (_, score) -> score >= HENTAIPLAY_MIN_SCORE }
+            .groupBy { (card, _) -> card.episode }
+            .mapValues { (_, group) -> group.maxBy { it.second }.first.url }
+    }
+
+    internal fun pickBestHentaiPlayEpisodeUrl(
+        cards: List<HentaiPlayCard>,
+        titles: List<String>,
+        episode: Int,
+    ): String? = collectHentaiPlayEpisodeUrls(cards, titles)[episode]
+
+    internal fun extractHentaiPlayMediaUrl(html: String): String? {
+        val cleaned = decodeJsUrl(html)
+        val candidates = HENTAIPLAY_MEDIA_URL_REGEX.findAll(cleaned)
+            .map { it.value.trimEnd('"', '\'', ',', ';', ')') }
+            .filterNot { url ->
+                val lower = url.lowercase()
+                lower.contains("preview") || lower.contains("sample") ||
+                    lower.contains("thumb") || lower.contains("trailer")
+            }
+            .distinct()
+            .toList()
+        if (candidates.isEmpty()) return null
+        return candidates.firstOrNull { it.contains("hentaiplanet.info", ignoreCase = true) }
+            ?: candidates.firstOrNull { it.contains(".mp4", ignoreCase = true) }
+            ?: candidates.first()
+    }
+
+    // ---- Backup Server 2: HentaiGasm (18+ uncensored direct MP4; gated behind Hide adult content = OFF) ----
+
+    private const val HENTAIGASM_BASE = "https://hentaigasm.com"
+    private const val HENTAIGASM_MIN_SCORE = 0.68
+
+    private suspend fun resolveHentaiGasm(
+        anilistId: Int,
+        episode: Int,
+        descriptorUrl: String,
+        displayName: String,
+    ): VortexExtractedMedia? = withTimeoutOrNull(TIMEOUT_MS + 2_000L) {
+        if (com.rajatsolankii.vortex.features.settings.ContentFilterSettings.isHidingAdultContent()) {
+            return@withTimeoutOrNull null
+        }
+        if (!VortexAnimeBackend.resolveIsAdult(anilistId)) return@withTimeoutOrNull null
+
+        val cachedUrl = getCached(hentaiGasmEpisodesCache, anilistId, TITLE_CACHE_TTL_MS)?.get(episode)
+        val epUrl = cachedUrl ?: run {
+            if (isMissed("hentaigasm:$anilistId:$episode")) return@withTimeoutOrNull null
+            val titles = VortexAnimeBackend.resolveTitleCandidates(anilistId)
+            val queries = buildHentaiPlaySearchQueries(titles, episode)
+            var foundMap: Map<Int, String> = emptyMap()
+            var matchedUrl: String? = null
+            for (query in queries) {
+                val html = getText(
+                    url = "$HENTAIGASM_BASE/?s=${query.encodeQueryValue()}",
+                    headers = mapOf("Referer" to "$HENTAIGASM_BASE/"),
+                ) ?: continue
+                val cards = parseHentaiGasmSearchCards(html)
+                val map = collectHentaiGasmEpisodeUrls(cards, titles)
+                if (map.isNotEmpty()) {
+                    foundMap = foundMap + map
+                    matchedUrl = foundMap[episode]
+                    if (matchedUrl != null) break
+                }
+            }
+            if (foundMap.isNotEmpty()) {
+                val merged = getCached(hentaiGasmEpisodesCache, anilistId, TITLE_CACHE_TTL_MS).orEmpty() + foundMap
+                putCached(hentaiGasmEpisodesCache, anilistId, merged)
+            }
+            if (matchedUrl == null) {
+                markMissed("hentaigasm:$anilistId:$episode")
+                return@withTimeoutOrNull null
+            }
+            matchedUrl
+        }
+
+        val epHtml = getText(epUrl, mapOf("Referer" to "$HENTAIGASM_BASE/")) ?: return@withTimeoutOrNull null
+        val mediaUrl = extractHentaiGasmMediaUrl(epHtml) ?: return@withTimeoutOrNull null
+        val streamType = if (mediaUrl.contains(".m3u8", ignoreCase = true)) "hls" else "mp4"
+        log.i { "Backup2 resolved anilist:$anilistId ep=$episode: $streamType" }
+        VortexExtractedMedia(
+            url = mediaUrl,
+            headers = mapOf(
+                "User-Agent" to CHROME_UA,
+                "Referer" to "$HENTAIGASM_BASE/",
+            ),
+            streamType = streamType,
+            embedUrl = descriptorUrl,
+            server = null,
+            displayNameOverride = displayName,
+        )
+    }
+
+    internal fun parseHentaiGasmSearchCards(html: String): List<HentaiPlayCard> {
+        return HTML_ANCHOR_TAG_REGEX.findAll(html).mapNotNull { match ->
+            val tag = match.value
+            val cls = htmlAttr(tag, "class")
+            if (!cls.contains("clip-link", ignoreCase = true)) return@mapNotNull null
+            val href = htmlAttr(tag, "href").takeIf { it.startsWith("http", ignoreCase = true) }
+                ?: return@mapNotNull null
+            val lowerHref = href.lowercase()
+            if (lowerHref.contains("/category/") || lowerHref.contains("/tag/") ||
+                lowerHref.contains("/page/") || lowerHref.contains("/advanced-search") ||
+                lowerHref.contains("sex-scenes") || lowerHref.contains("-preview") ||
+                lowerHref.contains("-trailer") || HENTAIGASM_COMPILATION_REGEX.containsMatchIn(lowerHref)
+            ) return@mapNotNull null
+            val rawTitle = htmlAttr(tag, "title")
+                .removePrefix("Permalink to ")
+                .removePrefix("permalink to ")
+                .trim()
+                .ifBlank { return@mapNotNull null }
+            val lowerTitle = rawTitle.lowercase()
+            if (HENTAIPLAY_SKIP_REGEX.containsMatchIn(lowerTitle) ||
+                HENTAIGASM_COMPILATION_REGEX.containsMatchIn(lowerTitle)
+            ) return@mapNotNull null
+            val epMatch = HENTAIPLAY_TITLE_EP_REGEX.find(rawTitle)
+                ?: HENTAIGASM_TRAILING_EP_REGEX.find(rawTitle)
+            val ep = epMatch?.groupValues?.get(1)?.toIntOrNull()
+                ?: HENTAIPLAY_SLUG_EP_REGEX.find(lowerHref)?.groupValues?.get(1)?.toIntOrNull()
+                ?: return@mapNotNull null
+            val cleanTitle = rawTitle
+                .replace(HENTAIGASM_CLEAN_SUFFIX_REGEX, "")
+                .trim()
+                .ifBlank { return@mapNotNull null }
+            HentaiPlayCard(url = href, rawTitle = rawTitle, cleanTitle = cleanTitle, episode = ep)
+        }.distinctBy { it.url }.toList()
+    }
+
+    internal fun collectHentaiGasmEpisodeUrls(
+        cards: List<HentaiPlayCard>,
+        titles: List<String>,
+    ): Map<Int, String> {
+        return cards
+            .map { card -> card to compactTitleScore(titles, card.cleanTitle) }
+            .filter { (_, score) -> score >= HENTAIGASM_MIN_SCORE }
+            .groupBy { (card, _) -> card.episode }
+            .mapValues { (_, group) -> group.maxBy { it.second }.first.url }
+    }
+
+    internal fun extractHentaiGasmMediaUrl(html: String): String? {
+        val cleaned = decodeJsUrl(html)
+        val jwFile = HENTAIGASM_FILE_REGEX.find(cleaned)?.groupValues?.get(1)?.trim()
+        val raw = jwFile?.takeIf { url ->
+            val lower = url.lowercase()
+            !lower.contains("preview") && !lower.contains("sample") &&
+                !lower.contains("thumb") && !lower.contains("trailer")
+        } ?: extractHentaiPlayMediaUrl(cleaned)
+        return raw?.replace(" ", "%20")
+    }
+
+    // ---- Backup Server 3: WatchHentai (18+ direct MP4; gated behind Hide adult content = OFF) ----
+
+    private const val WATCHHENTAI_BASE = "https://watchhentai.net"
+    private const val WATCHHENTAI_MIN_SCORE = 0.70
+
+    private suspend fun resolveWatchHentai(
+        anilistId: Int,
+        episode: Int,
+        descriptorUrl: String,
+        displayName: String,
+    ): VortexExtractedMedia? = withTimeoutOrNull(TIMEOUT_MS + 2_000L) {
+        if (com.rajatsolankii.vortex.features.settings.ContentFilterSettings.isHidingAdultContent()) {
+            return@withTimeoutOrNull null
+        }
+        if (!VortexAnimeBackend.resolveIsAdult(anilistId)) return@withTimeoutOrNull null
+
+        val cachedUrl = getCached(watchHentaiEpisodesCache, anilistId, TITLE_CACHE_TTL_MS)?.get(episode)
+        val epUrl = cachedUrl ?: run {
+            if (isMissed("watchhentai:$anilistId:$episode")) return@withTimeoutOrNull null
+            val titles = VortexAnimeBackend.resolveTitleCandidates(anilistId)
+            val queries = buildHentaiPlaySearchQueries(titles, episode)
+            var matchedSeriesUrl: String? = null
+            for (query in queries) {
+                val html = getText(
+                    url = "$WATCHHENTAI_BASE/?s=${query.encodeQueryValue()}",
+                    headers = mapOf("Referer" to "$WATCHHENTAI_BASE/"),
+                ) ?: continue
+                val seriesCards = parseWatchHentaiSeriesCards(html)
+                val best = seriesCards
+                    .map { it to compactTitleScore(titles, it.second) }
+                    .filter { (_, score) -> score >= WATCHHENTAI_MIN_SCORE }
+                    .maxByOrNull { it.second }
+                    ?.first
+                if (best != null) {
+                    matchedSeriesUrl = best.first
+                    break
+                }
+            }
+            val seriesUrl = matchedSeriesUrl ?: run {
+                markMissed("watchhentai:$anilistId:$episode")
+                return@withTimeoutOrNull null
+            }
+            val seriesHtml = getText(seriesUrl, mapOf("Referer" to "$WATCHHENTAI_BASE/")) ?: run {
+                markMissed("watchhentai:$anilistId:$episode")
+                return@withTimeoutOrNull null
+            }
+            val epMap = parseWatchHentaiEpisodeUrls(seriesHtml)
+            if (epMap.isNotEmpty()) putCached(watchHentaiEpisodesCache, anilistId, epMap)
+            val found = epMap[episode]
+            if (found == null) {
+                markMissed("watchhentai:$anilistId:$episode")
+                return@withTimeoutOrNull null
+            }
+            found
+        }
+
+        val epHtml = getText(epUrl, mapOf("Referer" to "$WATCHHENTAI_BASE/")) ?: return@withTimeoutOrNull null
+        val playerUrls = extractWatchHentaiPlayerUrls(epHtml)
+        var mediaUrl: String? = null
+        for (playerUrl in playerUrls) {
+            val playerHtml = getText(playerUrl, mapOf("Referer" to "$WATCHHENTAI_BASE/")) ?: continue
+            val candidate = extractWatchHentaiMediaUrl(playerHtml)
+            if (candidate != null) {
+                mediaUrl = candidate
+                break
+            }
+        }
+        val finalUrl = mediaUrl ?: return@withTimeoutOrNull null
+        val streamType = if (finalUrl.contains(".m3u8", ignoreCase = true)) "hls" else "mp4"
+        log.i { "Backup3 resolved anilist:$anilistId ep=$episode: $streamType" }
+        VortexExtractedMedia(
+            url = finalUrl,
+            headers = mapOf(
+                "User-Agent" to CHROME_UA,
+                "Referer" to "$WATCHHENTAI_BASE/",
+            ),
+            streamType = streamType,
+            embedUrl = descriptorUrl,
+            server = null,
+            displayNameOverride = displayName,
+        )
+    }
+
+    internal fun parseWatchHentaiSeriesCards(html: String): List<Pair<String, String>> {
+        return HTML_ANCHOR_TAG_REGEX.findAll(html).mapNotNull { match ->
+            val tag = match.value
+            val href = htmlAttr(tag, "href").takeIf {
+                it.startsWith("$WATCHHENTAI_BASE/series/", ignoreCase = true)
+            } ?: return@mapNotNull null
+            val title = htmlAttr(tag, "title").trim().ifBlank { return@mapNotNull null }
+            href to title
+        }.distinctBy { it.first }.toList()
+    }
+
+    internal fun parseWatchHentaiEpisodeUrls(html: String): Map<Int, String> {
+        val map = LinkedHashMap<Int, String>()
+        for (match in WATCHHENTAI_EP_LINK_REGEX.findAll(html)) {
+            val url = match.value.trimEnd('"', '\'', '>')
+            val lower = url.lowercase()
+            if (lower.contains("-preview") || lower.contains("-trailer")) continue
+            val ep = WATCHHENTAI_EP_NUM_REGEX.find(lower)?.groupValues?.get(1)?.toIntOrNull()
+                ?: continue
+            map.putIfAbsent(ep, url)
+        }
+        return map
+    }
+
+    internal fun extractWatchHentaiPlayerUrls(html: String): List<String> {
+        val urls = LinkedHashSet<String>()
+        for (regex in listOf(WATCHHENTAI_PRIMARY_PLAYER_REGEX, WATCHHENTAI_ALT_PLAYER_REGEX, WATCHHENTAI_FALLBACK_PLAYER_REGEX)) {
+            regex.findAll(html).forEach { m ->
+                val url = m.groupValues.getOrNull(1)?.ifBlank { m.value } ?: m.value
+                val clean = url.replace("&amp;", "&").trim()
+                if (clean.startsWith("http", ignoreCase = true)) urls += clean
+            }
+        }
+        return urls.toList()
+    }
+
+    internal fun extractWatchHentaiMediaUrl(html: String): String? {
+        val cleaned = decodeJsUrl(html)
+        val candidates = HENTAIPLAY_MEDIA_URL_REGEX.findAll(cleaned)
+            .map { it.value.trimEnd('"', '\'', ',', ';', ')') }
+            .filterNot { url ->
+                val lower = url.lowercase()
+                lower.contains("preview") || lower.contains("sample") ||
+                    lower.contains("thumb") || lower.contains("trailer")
+            }
+            .distinct()
+            .toList()
+        if (candidates.isEmpty()) return null
+        return candidates.firstOrNull { it.contains("userfiles.net", ignoreCase = true) }
+            ?: candidates.firstOrNull { it.contains(".mp4", ignoreCase = true) }
+            ?: candidates.first()
+    }
+
+    // ---- Backup Server 4: HStream (ported from Vortex Anime; sitemap + 5 mirrors + WebVTT) ---
+
+    private const val HSTREAM_BASE = "https://hstream.moe"
+    private const val HSTREAM_CATALOGUE_TTL_MS = 6L * 60 * 60_000L
+    private const val HSTREAM_MIN_SCORE = 0.85
+
+    private suspend fun resolveHStream(
+        anilistId: Int,
+        episode: Int,
+        descriptorUrl: String,
+        displayName: String,
+    ): VortexExtractedMedia? = withTimeoutOrNull(TIMEOUT_MS + 3_000L) {
+        if (com.rajatsolankii.vortex.features.settings.ContentFilterSettings.isHidingAdultContent()) {
+            return@withTimeoutOrNull null
+        }
+        if (!VortexAnimeBackend.resolveIsAdult(anilistId)) return@withTimeoutOrNull null
+        if (isMissed("hstream:$anilistId:$episode")) return@withTimeoutOrNull null
+
+        val slug = resolveHStreamSlug(anilistId) ?: run {
+            markMissed("hstream:$anilistId:$episode")
+            return@withTimeoutOrNull null
+        }
+        val pageUrl = "$HSTREAM_BASE/hentai/$slug-$episode"
+        val pageResp = runCatching {
+            httpRequestRaw(
+                method = "GET",
+                url = pageUrl,
+                headers = mapOf(
+                    "User-Agent" to CHROME_UA,
+                    "Accept" to "text/html,*/*",
+                ),
+                body = "",
+                followRedirects = true,
+                maxResponseBodyBytes = 1024 * 1024,
+            )
+        }.getOrNull() ?: return@withTimeoutOrNull null
+        if (pageResp.status !in 200..299) {
+            markMissed("hstream:$anilistId:$episode")
+            return@withTimeoutOrNull null
+        }
+
+        val episodeId = parseHStreamEpisodeId(pageResp.body) ?: return@withTimeoutOrNull null
+        val csrf = parseHStreamCsrfToken(pageResp.body) ?: return@withTimeoutOrNull null
+        val cookieHeader = parseHStreamCookieHeader(pageResp.headers["set-cookie"].orEmpty())
+        if (cookieHeader.isBlank()) return@withTimeoutOrNull null
+
+        val apiResp = runCatching {
+            httpRequestRaw(
+                method = "POST",
+                url = "$HSTREAM_BASE/player/api",
+                headers = mapOf(
+                    "User-Agent" to CHROME_UA,
+                    "Accept" to "application/json",
+                    "Content-Type" to "application/json",
+                    "Cookie" to cookieHeader,
+                    "X-CSRF-TOKEN" to csrf,
+                    "X-Requested-With" to "XMLHttpRequest",
+                    "Referer" to pageUrl,
+                    "Origin" to HSTREAM_BASE,
+                ),
+                body = """{"episode_id":"$episodeId"}""",
+                followRedirects = true,
+                maxResponseBodyBytes = 256 * 1024,
+            )
+        }.getOrNull() ?: return@withTimeoutOrNull null
+        if (apiResp.status !in 200..299) return@withTimeoutOrNull null
+
+        val player = parseHStreamPlayer(apiResp.body) ?: return@withTimeoutOrNull null
+        val mirror = pickReachableHStreamMirror(player.mirrors, player.streamPath)
+            ?: return@withTimeoutOrNull null
+        val mediaUrl = "$mirror/${player.streamPath}/x264.720p.mp4"
+        val subtitles = listOf(
+            StreamSubtitle(
+                url = "$mirror/${player.streamPath}/eng.vtt",
+                language = "en",
+                name = "English",
+            ),
+        )
+        log.i { "Backup4 resolved anilist:$anilistId ep=$episode mirror=${mirror.substringAfter("://")}" }
+        VortexExtractedMedia(
+            url = mediaUrl,
+            headers = mapOf(
+                "User-Agent" to CHROME_UA,
+                "Referer" to "$HSTREAM_BASE/",
+            ),
+            subtitles = subtitles,
+            streamType = "mp4",
+            embedUrl = descriptorUrl,
+            server = null,
+            displayNameOverride = displayName,
+        )
+    }
+
+    private suspend fun resolveHStreamSlug(anilistId: Int): String? {
+        getCached(hstreamSlugCache, anilistId, TITLE_CACHE_TTL_MS)?.let { return it }
+        val titles = VortexAnimeBackend.resolveTitleCandidates(anilistId)
+        if (titles.isEmpty()) return null
+        val catalogue = getCached(hstreamCatalogueCache, "all", HSTREAM_CATALOGUE_TTL_MS) ?: run {
+            val resp = runCatching {
+                httpRequestRaw(
+                    method = "GET",
+                    url = "$HSTREAM_BASE/sitemap.xml",
+                    headers = mapOf("User-Agent" to CHROME_UA, "Accept" to "application/xml,text/html,*/*"),
+                    body = "",
+                    followRedirects = true,
+                    maxResponseBodyBytes = 2 * 1024 * 1024,
+                )
+            }.getOrNull() ?: return null
+            if (resp.status !in 200..299) return null
+            val parsed = parseHStreamCatalogue(resp.body)
+            if (parsed.isNotEmpty()) putCached(hstreamCatalogueCache, "all", parsed)
+            parsed
+        }
+        if (catalogue.isEmpty()) return null
+        val best = catalogue.keys
+            .mapNotNull { slug ->
+                val score = scoreHStreamSeries(titles, slug)
+                if (score >= HSTREAM_MIN_SCORE) slug to score else null
+            }
+            .maxByOrNull { it.second }
+            ?.first
+        if (best != null) putCached(hstreamSlugCache, anilistId, best)
+        return best
+    }
+
+    /** Races mirror candidates with a 1-byte Range probe so blocked/slow CDNs are skipped immediately. */
+    private suspend fun pickReachableHStreamMirror(mirrors: List<String>, streamPath: String): String? {
+        val candidates = mirrors.take(5)
+        if (candidates.isEmpty()) return null
+        return withTimeoutOrNull(2_800L) {
+            raceInPriorityOrder(candidates, staggerMs = 0L, leadHeadStartMs = 0L) { mirror ->
+                val probeUrl = "$mirror/$streamPath/x264.720p.mp4"
+                val resp = httpRequestRaw(
+                    method = "GET",
+                    url = probeUrl,
+                    headers = mapOf("Range" to "bytes=0-1"),
+                    body = "",
+                    followRedirects = true,
+                    maxResponseBodyBytes = 64,
+                )
+                if (resp.status in 200..299) mirror else null
+            }
+        }
+    }
+
+    internal data class HStreamPlayerInfo(
+        val streamPath: String,
+        val mirrors: List<String>,
+    )
+
+    internal fun parseHStreamCatalogue(xml: String): Map<String, List<Int>> {
+        val entries = HSTREAM_SITEMAP_ENTRY_REGEX.findAll(xml)
+            .map { it.groupValues[1] }
+            .toHashSet()
+        val episodes = HashMap<String, MutableSet<Int>>()
+        for (entry in entries) {
+            val numbered = HSTREAM_TRAILING_NUM_REGEX.matchEntire(entry) ?: continue
+            val series = numbered.groupValues[1]
+            if (series !in entries) continue
+            val number = numbered.groupValues[2].toIntOrNull() ?: continue
+            episodes.getOrPut(series) { HashSet() }.add(number)
+        }
+        return episodes.mapValues { (_, nums) -> nums.sorted() }
+    }
+
+    internal fun scoreHStreamSeries(candidates: List<String>, slug: String): Double {
+        val siteTitles = hStreamSlugVariants(slug)
+        val slugNums = hStreamStandaloneNumbers(slug.replace('-', ' ').replace(HSTREAM_SEASON_SUFFIX_REGEX, " $1"))
+        return candidates.maxOfOrNull { query ->
+            val queryVariants = hStreamQueryVariants(query)
+            val qNums = hStreamStandaloneNumbers(query)
+            if (qNums != slugNums) return@maxOfOrNull 0.0
+            siteTitles.maxOfOrNull { site ->
+                queryVariants.maxOfOrNull { q -> compactTitleScore(listOf(q), site) } ?: 0.0
+            } ?: 0.0
+        } ?: 0.0
+    }
+
+    private fun hStreamSlugVariants(slug: String): List<String> {
+        val plain = slug.replace('-', ' ').trim()
+        val variants = LinkedHashSet<String>()
+        variants += plain
+        variants += plain.replace(HSTREAM_PARTICLE_O_REGEX, "wo")
+        variants += plain.replace(HSTREAM_SEASON_SUFFIX_REGEX, " $1")
+        variants += plain.replace(HSTREAM_THE_ANIMATION_REGEX, "").trim()
+        return variants.filter { it.isNotBlank() }.toList()
+    }
+
+    private fun hStreamQueryVariants(query: String): List<String> {
+        val variants = LinkedHashSet<String>()
+        variants += query
+        if (query.contains(':')) {
+            variants += query.substringBefore(':').trim()
+        }
+        variants += query.replace(HSTREAM_THE_ANIMATION_REGEX, "").trim()
+        return variants.filter { it.isNotBlank() }.toList()
+    }
+
+    private fun hStreamStandaloneNumbers(text: String): List<String> =
+        normalizeTitleText(text).split(' ').filter { it.isNotEmpty() && it.all(Char::isDigit) }.sorted()
+
+    internal fun parseHStreamEpisodeId(html: String): String? =
+        HSTREAM_EPISODE_ID_REGEX.find(html)?.groupValues?.get(1)
+
+    internal fun parseHStreamCsrfToken(html: String): String? =
+        (HSTREAM_DATA_CSRF_REGEX.find(html) ?: HSTREAM_META_CSRF_REGEX.find(html))
+            ?.groupValues?.get(1)?.takeIf(String::isNotBlank)
+
+    internal fun parseHStreamCookieHeader(rawSetCookie: String): String {
+        if (rawSetCookie.isBlank()) return ""
+        val ignored = setOf("expires", "max-age", "path", "domain", "samesite", "secure", "httponly")
+        return HSTREAM_COOKIE_PAIR_REGEX.findAll(rawSetCookie)
+            .mapNotNull { match ->
+                val name = match.groupValues[1].trim()
+                val value = match.groupValues[2].trim()
+                if (name.lowercase() in ignored || name.isBlank() || value.isBlank()) null else "$name=$value"
+            }
+            .distinctBy { it.substringBefore('=') }
+            .joinToString("; ")
+    }
+
+    internal fun parseHStreamPlayer(body: String): HStreamPlayerInfo? {
+        val root = runCatching { json.parseToJsonElement(body) as? JsonObject }.getOrNull() ?: return null
+        val path = root.str("stream_url")?.trim('/')?.takeIf(String::isNotBlank) ?: return null
+        val mirrors = (root["stream_domains"] as? JsonArray).orEmpty()
+            .mapNotNull { (it as? JsonPrimitive)?.contentOrNull?.trimEnd('/') }
+            .filter { it.startsWith("https://") }
+        if (mirrors.isEmpty()) return null
+        return HStreamPlayerInfo(streamPath = path, mirrors = mirrors)
+    }
+
+    internal fun compactTitleScore(queries: List<String>, candidate: String): Double {
+        val base = bestTitleScore(queries, candidate)
+        val cCompact = normalizeTitleText(candidate).replace(" ", "")
+        if (cCompact.isBlank()) return base
+        val compactScore = queries.maxOfOrNull { q ->
+            val qCompact = normalizeTitleText(q).replace(" ", "")
+            when {
+                qCompact.isBlank() -> 0.0
+                qCompact == cCompact -> 1.0
+                qCompact.length >= 8 && cCompact.length >= 8 &&
+                    (qCompact.contains(cCompact) || cCompact.contains(qCompact)) -> {
+                    val ratio = minOf(qCompact.length, cCompact.length).toDouble() /
+                        maxOf(qCompact.length, cCompact.length).toDouble()
+                    if (ratio >= 0.72) 0.90 else ratio * 0.75
+                }
+                else -> trigramDice(qCompact, cCompact)
+            }
+        } ?: 0.0
+        return maxOf(base, compactScore)
+    }
+
+    private fun trigramDice(a: String, b: String): Double {
+        if (a.length < 3 || b.length < 3) return 0.0
+        val aGrams = (0..a.length - 3).mapTo(HashSet()) { a.substring(it, it + 3) }
+        val bGrams = (0..b.length - 3).mapTo(HashSet()) { b.substring(it, it + 3) }
+        val overlap = aGrams.intersect(bGrams).size
+        return (2.0 * overlap) / (aGrams.size + bGrams.size).coerceAtLeast(1)
+    }
+
     // ---- Shared Utilities ----------------------------------------------------------------
 
     private suspend fun resolveSlug(
@@ -1561,7 +2357,7 @@ internal object AnilumosHttpProviders {
         val cacheKey = "$provider:$anilistId"
         getCached(slugCache, cacheKey, TITLE_CACHE_TTL_MS)?.let { return it }
         if (isMissed(cacheKey)) return null
-        val titles = AnilumosAnimeBackend.resolveTitleCandidates(anilistId)
+        val titles = VortexAnimeBackend.resolveTitleCandidates(anilistId)
         for (title in titles.take(2)) {
             val candidates = search(title)
             val best = candidates.maxByOrNull { bestTitleScore(titles, it.second) }
@@ -1761,4 +2557,28 @@ internal object AnilumosHttpProviders {
     private val DEKHO_H2_REGEX = Regex("""<h2\b[^>]*>([\s\S]*?)</h2>""", RegexOption.IGNORE_CASE)
     private val DEKHO_EPI_LINK_REGEX = Regex("""href=["']([^"']*/epi/[^"']*-(\d+)(?:/|["']))""", RegexOption.IGNORE_CASE)
     private val DEKHO_TERM_REGEX = Regex("""(?:term|postid)-(\d+)""", RegexOption.IGNORE_CASE)
+    private val HTML_ANCHOR_TAG_REGEX = Regex("""<a\b[^>]*>""", RegexOption.IGNORE_CASE)
+    private val HENTAIPLAY_SKIP_REGEX = Regex("""\b(?:preview|trailer|pv|teaser)\b""", RegexOption.IGNORE_CASE)
+    private val HENTAIPLAY_TITLE_EP_REGEX = Regex("""\bepisode[\s\-]+(\d+)(?:\s*/\s*\d+)?\b""", RegexOption.IGNORE_CASE)
+    private val HENTAIPLAY_SLUG_EP_REGEX = Regex("""-episode-(\d+)(?:-|/|$)""", RegexOption.IGNORE_CASE)
+    private val HENTAIPLAY_CLEAN_SUFFIX_REGEX = Regex("""\bepisode\b.*$""", RegexOption.IGNORE_CASE)
+    private val HENTAIPLAY_MEDIA_URL_REGEX = Regex("""https?://[^\s"'<>\\]+\.(?:mp4|m3u8)(?:\?[^\s"'<>\\]*)?""", RegexOption.IGNORE_CASE)
+    private val HENTAIGASM_COMPILATION_REGEX = Regex("""(?:season[\s\-]+\d+|sex[\s\-]+scenes|\bcompilation\b|\braw\b)""", RegexOption.IGNORE_CASE)
+    private val HENTAIGASM_TRAILING_EP_REGEX = Regex("""(?:^|\s)(\d{1,3})\s*(?:subbed|dubbed|sub|dub|english|uncensored|censored|hd|\s)*$""", RegexOption.IGNORE_CASE)
+    private val HENTAIGASM_CLEAN_SUFFIX_REGEX = Regex("""\b(?:uncensored|censored|subbed|dubbed|english|episode)\b.*$|\s+\d{1,3}\s*$""", RegexOption.IGNORE_CASE)
+    private val HENTAIGASM_FILE_REGEX = Regex("""file\s*:\s*["'](https?://[^"']+\.(?:mp4|m3u8)(?:\?[^"']*)?)["']""", RegexOption.IGNORE_CASE)
+    private val WATCHHENTAI_EP_LINK_REGEX = Regex("""https://watchhentai\.net/videos/[^\s"'<>]+""", RegexOption.IGNORE_CASE)
+    private val WATCHHENTAI_EP_NUM_REGEX = Regex("""-episode-(\d+)(?:-|/|$)""", RegexOption.IGNORE_CASE)
+    private val WATCHHENTAI_PRIMARY_PLAYER_REGEX = Regex("""data-primary-player-url=["']([^"']+)["']""", RegexOption.IGNORE_CASE)
+    private val WATCHHENTAI_ALT_PLAYER_REGEX = Regex("""data-alternate-player-url=["']([^"']+)["']""", RegexOption.IGNORE_CASE)
+    private val WATCHHENTAI_FALLBACK_PLAYER_REGEX = Regex("""https://watchhentai\.net/player/\d+/\d+/[^\s"'<>]+""", RegexOption.IGNORE_CASE)
+    private val HSTREAM_SITEMAP_ENTRY_REGEX = Regex("""<loc>https://hstream\.moe/hentai/([a-z0-9-]+)/?</loc>""")
+    private val HSTREAM_TRAILING_NUM_REGEX = Regex("""(.+)-(\d+)""")
+    private val HSTREAM_EPISODE_ID_REGEX = Regex("""<input[^>]*\bid=["']e_id["'][^>]*\bvalue=["'](\d+)["']""", RegexOption.IGNORE_CASE)
+    private val HSTREAM_DATA_CSRF_REGEX = Regex("""data-csrf=["']([^"']+)["']""", RegexOption.IGNORE_CASE)
+    private val HSTREAM_META_CSRF_REGEX = Regex("""<meta\s+name=["']csrf-token["']\s+content=["']([^"']+)["']""", RegexOption.IGNORE_CASE)
+    private val HSTREAM_COOKIE_PAIR_REGEX = Regex("""(?:^|,)\s*([A-Za-z0-9_.-]+)=([^;,\s]+)""")
+    private val HSTREAM_PARTICLE_O_REGEX = Regex("""(?<= )o(?= )""")
+    private val HSTREAM_SEASON_SUFFIX_REGEX = Regex("""\s+s(\d+)$""")
+    private val HSTREAM_THE_ANIMATION_REGEX = Regex("""(?i)[\s:]+the animation\s*$""")
 }

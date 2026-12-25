@@ -2,7 +2,7 @@ package com.rajatsolankii.vortex.features.downloads
 
 import com.rajatsolankii.vortex.core.ui.NuvioToastController
 import com.rajatsolankii.vortex.features.details.MetaVideo
-import com.rajatsolankii.vortex.features.vortex.AnilumosAnimeBackend
+import com.rajatsolankii.vortex.features.vortex.VortexAnimeBackend
 import com.rajatsolankii.vortex.features.vortex.VortexExtractedMedia
 import com.rajatsolankii.vortex.features.vortex.VortexMediaExtractor
 import com.rajatsolankii.vortex.features.vortex.VortexServer
@@ -65,18 +65,18 @@ object BulkDownloads {
     /** Titles (meta ids) whose episodes are being fetched right now. */
     val running: StateFlow<Set<String>> = _running.asStateFlow()
 
-    private const val ANIME_PREFIX = "anilumos|"
+    private const val ANIME_PREFIX = "vortexanime|"
     private const val VORTEX_PREFIX = "vortex|"
 
     private fun isAnime(title: DownloadTitleRef, sampleVideoId: String?): Boolean =
-        AnilumosAnimeBackend.isAnilistId(title.metaId) || AnilumosAnimeBackend.isAnilistId(sampleVideoId)
+        VortexAnimeBackend.isAnilistId(title.metaId) || VortexAnimeBackend.isAnilistId(sampleVideoId)
 
     /** Servers offered for [title], in the same order the player offers them. */
     fun serverOptions(title: DownloadTitleRef, sampleVideoId: String? = null): List<DownloadServerOption> =
         if (isAnime(title, sampleVideoId)) {
-            AnilumosAnimeBackend.instantStreamsFor(anilistId = 1, episode = 1).mapNotNull { stream ->
-                // anilumos://<provider>/<anilistId>/<episode>/<audio>
-                val parts = stream.url.orEmpty().removePrefix("anilumos://").split('/')
+            VortexAnimeBackend.instantStreamsFor(anilistId = 1, episode = 1).mapNotNull { stream ->
+                // vortexanime://<provider>/<anilistId>/<episode>/<audio>
+                val parts = stream.url.orEmpty().removePrefix("vortexanime://").split('/')
                 val provider = parts.getOrNull(0)?.takeIf { it.isNotBlank() } ?: return@mapNotNull null
                 val audio = parts.getOrNull(3)?.takeIf { it.isNotBlank() } ?: "sub"
                 DownloadServerOption(
@@ -194,12 +194,12 @@ object BulkDownloads {
                 val (provider, audio) = server.id.removePrefix(ANIME_PREFIX).split('|').let {
                     it.getOrNull(0).orEmpty() to (it.getOrNull(1) ?: "sub")
                 }
-                val target = AnilumosAnimeBackend.parseAnilistTarget(
+                val target = VortexAnimeBackend.parseAnilistTarget(
                     videoId = ep.videoId,
                     parentMetaId = title.metaId,
-                    episode = if (AnilumosAnimeBackend.isAnilistId(ep.videoId)) null else ep.episode,
+                    episode = if (VortexAnimeBackend.isAnilistId(ep.videoId)) null else ep.episode,
                 ) ?: return null
-                VortexMediaExtractor.extract("anilumos://$provider/${target.anilistId}/${target.episode}/$audio")
+                VortexMediaExtractor.extract("vortexanime://$provider/${target.anilistId}/${target.episode}/$audio")
             }
             server.id.startsWith(VORTEX_PREFIX) -> {
                 val vortexServer = VortexServer.entries

@@ -13,7 +13,7 @@ import kotlin.test.assertFalse
 import kotlin.test.assertNull
 import kotlin.test.assertTrue
 
-class AnilumosAnimeBackendTest {
+class VortexAnimeBackendTest {
 
     @Test
     fun manifestIncludesAnilistPrefixAndAnimeSearch() = runTest {
@@ -35,30 +35,30 @@ class AnilumosAnimeBackendTest {
 
     @Test
     fun anilistTargetsAndStreamDescriptorsParseCleanly() {
-        assertEquals(151807, AnilumosAnimeBackend.parseAnilistId("anilist:151807"))
-        assertEquals(151807, AnilumosAnimeBackend.parseAnilistId("anilist:151807:1:12"))
-        assertNull(AnilumosAnimeBackend.parseAnilistId("tmdb:1368337"))
+        assertEquals(151807, VortexAnimeBackend.parseAnilistId("anilist:151807"))
+        assertEquals(151807, VortexAnimeBackend.parseAnilistId("anilist:151807:1:12"))
+        assertNull(VortexAnimeBackend.parseAnilistId("tmdb:1368337"))
 
-        val target = AnilumosAnimeBackend.parseAnilistTarget(
+        val target = VortexAnimeBackend.parseAnilistTarget(
             videoId = "anilist:151807:1:7",
             parentMetaId = "anilist:151807",
             episode = null,
         )
-        assertEquals(AnilumosAnimeBackend.AnilumosTarget(151807, 7), target)
+        assertEquals(VortexAnimeBackend.AnimeTarget(151807, 7), target)
 
-        val autoUrl = AnilumosAnimeBackend.autoStreamUrl(151807, 7)
+        val autoUrl = VortexAnimeBackend.autoStreamUrl(151807, 7)
         assertTrue(VortexMediaExtractor.isResolvableUrl(autoUrl))
         assertFalse(VortexServers.isEmbedUrl(autoUrl))
 
-        val spec = AnilumosAnimeBackend.parseStreamUrl("anilumos://anipm/151807/7/dub")
-        assertEquals(AnilumosAnimeBackend.AnilumosStreamSpec("anipm", 151807, 7, "dub"), spec)
-        assertEquals("Vortex Anime Server 2", AnilumosAnimeBackend.displayNameForStreamUrl("anilumos://anipm/151807/7/sub"))
-        assertEquals("Vortex Anime Server 3", AnilumosAnimeBackend.displayNameForStreamUrl("anilumos://anipm/151807/7/dub"))
-        assertEquals("Vortex Anime Server 4", AnilumosAnimeBackend.displayNameForStreamUrl("anilumos://anichan/151807/7/sub"))
-        assertEquals("Vortex Anime Server 5", AnilumosAnimeBackend.displayNameForStreamUrl("anilumos://anichan/151807/7/dub"))
-        assertEquals("Vortex Anime Server 6", AnilumosAnimeBackend.displayNameForStreamUrl("anilumos://animeheaven/151807/7/sub"))
+        val spec = VortexAnimeBackend.parseStreamUrl("vortexanime://anipm/151807/7/dub")
+        assertEquals(VortexAnimeBackend.AnimeStreamSpec("anipm", 151807, 7, "dub"), spec)
+        assertEquals("Vortex Anime Server 2", VortexAnimeBackend.displayNameForStreamUrl("vortexanime://anipm/151807/7/sub"))
+        assertEquals("Vortex Anime Server 3", VortexAnimeBackend.displayNameForStreamUrl("vortexanime://anipm/151807/7/dub"))
+        assertEquals("Vortex Anime Server 4", VortexAnimeBackend.displayNameForStreamUrl("vortexanime://anichan/151807/7/sub"))
+        assertEquals("Vortex Anime Server 5", VortexAnimeBackend.displayNameForStreamUrl("vortexanime://anichan/151807/7/dub"))
+        assertEquals("Vortex Anime Server 6", VortexAnimeBackend.displayNameForStreamUrl("vortexanime://animeheaven/151807/7/sub"))
 
-        val instant = AnilumosAnimeBackend.instantStreamsFor(151807, 3)
+        val instant = VortexAnimeBackend.instantStreamsFor(151807, 3)
         assertEquals(
             listOf(
                 "Vortex Anime Server 1 · Multi-Language",
@@ -130,10 +130,10 @@ class AnilumosAnimeBackendTest {
             putJsonObject("startDate") { put("year", 2023) }
         }
 
-        val deduped = AnilumosAnimeBackend.deduplicateAnimeCatalogEntries(listOf(season2, season1, standalone))
+        val deduped = VortexAnimeBackend.deduplicateAnimeCatalogEntries(listOf(season2, season1, standalone))
         assertEquals(listOf(101, 201), deduped.map { it["id"].toString().toInt() })
 
-        val orderedChain = AnilumosAnimeBackend.orderSeasonChainMedia(
+        val orderedChain = VortexAnimeBackend.orderSeasonChainMedia(
             anchorId = 102,
             mediaMap = mapOf(102 to season2, 101 to season1),
         )
@@ -148,18 +148,18 @@ class AnilumosAnimeBackendTest {
               <div class="similarname"><a href="anime.php?abc123">Solo Leveling</a></div>
             </div>
         """.trimIndent()
-        val parsedSearch = AnilumosAnimeBackend.parseAnimeHeavenSearch(searchHtml)
-        assertEquals(listOf(AnilumosAnimeBackend.AnimeHeavenSearchResult("anime.php?abc123", "Solo Leveling")), parsedSearch)
+        val parsedSearch = VortexAnimeBackend.parseAnimeHeavenSearch(searchHtml)
+        assertEquals(listOf(VortexAnimeBackend.AnimeHeavenSearchResult("anime.php?abc123", "Solo Leveling")), parsedSearch)
 
         val animeHtml = """
             <a onclick='gatea("deadbeef01")'><div class="watch2">1</div></a>
             <a onclick='gatea("deadbeef02")'><div class="watch2">2</div></a>
         """.trimIndent()
-        val episodes = AnilumosAnimeBackend.parseAnimeHeavenEpisodes(animeHtml)
+        val episodes = VortexAnimeBackend.parseAnimeHeavenEpisodes(animeHtml)
         assertEquals(
             listOf(
-                AnilumosAnimeBackend.AnimeHeavenEpisode(1, "deadbeef01"),
-                AnilumosAnimeBackend.AnimeHeavenEpisode(2, "deadbeef02"),
+                VortexAnimeBackend.AnimeHeavenEpisode(1, "deadbeef01"),
+                VortexAnimeBackend.AnimeHeavenEpisode(2, "deadbeef02"),
             ),
             episodes,
         )
@@ -171,7 +171,7 @@ class AnilumosAnimeBackendTest {
               <source src="https://ct.animeheaven.me/ep2.mp4?deadbeef02&error" type="video/mp4">
             </video>
         """.trimIndent()
-        val urls = AnilumosAnimeBackend.parseAnimeHeavenVideoUrls(gateHtml, "deadbeef02")
+        val urls = VortexAnimeBackend.parseAnimeHeavenVideoUrls(gateHtml, "deadbeef02")
         assertEquals(
             listOf(
                 "https://ax.animeheaven.me/ep2.mp4?deadbeef02&token=xyz",
@@ -204,7 +204,7 @@ class AnilumosAnimeBackendTest {
         val secondaryRomance = item(2, listOf("Comedy", "Romance"))
         val primaryRomance = item(3, listOf("Romance", "Drama"))
 
-        val sorted = AnilumosAnimeBackend.prioritizePrimaryGenre(
+        val sorted = VortexAnimeBackend.prioritizePrimaryGenre(
             listOf(actionFirst, secondaryRomance, primaryRomance),
             "Romance",
         )

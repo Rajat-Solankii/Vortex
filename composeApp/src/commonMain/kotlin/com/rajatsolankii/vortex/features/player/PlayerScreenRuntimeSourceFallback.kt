@@ -9,7 +9,7 @@ import com.rajatsolankii.vortex.features.debrid.DirectDebridPlayableResult
 import com.rajatsolankii.vortex.features.debrid.DirectDebridPlaybackResolver
 import com.rajatsolankii.vortex.features.streams.StreamAutoPlaySelector
 import com.rajatsolankii.vortex.features.streams.StreamItem
-import com.rajatsolankii.vortex.features.vortex.AnilumosAnimeBackend
+import com.rajatsolankii.vortex.features.vortex.VortexAnimeBackend
 import com.rajatsolankii.vortex.features.vortex.VortexBuiltinAddon
 import com.rajatsolankii.vortex.features.vortex.VortexExtractedMedia
 import com.rajatsolankii.vortex.features.vortex.VortexMediaExtractor
@@ -163,7 +163,7 @@ internal fun PlayerScreenRuntime.activateWebEmbedFallback(
     }
 }
 
-internal suspend fun PlayerScreenRuntime.resolveVortexOrAnilumosWithBackup(
+internal suspend fun PlayerScreenRuntime.resolveVortexOrAnimeWithBackup(
     requestedUrl: String,
     requestedLabel: String,
     videoIdHint: String? = activeVideoId ?: parentMetaId,
@@ -174,20 +174,20 @@ internal suspend fun PlayerScreenRuntime.resolveVortexOrAnilumosWithBackup(
     onStatusUpdate: (String) -> Unit = {},
 ): VortexBackupResolution {
     if (requestedUrl == VortexMediaExtractor.PENDING_EXTRACT_URL) {
-        val anilistTarget = AnilumosAnimeBackend.parseAnilistTarget(
+        val anilistTarget = VortexAnimeBackend.parseAnilistTarget(
             videoId = videoIdHint,
             parentMetaId = parentMetaId,
             episode = episodeHint,
         )
         if (anilistTarget != null) {
-            activeVortexEmbedUrl = AnilumosAnimeBackend.autoStreamUrl(
+            activeVortexEmbedUrl = VortexAnimeBackend.autoStreamUrl(
                 anilistTarget.anilistId,
                 anilistTarget.episode,
             )
-            val media = AnilumosAnimeBackend.extractBestForTarget(
+            val media = VortexAnimeBackend.extractBestForTarget(
                 anilistId = anilistTarget.anilistId,
                 episode = anilistTarget.episode,
-                failedUrls = triedAnilumosUrls,
+                failedUrls = triedAnimeUrls,
             )
             return if (media != null) {
                 VortexBackupResolution.Extracted(
@@ -232,10 +232,10 @@ internal suspend fun PlayerScreenRuntime.resolveVortexOrAnilumosWithBackup(
         }
     }
 
-    if (AnilumosAnimeBackend.isAnilumosStreamUrl(requestedUrl)) {
-        val spec = AnilumosAnimeBackend.parseStreamUrl(requestedUrl)
+    if (VortexAnimeBackend.isAnimeStreamUrl(requestedUrl)) {
+        val spec = VortexAnimeBackend.parseStreamUrl(requestedUrl)
         val direct = if (spec == null || spec.provider != "auto") {
-            AnilumosAnimeBackend.extractUrl(requestedUrl)
+            VortexAnimeBackend.extractUrl(requestedUrl)
         } else {
             null
         }
@@ -245,14 +245,14 @@ internal suspend fun PlayerScreenRuntime.resolveVortexOrAnilumosWithBackup(
                 serverLabel = direct.displayNameOverride ?: requestedLabel,
             )
         }
-        triedAnilumosUrls += requestedUrl
+        triedAnimeUrls += requestedUrl
         if (spec != null) {
             onStatusUpdate("Backup Anime Server...")
-            val backup = AnilumosAnimeBackend.extractBestForTarget(
+            val backup = VortexAnimeBackend.extractBestForTarget(
                 anilistId = spec.anilistId,
                 episode = spec.episode,
                 preferDub = spec.audio == "dub",
-                failedUrls = triedAnilumosUrls,
+                failedUrls = triedAnimeUrls,
             )
             if (backup != null) {
                 return VortexBackupResolution.Extracted(
@@ -366,7 +366,7 @@ internal fun PlayerScreenRuntime.nextBackupServerCandidate(allServers: List<Stre
             val candidateUrl = candidate.playableDirectUrl ?: candidate.externalUrl ?: return@firstOrNull false
             if (candidateUrl.equals(currentUrl, ignoreCase = true)) return@firstOrNull false
             val server = VortexServers.serverFor(candidateUrl)
-            (server == null || server !in triedVortexServers) && candidateUrl !in triedAnilumosUrls
+            (server == null || server !in triedVortexServers) && candidateUrl !in triedAnimeUrls
         }
         ?: orderedIndices.asSequence().map { allServers[it] }.firstOrNull { candidate ->
             val candidateUrl = candidate.playableDirectUrl ?: candidate.externalUrl
@@ -409,7 +409,7 @@ internal fun PlayerScreenRuntime.retryCurrentServerExtraction() {
         VortexMediaExtractor.invalidate(retryTargetUrl)
         val serverObj = VortexServers.serverFor(retryTargetUrl)
         if (serverObj != null) triedVortexServers.remove(serverObj)
-        triedAnilumosUrls.remove(retryTargetUrl)
+        triedAnimeUrls.remove(retryTargetUrl)
         val stream = activeStream?.copy(url = retryTargetUrl) ?: StreamItem(
             name = activeStreamTitle.ifBlank { serverObj?.displayName ?: "Vortex Server" },
             title = activeStreamTitle.ifBlank { serverObj?.displayName ?: "Vortex Server" },
@@ -447,23 +447,23 @@ internal fun PlayerScreenRuntime.tryFallbackToNextVortexServerAfterError(message
         return false
     }
     if (vortexExtractionJob?.isActive == true) return true
-    if (AnilumosAnimeBackend.isAnilumosStreamUrl(embedUrl)) {
-        triedAnilumosUrls += embedUrl
-        AnilumosAnimeBackend.invalidateStream(embedUrl)
-        val remaining = AnilumosAnimeBackend.fallbackCandidatesFor(embedUrl)
-            .filterNot { it in triedAnilumosUrls }
+    if (VortexAnimeBackend.isAnimeStreamUrl(embedUrl)) {
+        triedAnimeUrls += embedUrl
+        VortexAnimeBackend.invalidateStream(embedUrl)
+        val remaining = VortexAnimeBackend.fallbackCandidatesFor(embedUrl)
+            .filterNot { it in triedAnimeUrls }
         if (remaining.isEmpty()) return false
         errorMessage = null
         isExtractingStream = true
-        extractionServerLabel = remaining.firstOrNull()?.let(AnilumosAnimeBackend::displayNameForStreamUrl)
+        extractionServerLabel = remaining.firstOrNull()?.let(VortexAnimeBackend::displayNameForStreamUrl)
             ?: "Vortex Anime Server"
         vortexExtractionJob = scope.launch {
             var replacementMedia: VortexExtractedMedia? = null
             for (candidateUrl in remaining) {
-                triedAnilumosUrls += candidateUrl
-                extractionServerLabel = AnilumosAnimeBackend.displayNameForStreamUrl(candidateUrl)
+                triedAnimeUrls += candidateUrl
+                extractionServerLabel = VortexAnimeBackend.displayNameForStreamUrl(candidateUrl)
                     ?: "Vortex Anime Server"
-                val resolved = AnilumosAnimeBackend.extractUrl(candidateUrl)
+                val resolved = VortexAnimeBackend.extractUrl(candidateUrl)
                 if (resolved != null) {
                     replacementMedia = resolved
                     break
@@ -477,7 +477,7 @@ internal fun PlayerScreenRuntime.tryFallbackToNextVortexServerAfterError(message
             } else {
                 isExtractingStream = false
                 extractionServerLabel = null
-                errorMessage = message ?: "Playback failed across Anilumos anime servers"
+                errorMessage = message ?: "Playback failed across VortexAnime anime servers"
                 controlsVisible = !playerControlsLocked
             }
         }

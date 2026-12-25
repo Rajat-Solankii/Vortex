@@ -265,6 +265,14 @@ internal fun settingsSearchEntries(
     )
     addRow(
         page = SettingsPage.Sources,
+        key = "sources-hide-adult",
+        title = "Hide adult content",
+        description = "Hide or show 18+ anime and manga content (NSFW) across catalogs and search",
+        pageLabel = stringResource(Res.string.settings_sources_title),
+        section = "Content filter",
+    )
+    addRow(
+        page = SettingsPage.Sources,
         key = "sources-penguplay",
         title = "PenguPlay",
         description = "Optional extra stream source (pengu.uk) link and toggle",

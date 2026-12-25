@@ -3,7 +3,7 @@ package com.rajatsolankii.vortex.features.manga
 import com.rajatsolankii.vortex.features.home.MetaPreview
 import kotlinx.serialization.Serializable
 
-/** Origin category for manga discovery & filtering, matching AniLumos's MangaKind. */
+/** Origin category for manga discovery & filtering, matching Vortex Anime's MangaKind. */
 @Serializable
 enum class MangaKind(val label: String, val countryCode: String?) {
     ALL("All", null),

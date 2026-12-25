@@ -6,7 +6,7 @@ import com.rajatsolankii.vortex.features.home.HomeContentMode
 import com.rajatsolankii.vortex.features.home.MetaPreview
 import com.rajatsolankii.vortex.features.manga.MangaDiscoveryBackend
 import com.rajatsolankii.vortex.features.manga.MangaOrder
-import com.rajatsolankii.vortex.features.vortex.AnilumosAnimeBackend
+import com.rajatsolankii.vortex.features.vortex.VortexAnimeBackend
 import com.rajatsolankii.vortex.features.vortex.CinemetaApi
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
@@ -40,11 +40,41 @@ data class DiscoverBrowseState(
     val isLoading: Boolean = false,
     val canLoadMore: Boolean = true,
     val failed: Boolean = false,
-    /** AniList search results while the Anime section has a query. */
+    /** AniList search results while the Anime/Manga section has a query. */
     val animeQuery: String = "",
     val animeResults: List<MetaPreview> = emptyList(),
     val animeSearching: Boolean = false,
+    val animeCanLoadMore: Boolean = false,
+    val animeLoadingMore: Boolean = false,
+    /** True when Hide adult content is ON and at least one hidden adult title matched the query. */
+    val hiddenAdultMatches: Boolean = false,
 )
+
+internal data class AnimeSearchQueryPlan(
+    val search: String?,
+    val genre: String?,
+    val sort: List<String>,
+)
+
+internal fun isHentaiGenreQuery(query: String): Boolean =
+    query.trim().equals("hentai", ignoreCase = true)
+
+internal fun planAnimeSearchQuery(query: String, hideAdult: Boolean): AnimeSearchQueryPlan {
+    val trimmed = query.trim()
+    return if (!hideAdult && isHentaiGenreQuery(trimmed)) {
+        AnimeSearchQueryPlan(
+            search = null,
+            genre = "Hentai",
+            sort = listOf("POPULARITY_DESC"),
+        )
+    } else {
+        AnimeSearchQueryPlan(
+            search = trimmed,
+            genre = null,
+            sort = listOf("SEARCH_MATCH"),
+        )
+    }
+}
 
 /**
  * Backs the Discover page: a filterable grid for the current Home mode. Movies and Series come
@@ -57,9 +87,26 @@ object DiscoverBrowseRepository {
     val state: StateFlow<DiscoverBrowseState> = _state.asStateFlow()
     private var loadJob: Job? = null
     private var searchJob: Job? = null
+    private var animeSearchLoadMoreJob: Job? = null
+    private var animeSearchNextPage = 1
     private var nextPage = 1
     private val animePageCache = LinkedHashMap<String, List<MetaPreview>>()
     private val maxAnimeCacheEntries = 24
+
+    init {
+        com.rajatsolankii.vortex.features.settings.ContentFilterSettings.registerChangeListener {
+            animePageCache.clear()
+            scope.launch {
+                MangaDiscoveryBackend.clearCaches()
+            }
+            val current = _state.value
+            reload()
+            if (current.animeQuery.isNotBlank()) {
+                if (current.mode.isManga) searchManga(current.animeQuery)
+                else if (current.mode.isAnime) searchAnime(current.animeQuery)
+            }
+        }
+    }
 
     fun ensureFor(mode: HomeContentMode) {
         val current = _state.value
@@ -130,17 +177,100 @@ object DiscoverBrowseRepository {
     fun searchAnime(query: String) {
         val trimmed = query.trim()
         searchJob?.cancel()
+        animeSearchLoadMoreJob?.cancel()
+        animeSearchNextPage = 1
         if (trimmed.isEmpty()) {
-            _state.update { it.copy(animeQuery = "", animeResults = emptyList(), animeSearching = false) }
+            _state.update {
+                it.copy(
+                    animeQuery = "",
+                    animeResults = emptyList(),
+                    animeSearching = false,
+                    animeCanLoadMore = false,
+                    animeLoadingMore = false,
+                    hiddenAdultMatches = false,
+                )
+            }
             return
         }
-        _state.update { it.copy(animeQuery = trimmed, animeSearching = true) }
+        _state.update {
+            it.copy(
+                animeQuery = trimmed,
+                animeSearching = true,
+                animeCanLoadMore = false,
+                animeLoadingMore = false,
+                hiddenAdultMatches = false,
+            )
+        }
         searchJob = scope.launch {
-            val results = runCatching {
-                aniListPage(search = trimmed, genre = null, sort = listOf("SEARCH_MATCH"), year = null, page = 1)
-            }.getOrDefault(emptyList())
+            val hideAdult = com.rajatsolankii.vortex.features.settings.ContentFilterSettings.isHidingAdultContent()
+            val plan = planAnimeSearchQuery(trimmed, hideAdult = hideAdult)
+            val pageResult = runCatching {
+                aniListPageWithInfo(
+                    search = plan.search,
+                    genre = plan.genre,
+                    sort = plan.sort,
+                    year = null,
+                    page = 1,
+                )
+            }.getOrDefault(AniListPageResult(emptyList(), hasNextPage = false))
+            val hiddenMatch = if (hideAdult) {
+                runCatching { hasHiddenAdultAnimeMatch(trimmed) }.getOrDefault(false)
+            } else {
+                false
+            }
             _state.update {
-                if (it.animeQuery == trimmed) it.copy(animeResults = results, animeSearching = false) else it
+                if (it.animeQuery == trimmed) {
+                    animeSearchNextPage = 2
+                    it.copy(
+                        animeResults = pageResult.items,
+                        animeSearching = false,
+                        animeCanLoadMore = pageResult.hasNextPage && pageResult.items.isNotEmpty(),
+                        animeLoadingMore = false,
+                        hiddenAdultMatches = hiddenMatch,
+                    )
+                } else {
+                    it
+                }
+            }
+        }
+    }
+
+    /** Loads the next page of AniList search results for the active Anime query. */
+    fun loadMoreAnimeSearch() {
+        val current = _state.value
+        val trimmed = current.animeQuery.trim()
+        if (!current.mode.isAnime || trimmed.isEmpty() || current.animeSearching || current.animeLoadingMore || !current.animeCanLoadMore) {
+            return
+        }
+        val page = animeSearchNextPage
+        _state.update { it.copy(animeLoadingMore = true) }
+        animeSearchLoadMoreJob?.cancel()
+        animeSearchLoadMoreJob = scope.launch {
+            val hideAdult = com.rajatsolankii.vortex.features.settings.ContentFilterSettings.isHidingAdultContent()
+            val plan = planAnimeSearchQuery(trimmed, hideAdult = hideAdult)
+            val pageResult = runCatching {
+                aniListPageWithInfo(
+                    search = plan.search,
+                    genre = plan.genre,
+                    sort = plan.sort,
+                    year = null,
+                    page = page,
+                )
+            }.getOrNull()
+            _state.update {
+                if (it.animeQuery != trimmed) {
+                    it
+                } else if (pageResult == null) {
+                    it.copy(animeLoadingMore = false, animeCanLoadMore = false)
+                } else {
+                    animeSearchNextPage = page + 1
+                    val merged = (it.animeResults + pageResult.items).distinctBy { item -> item.id }
+                    it.copy(
+                        animeResults = merged,
+                        animeLoadingMore = false,
+                        animeCanLoadMore = pageResult.hasNextPage && pageResult.items.isNotEmpty(),
+                    )
+                }
             }
         }
     }
@@ -149,19 +279,73 @@ object DiscoverBrowseRepository {
     fun searchManga(query: String) {
         val trimmed = query.trim()
         searchJob?.cancel()
+        animeSearchLoadMoreJob?.cancel()
+        animeSearchNextPage = 1
         if (trimmed.isEmpty()) {
-            _state.update { it.copy(animeQuery = "", animeResults = emptyList(), animeSearching = false) }
+            _state.update {
+                it.copy(
+                    animeQuery = "",
+                    animeResults = emptyList(),
+                    animeSearching = false,
+                    animeCanLoadMore = false,
+                    animeLoadingMore = false,
+                    hiddenAdultMatches = false,
+                )
+            }
             return
         }
-        _state.update { it.copy(animeQuery = trimmed, animeSearching = true) }
+        _state.update {
+            it.copy(
+                animeQuery = trimmed,
+                animeSearching = true,
+                animeCanLoadMore = false,
+                animeLoadingMore = false,
+                hiddenAdultMatches = false,
+            )
+        }
         searchJob = scope.launch {
             val results = runCatching {
                 MangaDiscoveryBackend.discover(query = trimmed, page = 1, perPage = 30).items.map { it.toMetaPreview() }
             }.getOrDefault(emptyList())
+            val hiddenMatch = if (com.rajatsolankii.vortex.features.settings.ContentFilterSettings.isHidingAdultContent()) {
+                runCatching { MangaDiscoveryBackend.hasHiddenAdultMatch(trimmed) }.getOrDefault(false)
+            } else {
+                false
+            }
             _state.update {
-                if (it.animeQuery == trimmed) it.copy(animeResults = results, animeSearching = false) else it
+                if (it.animeQuery == trimmed) {
+                    it.copy(animeResults = results, animeSearching = false, hiddenAdultMatches = hiddenMatch)
+                } else {
+                    it
+                }
             }
         }
+    }
+
+    private suspend fun hasHiddenAdultAnimeMatch(query: String): Boolean {
+        if (query.length < 2) return false
+        val isHentaiGenre = isHentaiGenreQuery(query)
+        val gql = if (isHentaiGenre) {
+            """
+                query {
+                  Page(page: 1, perPage: 1) {
+                    media(type: ANIME, isAdult: true, genre_in: ["Hentai"]) { id }
+                  }
+                }
+            """.trimIndent()
+        } else {
+            """
+                query (${'$'}search: String) {
+                  Page(page: 1, perPage: 1) {
+                    media(type: ANIME, isAdult: true, search: ${'$'}search) { id }
+                  }
+                }
+            """.trimIndent()
+        }
+        val variables = if (isHentaiGenre) buildJsonObject {} else buildJsonObject { put("search", query) }
+        val root = VortexAnimeBackend.postAniList(gql, variables) ?: return false
+        val media = ((root["data"] as? JsonObject)?.get("Page") as? JsonObject)?.get("media") as? JsonArray
+        return !media.isNullOrEmpty()
     }
 
     private suspend fun mangaPage(state: DiscoverBrowseState, page: Int): List<MetaPreview> {
@@ -238,7 +422,9 @@ object DiscoverBrowseRepository {
             DiscoverSort.TopRated -> listOf("SCORE_DESC", "POPULARITY_DESC")
             DiscoverSort.Newest -> listOf("START_DATE_DESC", "POPULARITY_DESC")
         }
-        val cacheKey = "${state.genre.orEmpty()}|${state.sort.name}|${state.year ?: ""}|$page"
+        val hideAdult = com.rajatsolankii.vortex.features.settings.ContentFilterSettings.isHidingAdultContent()
+        val adultLine = if (hideAdult) ", isAdult: false" else ""
+        val cacheKey = "${hideAdult}|${state.genre.orEmpty()}|${state.sort.name}|${state.year ?: ""}|$page"
         animePageCache[cacheKey]?.let { return it }
         val loaded = aniListPage(
             search = null,
@@ -269,6 +455,11 @@ object DiscoverBrowseRepository {
         return ranked
     }
 
+    private data class AniListPageResult(
+        val items: List<MetaPreview>,
+        val hasNextPage: Boolean,
+    )
+
     private suspend fun aniListPage(
         search: String?,
         genre: String?,
@@ -276,11 +467,29 @@ object DiscoverBrowseRepository {
         year: Int?,
         page: Int,
         onlyReleased: Boolean = false,
-    ): List<MetaPreview> {
+    ): List<MetaPreview> = aniListPageWithInfo(
+        search = search,
+        genre = genre,
+        sort = sort,
+        year = year,
+        page = page,
+        onlyReleased = onlyReleased,
+    ).items
+
+    private suspend fun aniListPageWithInfo(
+        search: String?,
+        genre: String?,
+        sort: List<String>,
+        year: Int?,
+        page: Int,
+        onlyReleased: Boolean = false,
+    ): AniListPageResult {
+        val adultClause = if (com.rajatsolankii.vortex.features.settings.ContentFilterSettings.isHidingAdultContent()) ", isAdult: false" else ""
         val gql = """
             query (${'$'}page: Int, ${'$'}search: String, ${'$'}genres: [String], ${'$'}sort: [MediaSort], ${'$'}seasonYear: Int, ${'$'}statusNot: MediaStatus) {
               Page(page: ${'$'}page, perPage: 30) {
-                media(type: ANIME, search: ${'$'}search, genre_in: ${'$'}genres, sort: ${'$'}sort, seasonYear: ${'$'}seasonYear, status_not: ${'$'}statusNot, isAdult: false) {
+                pageInfo { hasNextPage }
+                media(type: ANIME, search: ${'$'}search, genre_in: ${'$'}genres, sort: ${'$'}sort, seasonYear: ${'$'}seasonYear, status_not: ${'$'}statusNot$adultClause) {
                   id
                   format
                   episodes
@@ -304,9 +513,16 @@ object DiscoverBrowseRepository {
             year?.let { put("seasonYear", it) }
             if (onlyReleased) put("statusNot", "NOT_YET_RELEASED")
         }
-        val root = AnilumosAnimeBackend.postAniList(gql, variables) ?: error("AniList unavailable")
-        val media = ((root["data"] as? JsonObject)?.get("Page") as? JsonObject)?.get("media") as? JsonArray
-        return media.orEmpty().mapNotNull { element -> (element as? JsonObject)?.toAnimePreview() }
+        val root = VortexAnimeBackend.postAniList(gql, variables) ?: error("AniList unavailable")
+        val pageObj = (root["data"] as? JsonObject)?.get("Page") as? JsonObject
+        val hasNextPage = (pageObj?.get("pageInfo") as? JsonObject)
+            ?.get("hasNextPage")
+            ?.let { it as? JsonPrimitive }
+            ?.contentOrNull
+            ?.toBooleanStrictOrNull() == true
+        val media = pageObj?.get("media") as? JsonArray
+        val items = media.orEmpty().mapNotNull { element -> (element as? JsonObject)?.toAnimePreview() }
+        return AniListPageResult(items = items, hasNextPage = hasNextPage)
     }
 
     private fun JsonObject.toAnimePreview(): MetaPreview? {

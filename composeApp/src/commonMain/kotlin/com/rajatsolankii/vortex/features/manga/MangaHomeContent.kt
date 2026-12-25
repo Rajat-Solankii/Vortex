@@ -93,7 +93,7 @@ data class MangaHomeState(
 )
 
 /**
- * AniLumos-inspired Manga Home feed rendered inside HomeScreen when `homeMode == Manga`.
+ * adaptive Manga Home feed rendered inside HomeScreen when `homeMode == Manga`.
  * Supports Manga / Manhwa / Manhua filtering, hero carousel, Continue Reading rail,
  * curated shelves, Taste-based For You picks, and dynamic genre browsing.
  */
@@ -113,7 +113,11 @@ internal fun rememberMangaHomeState(kind: MangaKind, selectedGenre: String?): Ma
         TasteRepository.ensureLoaded()
         TasteRepository.taste
     }.collectAsState()
-    val cacheKey = "${kind.name}|${taste.picksSignature}"
+    val hideAdult by remember {
+        com.rajatsolankii.vortex.features.settings.ContentFilterSettings.ensureLoaded()
+        com.rajatsolankii.vortex.features.settings.ContentFilterSettings.hideAdultContent
+    }.collectAsState()
+    val cacheKey = "${hideAdult}|${kind.name}|${taste.picksSignature}"
     var state by remember(cacheKey) {
         mutableStateOf(MangaHomeCache.get(cacheKey)?.copy(selectedGenre = selectedGenre) ?: MangaHomeState(kind = kind, selectedGenre = selectedGenre))
     }

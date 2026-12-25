@@ -82,7 +82,7 @@ private enum class MangaDetailTab(val label: String) {
 }
 
 /**
- * AniLumos-inspired Manga Details screen with hero banner, bookmarking,
+ * adaptive Manga Details screen with hero banner, bookmarking,
  * `Details | Chapters | Providers` tabs, parallel multi-provider matching,
  * chapter search/sort/read tracking, and Related/Recommended rails.
  */

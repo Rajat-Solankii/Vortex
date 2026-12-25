@@ -371,7 +371,7 @@ class AndroidHlsDownloadTest {
         assertTrue(isLocalPlaybackUrl("content://com.example.provider/video.mp4"))
         assertTrue(isLocalPlaybackUrl("/data/user/0/app/files/ep.mp4"))
         assertFalse(isLocalPlaybackUrl("https://cdn.test/ep.mp4"))
-        assertFalse(isLocalPlaybackUrl("anilumos://animekai/151807/1/sub"))
+        assertFalse(isLocalPlaybackUrl("vortexanime://animekai/151807/1/sub"))
 
         assertFalse(
             useVodCacheForSource(

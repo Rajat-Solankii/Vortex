@@ -622,7 +622,7 @@ fun HomeScreen(
     ) {
         // Continue Watching follows the Movies / Series / Anime switch like the rest of Home.
         val modeItems = shuffledContinueWatchingItems.filter { item ->
-            val isAnime = com.rajatsolankii.vortex.features.vortex.AnilumosAnimeBackend.isAnilistId(item.parentMetaId)
+            val isAnime = com.rajatsolankii.vortex.features.vortex.VortexAnimeBackend.isAnilistId(item.parentMetaId)
             val isSeries = item.parentMetaType.equals("series", true) || item.parentMetaType.equals("tv", true)
             when (homeMode) {
                 HomeContentMode.Anime -> isAnime

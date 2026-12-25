@@ -13,7 +13,7 @@ import com.rajatsolankii.vortex.features.manga.MangaTitle
 import com.rajatsolankii.vortex.features.taste.TasteAnime
 import com.rajatsolankii.vortex.features.taste.TasteRepository
 import com.rajatsolankii.vortex.features.taste.TasteTmdb
-import com.rajatsolankii.vortex.features.vortex.AnilumosAnimeBackend
+import com.rajatsolankii.vortex.features.vortex.VortexAnimeBackend
 import com.rajatsolankii.vortex.features.vortex.CinemetaApi
 import com.rajatsolankii.vortex.features.vortex.TmdbGenres
 import com.rajatsolankii.vortex.features.watchprogress.WatchProgressRepository
@@ -46,7 +46,7 @@ data class MoodDiscoveryUiState(
 )
 
 /**
- * State & deck manager for AniLumos-style random swipe discovery across Movies, Series, and Anime.
+ * State & deck manager for adaptive random swipe discovery across Movies, Series, and Anime.
  *
  * Designed for low data usage:
  * - Fetches 1 page at a time (50 Cinemeta or 25 AniList items).
@@ -232,7 +232,7 @@ object MoodDiscoveryRepository {
         }
         val items = LibraryRepository.uiState.value.items
         return items.filter { item ->
-            val isAnime = AnilumosAnimeBackend.isAnilistId(item.id) ||
+            val isAnime = VortexAnimeBackend.isAnilistId(item.id) ||
                 item.mediaCategory.equals("anime", ignoreCase = true)
             when (mode) {
                 HomeContentMode.Anime -> isAnime
@@ -251,7 +251,7 @@ object MoodDiscoveryRepository {
                 rating = item.imdbRating,
                 genres = item.genres,
                 description = item.description,
-                isAnime = AnilumosAnimeBackend.isAnilistId(item.id),
+                isAnime = VortexAnimeBackend.isAnilistId(item.id),
             )
         }
     }
@@ -461,12 +461,13 @@ object MoodDiscoveryRepository {
     private suspend fun fetchAnimePage(source: MoodSource, page: Int): List<MoodDiscoveryCard> {
         val moodGenre = source.anilistGenre
         val excludedGenres = moodGenre?.let(MoodPolicy::excludedAnilistGenres).orEmpty()
+        val adultLine = if (com.rajatsolankii.vortex.features.settings.ContentFilterSettings.isHidingAdultContent()) "isAdult: false," else ""
         val gql = """
             query (${'$'}page: Int, ${'$'}genreIn: [String], ${'$'}genreNotIn: [String]) {
               Page(page: ${'$'}page, perPage: 25) {
                 media(
                   type: ANIME,
-                  isAdult: false,
+                  $adultLine
                   sort: [POPULARITY_DESC],
                   averageScore_greater: 60,
                   genre_in: ${'$'}genreIn,
@@ -498,7 +499,7 @@ object MoodDiscoveryRepository {
                 put("genreNotIn", buildJsonArray { excludedGenres.forEach { add(JsonPrimitive(it)) } })
             }
         }
-        val root = AnilumosAnimeBackend.postAniList(gql, variables) ?: return emptyList()
+        val root = VortexAnimeBackend.postAniList(gql, variables) ?: return emptyList()
         val mediaList = (root["data"] as? JsonObject)
             ?.get("Page")?.let { it as? JsonObject }
             ?.get("media") as? JsonArray

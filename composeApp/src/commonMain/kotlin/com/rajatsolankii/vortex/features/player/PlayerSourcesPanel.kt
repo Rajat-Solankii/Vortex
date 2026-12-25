@@ -47,8 +47,8 @@ import com.rajatsolankii.vortex.features.addons.PenguPlaySource
 import com.rajatsolankii.vortex.features.streams.StreamItem
 import com.rajatsolankii.vortex.features.streams.StreamsUiState
 import com.rajatsolankii.vortex.features.streams.rememberRefreshRotation
-import com.rajatsolankii.vortex.features.vortex.AnilumosAnimeBackend
-import com.rajatsolankii.vortex.features.vortex.AnilumosServerRegistry
+import com.rajatsolankii.vortex.features.vortex.VortexAnimeBackend
+import com.rajatsolankii.vortex.features.vortex.VortexAnimeServerRegistry
 import com.rajatsolankii.vortex.generated.resources.Res
 import com.rajatsolankii.vortex.generated.resources.action_close
 import com.rajatsolankii.vortex.generated.resources.collections_tab_all
@@ -174,34 +174,34 @@ fun PlayerSourcesPanel(
                 sanitizedGroups.flatMap { it.streams }
             }
             val isAnimeSources = remember(allStreams) {
-                AnilumosServerRegistry.hasAnimeStreams(allStreams)
+                VortexAnimeServerRegistry.hasAnimeStreams(allStreams)
             }
             val initialDub = remember(currentStream?.url) {
-                AnilumosAnimeBackend.parseStreamUrl(currentStream?.url)
+                VortexAnimeBackend.parseStreamUrl(currentStream?.url)
                     ?.audio.equals("dub", ignoreCase = true)
             }
             var dubSelected by remember(currentSeason, currentEpisode) { mutableStateOf(initialDub) }
 
             val subCount = remember(allStreams, isAnimeSources) {
-                if (isAnimeSources) AnilumosServerRegistry.filterByAudioBucket(allStreams, false).size else 0
+                if (isAnimeSources) VortexAnimeServerRegistry.filterByAudioBucket(allStreams, false).size else 0
             }
             val dubCount = remember(allStreams, isAnimeSources) {
-                if (isAnimeSources) AnilumosServerRegistry.filterByAudioBucket(allStreams, true).size else 0
+                if (isAnimeSources) VortexAnimeServerRegistry.filterByAudioBucket(allStreams, true).size else 0
             }
             val selectedQuality by VideoQualitySettings.quality.collectAsState()
             LaunchedEffect(Unit) { VideoQualitySettings.ensureLoaded() }
             val filteredUiState = remember(streamsUiState, sanitizedGroups, isAnimeSources, dubSelected, selectedQuality) {
                 val updatedGroups = sanitizedGroups.map { group ->
                     val bucketed = if (isAnimeSources) {
-                        AnilumosServerRegistry.filterByAudioBucket(group.streams, dubSelected = dubSelected)
+                        VortexAnimeServerRegistry.filterByAudioBucket(group.streams, dubSelected = dubSelected)
                     } else {
                         group.streams
                     }
-                    val hasAnimeInGroup = AnilumosServerRegistry.hasAnimeStreams(bucketed)
+                    val hasAnimeInGroup = VortexAnimeServerRegistry.hasAnimeStreams(bucketed)
                     val ordered = if (hasAnimeInGroup) {
-                        AnilumosServerRegistry.sortByQuality(bucketed, selectedQuality).map { stream ->
-                            if (AnilumosAnimeBackend.isAnilumosStreamUrl(stream.playableDirectUrl)) {
-                                val compact = AnilumosServerRegistry.compactLabelFor(stream)
+                        VortexAnimeServerRegistry.sortByQuality(bucketed, selectedQuality).map { stream ->
+                            if (VortexAnimeBackend.isAnimeStreamUrl(stream.playableDirectUrl)) {
+                                val compact = VortexAnimeServerRegistry.compactLabelFor(stream)
                                 stream.copy(name = compact, title = compact)
                             } else {
                                 stream

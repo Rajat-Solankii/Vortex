@@ -250,7 +250,7 @@ internal class PlayerScreenRuntime(
         },
     )
     val triedVortexServers = mutableSetOf<com.rajatsolankii.vortex.features.vortex.VortexServer>()
-    val triedAnilumosUrls = mutableSetOf<String>()
+    val triedAnimeUrls = mutableSetOf<String>()
     var vortexExtractionJob by mutableStateOf<Job?>(null)
     var isExtractingStream by mutableStateOf(
         com.rajatsolankii.vortex.features.vortex.VortexMediaExtractor.isResolvableUrl(sourceUrl),

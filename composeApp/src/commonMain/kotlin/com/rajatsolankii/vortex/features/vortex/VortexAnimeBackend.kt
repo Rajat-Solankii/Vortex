@@ -34,15 +34,15 @@ import kotlin.time.TimeMark
 import kotlin.time.TimeSource
 
 /**
- * Anilumos-backed Anime catalog, metadata, episode, skip-window, and direct stream resolver.
+ * native-anime Anime catalog, metadata, episode, skip-window, and direct stream resolver.
  *
- * Replaces TMDB in the Anime section with Anilumos's native sources:
+ * Replaces TMDB in the Anime section with VortexAnime's native sources:
  * - Catalog & search & core metadata: AniList GraphQL (`https://graphql.anilist.co`)
  * - Clear logos, backdrops & rich episodes: Konoha CDN + AniZip (`api.ani.zip`)
  * - Playback streams & subtitles & OP/ED skip windows: AniPm/Settlar, AniChan, and AnimeHeaven
  */
-object AnilumosAnimeBackend {
-    private val log = Logger.withTag("AnilumosBackend")
+object VortexAnimeBackend {
+    private val log = Logger.withTag("VortexAnimeBackend")
     private val json = Json { ignoreUnknownKeys = true; isLenient = true }
     private val clock = TimeSource.Monotonic
     private val lock = SynchronizedObject()
@@ -61,28 +61,30 @@ object AnilumosAnimeBackend {
     private const val META_CACHE_TTL_MS = 30 * 60_000L
     private const val NETWORK_TIMEOUT_MS = 6_000L
     private const val ANIPM_TIMEOUT_MS = 4_500L
-    private const val ANIME_SOURCE_STAGGER_MS = 900L
-    // Head start for the sticky / lead source before the optimizer-ranked runners join.
-    private const val PRIMARY_SOURCE_HEAD_START_MS = 4_500L
+    private const val ANIME_SOURCE_STAGGER_MS = 0L
+    // Zero head start by default so the fastest available server wins; adult titles in the Hentai
+    // category give HentaiPlay a head start when Hide adult content is OFF.
+    private const val PRIMARY_SOURCE_HEAD_START_MS = 0L
+    private const val HENTAI_PREFERRED_HEAD_START_MS = 5_500L
     private const val ANICHAN_SESSION_TTL_MS = 90 * 60_000L
 
     private const val CHROME_MOBILE_UA =
         "Mozilla/5.0 (Linux; Android 14; Pixel 8) AppleWebKit/537.36 " +
             "(KHTML, like Gecko) Chrome/137.0.0.0 Mobile Safari/537.36"
 
-    data class AnilumosTarget(
+    data class AnimeTarget(
         val anilistId: Int,
         val episode: Int,
     )
 
-    data class AnilumosStreamSpec(
+    data class AnimeStreamSpec(
         val provider: String,
         val anilistId: Int,
         val episode: Int,
         val audio: String,
     )
 
-    data class AnilumosSkipWindow(
+    data class AnimeSkipWindow(
         val introStart: Double? = null,
         val introEnd: Double? = null,
         val outroStart: Double? = null,
@@ -98,6 +100,8 @@ object AnilumosAnimeBackend {
         val anilistId: Int,
         val malId: Int?,
         val titles: List<String>,
+        val isAdult: Boolean?,
+        val isHentai: Boolean?,
         val storedAt: TimeMark,
     )
 
@@ -120,7 +124,7 @@ object AnilumosAnimeBackend {
     private val metaJsonCache = LinkedHashMap<Int, Pair<JsonObject, TimeMark>>()
     private val availabilityCache = LinkedHashMap<Int, CachedAvailability>()
     private val streamCache = LinkedHashMap<String, CachedStream>()
-    private val skipWindowsByKey = LinkedHashMap<String, AnilumosSkipWindow>()
+    private val skipWindowsByKey = LinkedHashMap<String, AnimeSkipWindow>()
     private var aniChanSession: AniChanSession? = null
 
     private val SERIES_FORMATS = setOf("TV", "TV_SHORT", "ONA")
@@ -151,8 +155,8 @@ object AnilumosAnimeBackend {
         return raw.startsWith("anilist:", ignoreCase = true)
     }
 
-    fun isAnilumosStreamUrl(url: String?): Boolean =
-        url?.trim()?.startsWith("anilumos://", ignoreCase = true) == true
+    fun isAnimeStreamUrl(url: String?): Boolean =
+        url?.trim()?.startsWith("vortexanime://", ignoreCase = true) == true
 
     fun parseAnilistId(id: String?): Int? {
         val raw = id?.trim()?.takeIf { it.startsWith("anilist:", ignoreCase = true) } ?: return null
@@ -163,7 +167,7 @@ object AnilumosAnimeBackend {
         videoId: String?,
         parentMetaId: String? = null,
         episode: Int? = null,
-    ): AnilumosTarget? {
+    ): AnimeTarget? {
         val idCandidate = listOfNotNull(videoId, parentMetaId)
             .firstOrNull { isAnilistId(it) }
             ?: return null
@@ -177,30 +181,34 @@ object AnilumosAnimeBackend {
             null
         }
         val ep = (episode ?: parsedEpisode ?: 1).coerceAtLeast(1)
-        return AnilumosTarget(anilistId = anilistId, episode = ep)
+        return AnimeTarget(anilistId = anilistId, episode = ep)
     }
 
     fun autoStreamUrl(anilistId: Int, episode: Int = 1): String =
-        "anilumos://auto/$anilistId/${episode.coerceAtLeast(1)}/sub"
+        "vortexanime://auto/$anilistId/${episode.coerceAtLeast(1)}/sub"
 
-    fun parseStreamUrl(url: String?): AnilumosStreamSpec? {
-        val raw = url?.trim()?.takeIf { it.startsWith("anilumos://", ignoreCase = true) } ?: return null
-        val path = raw.removePrefix("anilumos://").removePrefix("ANILUMOS://").trim('/')
+    fun parseStreamUrl(url: String?): AnimeStreamSpec? {
+        val raw = url?.trim()?.takeIf { it.startsWith("vortexanime://", ignoreCase = true) } ?: return null
+        val path = raw.removePrefix("vortexanime://").removePrefix("VORTEX_ANIME://").trim('/')
         val parts = path.split('/').filter { it.isNotBlank() }
         val provider = parts.getOrNull(0)?.lowercase() ?: return null
         val anilistId = parts.getOrNull(1)?.toIntOrNull()?.takeIf { it > 0 } ?: return null
         val episode = parts.getOrNull(2)?.toIntOrNull()?.coerceAtLeast(1) ?: 1
         val audio = parts.getOrNull(3)?.lowercase()?.takeIf { it == "dub" || it == "sub" } ?: "sub"
-        return AnilumosStreamSpec(provider = provider, anilistId = anilistId, episode = episode, audio = audio)
+        return AnimeStreamSpec(provider = provider, anilistId = anilistId, episode = episode, audio = audio)
     }
 
     fun displayNameForStreamUrl(url: String?): String? {
         val spec = parseStreamUrl(url) ?: return null
-        return AnilumosServerRegistry.displayNameFor(spec.provider, spec.audio)
+        return VortexAnimeServerRegistry.displayNameFor(spec.provider, spec.audio)
             ?: "Vortex Anime Server 2"
     }
 
     fun cachedMalId(anilistId: Int): Int? = synchronized(lock) { metaSummaryCache[anilistId]?.malId }
+
+    fun cachedIsAdult(anilistId: Int): Boolean? = synchronized(lock) { metaSummaryCache[anilistId]?.isAdult }
+
+    fun cachedIsHentai(anilistId: Int): Boolean? = synchronized(lock) { metaSummaryCache[anilistId]?.isHentai }
 
     /** IMDb id plus TVDB-style season/episode for an AniList episode, as IntroDB expects. */
     data class IntroDbEpisodeRef(val imdbId: String, val season: Int, val episode: Int)
@@ -230,21 +238,28 @@ object AnilumosAnimeBackend {
         return IntroDbEpisodeRef(imdbId = imdbId, season = season, episode = number)
     }
 
-    fun cachedSkipWindow(anilistId: Int, episode: Int): AnilumosSkipWindow? = synchronized(lock) {
+    fun cachedSkipWindow(anilistId: Int, episode: Int): AnimeSkipWindow? = synchronized(lock) {
         skipWindowsByKey["$anilistId:$episode"]
     }
 
-    fun cachedBestStream(anilistId: Int, episode: Int = 1): VortexExtractedMedia? =
-        AnilumosServerRegistry.ALL
+    fun cachedBestStream(anilistId: Int, episode: Int = 1): VortexExtractedMedia? {
+        val hideAdultSetting = com.rajatsolankii.vortex.features.settings.ContentFilterSettings.isHidingAdultContent()
+        val includeAdult = !hideAdultSetting && cachedIsAdult(anilistId) != false
+        val preferHentai = includeAdult && cachedIsAdult(anilistId) == true && cachedIsHentai(anilistId) == true
+        return VortexAnimeServerRegistry.visibleServers(hideAdult = !includeAdult, preferAdultFirst = preferHentai)
             .asSequence()
             .filter { it.isAutoEligible }
             .map { it.descriptorUrl(anilistId, episode) }
             .let { sequenceOf(autoStreamUrl(anilistId, episode)) + it }
             .firstNotNullOfOrNull(::cachedStream)
+    }
 
     fun instantStreamsFor(anilistId: Int, episode: Int = 1): List<com.rajatsolankii.vortex.features.streams.StreamItem> {
         val ep = episode.coerceAtLeast(1)
-        return AnilumosServerRegistry.ALL.map { server ->
+        val hideAdultSetting = com.rajatsolankii.vortex.features.settings.ContentFilterSettings.isHidingAdultContent()
+        val includeAdult = !hideAdultSetting && cachedIsAdult(anilistId) != false
+        val preferHentai = includeAdult && cachedIsAdult(anilistId) == true && cachedIsHentai(anilistId) == true
+        return VortexAnimeServerRegistry.visibleServers(hideAdult = !includeAdult, preferAdultFirst = preferHentai).map { server ->
             val url = server.descriptorUrl(anilistId, ep)
             com.rajatsolankii.vortex.features.streams.StreamItem(
                 name = server.displayName,
@@ -255,7 +270,7 @@ object AnilumosAnimeBackend {
                 addonId = VortexBuiltinAddon.ADDON_ID,
                 streamType = server.streamType,
                 behaviorHints = com.rajatsolankii.vortex.features.streams.StreamBehaviorHints(
-                    bingeGroup = "anilumos-${server.provider}-${server.audio}",
+                    bingeGroup = "vortexanime-${server.provider}-${server.audio}",
                 ),
             )
         }
@@ -321,11 +336,12 @@ object AnilumosAnimeBackend {
         }
         val formatFilter = if (catalogId == "vortex.anime_movies") "MOVIE" else null
 
+        val adultClause = if (com.rajatsolankii.vortex.features.settings.ContentFilterSettings.isHidingAdultContent()) ", isAdult: false" else ""
         val gql = """
             query (${'$'}page: Int, ${'$'}perPage: Int, ${'$'}search: String, ${'$'}genres: [String], ${'$'}sort: [MediaSort], ${'$'}season: MediaSeason, ${'$'}seasonYear: Int, ${'$'}status: MediaStatus, ${'$'}format: MediaFormat) {
               Page(page: ${'$'}page, perPage: ${'$'}perPage) {
                 pageInfo { hasNextPage currentPage }
-                media(type: ANIME, search: ${'$'}search, genre_in: ${'$'}genres, sort: ${'$'}sort, season: ${'$'}season, seasonYear: ${'$'}seasonYear, status: ${'$'}status, format: ${'$'}format, isAdult: false) {
+                media(type: ANIME, search: ${'$'}search, genre_in: ${'$'}genres, sort: ${'$'}sort, season: ${'$'}season, seasonYear: ${'$'}seasonYear, status: ${'$'}status, format: ${'$'}format$adultClause) {
                   id
                   idMal
                   title { romaji english native userPreferred }
@@ -339,6 +355,7 @@ object AnilumosAnimeBackend {
                   averageScore
                   popularity
                   genres
+                  isAdult
                   relations {
                     edges {
                       relationType
@@ -526,7 +543,7 @@ object AnilumosAnimeBackend {
         }
 
         val media = aniListMedia ?: konohaIndex?.let(::konohaIndexAsFallbackAniList)
-            ?: error("Unable to fetch Anilumos metadata for anilist:$anilistId")
+            ?: error("Unable to fetch VortexAnime metadata for anilist:$anilistId")
 
         rememberAniListSummary(media, konohaIndex)
 
@@ -593,9 +610,10 @@ object AnilumosAnimeBackend {
                 anchorAniZip = aniZipRoot,
             )
         }
+        val hideAdult = com.rajatsolankii.vortex.features.settings.ContentFilterSettings.isHidingAdultContent()
         val recommendationNodes = media.obj("recommendations")?.array("nodes").orEmpty()
             .mapNotNull { (it as? JsonObject)?.obj("mediaRecommendation") }
-            .filter { (it.int("id") ?: 0) > 0 && it.bool("isAdult") != true }
+            .filter { (it.int("id") ?: 0) > 0 && (!hideAdult || it.bool("isAdult") != true) }
             .distinctBy { it.int("id") }
             .take(12)
 
@@ -775,9 +793,16 @@ object AnilumosAnimeBackend {
         val dubConfirmed = availability != null && episode in availability.dub
         val dubNote = if (dubConfirmed) "English Dub HLS" else "English Dub HLS (when available)"
 
+        val hideAdultSetting = com.rajatsolankii.vortex.features.settings.ContentFilterSettings.isHidingAdultContent()
+        if (!hideAdultSetting && (cachedIsAdult(anilistId) == null || cachedIsHentai(anilistId) == null)) {
+            runCatching { withTimeoutOrNull(1_000L) { resolveAdultFlags(anilistId) } }
+        }
+        val includeAdult = !hideAdultSetting && cachedIsAdult(anilistId) != false
+        val preferHentai = includeAdult && cachedIsAdult(anilistId) == true && cachedIsHentai(anilistId) == true
+
         buildJsonObject {
             putJsonArray("streams") {
-                AnilumosServerRegistry.ALL.forEach { server ->
+                VortexAnimeServerRegistry.visibleServers(hideAdult = !includeAdult, preferAdultFirst = preferHentai).forEach { server ->
                     val desc = if (server.audio == "dub" && (server.provider == "anipm" || server.provider == "anichan")) {
                         val base = if (server.provider == "anipm") "Ani.pm Settlar" else "AniChan CDN"
                         "$base · $dubNote"
@@ -789,7 +814,7 @@ object AnilumosAnimeBackend {
                         put("title", server.displayName)
                         put("description", desc)
                         put("url", server.descriptorUrl(anilistId, episode))
-                        putJsonObject("behaviorHints") { put("bingeGroup", "anilumos-${server.provider}-${server.audio}") }
+                        putJsonObject("behaviorHints") { put("bingeGroup", "vortexanime-${server.provider}-${server.audio}") }
                     }
                 }
             }
@@ -802,36 +827,114 @@ object AnilumosAnimeBackend {
         failedUrls: Set<String> = emptySet(),
         preferDub: Boolean = false,
     ): VortexExtractedMedia? {
-        // Optimizer skips language-locked servers (Spanish/Hindi) and cooling/broken providers,
-        // and ranks healthy fast servers ahead of slow ones using real per-session latency EMAs.
+        val hideAdultSetting = com.rajatsolankii.vortex.features.settings.ContentFilterSettings.isHidingAdultContent()
+        if (!hideAdultSetting && (cachedIsAdult(anilistId) == null || cachedIsHentai(anilistId) == null)) {
+            runCatching { withTimeoutOrNull(1_500L) { resolveAdultFlags(anilistId) } }
+        }
+        val includeAdultProviders = !hideAdultSetting && cachedIsAdult(anilistId) != false
+        val preferHentaiPlay = !hideAdultSetting &&
+            cachedIsAdult(anilistId) == true &&
+            cachedIsHentai(anilistId) == true &&
+            !preferDub
         val rankedDefs = AnimeProviderOptimizer.rankForAutoRace(
-            candidates = AnilumosServerRegistry.ALL,
+            candidates = VortexAnimeServerRegistry.visibleServers(
+                hideAdult = !includeAdultProviders,
+                preferAdultFirst = preferHentaiPlay,
+            ),
             anilistId = anilistId,
             episode = episode,
             preferDub = preferDub,
+            hideAdult = !includeAdultProviders,
+            preferHentaiPlay = preferHentaiPlay,
         )
         val candidates = rankedDefs
             .map { it.descriptorUrl(anilistId, episode) }
             .filterNot { it in failedUrls }
 
-        // The source that played this show's previous episode goes first so a series stays consistent.
-        val sticky = synchronized(lock) { stickySourceByAnime[anilistId] }
-            ?.let { source -> "anilumos://${source.substringBefore('/')}/$anilistId/$episode/${source.substringAfter('/')}" }
-            ?.takeIf { it in candidates }
-        val ordered = if (sticky != null) listOf(sticky) + (candidates - sticky) else candidates
-
-        // Cached result for any candidate starts instantly, best priority first.
-        ordered.firstNotNullOfOrNull { url -> cachedStream(url)?.also { rememberStickySource(anilistId, url) } }
+        // Cached result for any candidate starts instantly.
+        candidates.firstNotNullOfOrNull { url -> cachedStream(url)?.also { rememberStickySource(anilistId, url) } }
             ?.let { return it }
 
-        // Cap the auto-race fan-out so we never waste bandwidth across 20+ servers simultaneously.
-        val racePool = ordered.take(10)
+        // Race every distinct provider simultaneously with zero stagger so the fastest working
+        // server wins and Miruro's 9 shared-API entries never crowd out other providers.
+        // For adult titles in the Hentai category (with Hide adult content OFF), race all adult
+        // backup servers simultaneously first; if none resolves within the grace window (or all
+        // return null quickly), immediately race every other anime server.
+        val (racePool, deferredMiruro) = selectAutoRacePool(candidates)
         var winnerUrl: String? = null
-        val media = raceInPriorityOrder(racePool, ANIME_SOURCE_STAGGER_MS, PRIMARY_SOURCE_HEAD_START_MS) { url ->
-            extractUrl(url)?.also { if (winnerUrl == null) winnerUrl = url }
+        val (adultPool, generalPool) = if (preferHentaiPlay) {
+            racePool.partition { parseStreamUrl(it)?.provider in VortexAnimeServerRegistry.ADULT_ONLY_PROVIDERS }
+        } else {
+            emptyList<String>() to racePool
         }
-        winnerUrl?.let { rememberStickySource(anilistId, it) }
-        return media
+        if (adultPool.isNotEmpty()) {
+            val adultMedia = withTimeoutOrNull(HENTAI_PREFERRED_HEAD_START_MS) {
+                raceInPriorityOrder(adultPool, ANIME_SOURCE_STAGGER_MS, PRIMARY_SOURCE_HEAD_START_MS) { url ->
+                    extractUrl(url)?.also {
+                        synchronized(lock) {
+                            if (winnerUrl == null) winnerUrl = url
+                        }
+                    }
+                }
+            }
+            if (adultMedia != null) {
+                winnerUrl?.let { rememberStickySource(anilistId, it) }
+                return adultMedia
+            }
+        }
+        val media = raceInPriorityOrder(generalPool, ANIME_SOURCE_STAGGER_MS, PRIMARY_SOURCE_HEAD_START_MS) { url ->
+            extractUrl(url)?.also {
+                synchronized(lock) {
+                    if (winnerUrl == null) winnerUrl = url
+                }
+            }
+        }
+        if (media != null) {
+            winnerUrl?.let { rememberStickySource(anilistId, it) }
+            return media
+        }
+        // Only check remaining Miruro servers if Miruro actually returned a /play payload for this episode.
+        if (deferredMiruro.isNotEmpty() && VortexAnimeHttpProviders.hasMiruroPlayCache(anilistId, episode)) {
+            val miruroMedia = raceInPriorityOrder(deferredMiruro, ANIME_SOURCE_STAGGER_MS, PRIMARY_SOURCE_HEAD_START_MS) { url ->
+                extractUrl(url)?.also {
+                    synchronized(lock) {
+                        if (winnerUrl == null) winnerUrl = url
+                    }
+                }
+            }
+            if (miruroMedia != null) {
+                winnerUrl?.let { rememberStickySource(anilistId, it) }
+                return miruroMedia
+            }
+        }
+        return null
+    }
+
+    /**
+     * Splits ranked anime stream descriptors into:
+     * - primary wave: every non-Miruro provider plus the first Miruro entry (avoiding 8 redundant
+     *   in-flight requests against the same Miruro `/play` endpoint and preventing starvation of
+     *   later providers like KAA, AniZone, AnimeGG, Zoko, or HentaiPlay)
+     * - deferred wave: remaining Miruro entries (checked only if Miruro returned a payload)
+     */
+    internal fun selectAutoRacePool(candidates: List<String>): Pair<List<String>, List<String>> {
+        val primary = ArrayList<String>(candidates.size)
+        val deferredMiruro = ArrayList<String>()
+        var addedMiruro = false
+        for (url in candidates) {
+            val provider = parseStreamUrl(url)?.provider
+            if (provider != null && provider in VortexAnimeServerRegistry.MIRURO_PROVIDERS) {
+                if (!addedMiruro) {
+                    primary += url
+                    addedMiruro = true
+                } else {
+                    deferredMiruro += url
+                }
+            } else {
+                primary += url
+            }
+        }
+        return primary to deferredMiruro
     }
 
     // AniList id -> "provider/audio" that last played, e.g. "vortex2/multi".
@@ -845,11 +948,22 @@ object AnilumosAnimeBackend {
 
     fun fallbackCandidatesFor(url: String?): List<String> {
         val spec = parseStreamUrl(url) ?: return emptyList()
+        val hideAdultSetting = com.rajatsolankii.vortex.features.settings.ContentFilterSettings.isHidingAdultContent()
+        val includeAdultProviders = !hideAdultSetting && cachedIsAdult(spec.anilistId) != false
+        val preferHentaiPlay = !hideAdultSetting &&
+            cachedIsAdult(spec.anilistId) == true &&
+            cachedIsHentai(spec.anilistId) == true &&
+            spec.audio != "dub"
         return AnimeProviderOptimizer.rankForAutoRace(
-            candidates = AnilumosServerRegistry.ALL,
+            candidates = VortexAnimeServerRegistry.visibleServers(
+                hideAdult = !includeAdultProviders,
+                preferAdultFirst = preferHentaiPlay,
+            ),
             anilistId = spec.anilistId,
             episode = spec.episode,
             preferDub = spec.audio == "dub",
+            hideAdult = !includeAdultProviders,
+            preferHentaiPlay = preferHentaiPlay,
         )
             .map { it.descriptorUrl(spec.anilistId, spec.episode) }
             .filterNot { it.equals(url, ignoreCase = true) }
@@ -873,7 +987,7 @@ object AnilumosAnimeBackend {
                 "anichan" -> resolveAniChan(spec.anilistId, spec.episode, spec.audio, url)
                 "animeheaven" -> resolveAnimeHeaven(spec.anilistId, spec.episode, url)
                 "vortex2" -> resolveVortexServer2(spec.anilistId, spec.episode)
-                else -> AnilumosHttpProviders.resolve(spec, url)
+                else -> VortexAnimeHttpProviders.resolve(spec, url)
             }
         } catch (cancelled: CancellationException) {
             // Cancelled race losers must never be penalized as failed servers.
@@ -923,7 +1037,7 @@ object AnilumosAnimeBackend {
 
     suspend fun prewarm(anilistId: Int, episode: Int = 1): VortexExtractedMedia? =
         withTimeoutOrNull(ANIPM_TIMEOUT_MS) {
-            extractUrl("anilumos://anipm/$anilistId/$episode/sub")
+            extractUrl("vortexanime://anipm/$anilistId/$episode/sub")
         }
 
     // ---- Provider 1: AniPm / Settlar ---------------------------------------------------
@@ -982,7 +1096,7 @@ object AnilumosAnimeBackend {
         if (skipObj != null) {
             val op = skipObj.obj("op")
             val ed = skipObj.obj("ed")
-            val window = AnilumosSkipWindow(
+            val window = AnimeSkipWindow(
                 introStart = op?.dbl("start"),
                 introEnd = op?.dbl("end"),
                 outroStart = ed?.dbl("start"),
@@ -1225,15 +1339,34 @@ object AnilumosAnimeBackend {
         ).map(String::trim).filter(String::isNotEmpty).distinct()
         if (list.isNotEmpty()) {
             synchronized(lock) {
+                val prev = metaSummaryCache[anilistId]
                 metaSummaryCache[anilistId] = CachedMetaSummary(
                     anilistId = anilistId,
                     malId = ani?.int("idMal") ?: konoha?.obj("ids")?.int("mal"),
                     titles = list,
+                    isAdult = ani?.bool("isAdult") ?: prev?.isAdult,
+                    isHentai = extractIsHentai(ani, konoha) ?: prev?.isHentai,
                     storedAt = clock.markNow(),
                 )
             }
         }
         return list
+    }
+
+    internal suspend fun resolveAdultFlags(anilistId: Int): Pair<Boolean, Boolean> {
+        val cachedAdult = cachedIsAdult(anilistId)
+        val cachedHentai = cachedIsHentai(anilistId)
+        if (cachedAdult != null && cachedHentai != null) return cachedAdult to cachedHentai
+        val ani = fetchAniListDetail(anilistId) ?: return (cachedAdult == true) to (cachedHentai == true)
+        rememberAniListSummary(ani)
+        return (ani.bool("isAdult") == true) to (extractIsHentai(ani) == true)
+    }
+
+    internal suspend fun resolveIsAdult(anilistId: Int): Boolean = resolveAdultFlags(anilistId).first
+
+    private fun extractIsHentai(media: JsonObject?, konohaIndex: JsonObject? = null): Boolean? {
+        val raw = media?.get("genres") as? JsonArray ?: konohaIndex?.get("genres") as? JsonArray ?: return null
+        return raw.any { (it as? JsonPrimitive)?.contentOrNull.equals("Hentai", ignoreCase = true) }
     }
 
     // AniList throttles bursts (Home alone asks for eight rows at once), so calls are spaced out
@@ -1492,6 +1625,7 @@ object AnilumosAnimeBackend {
                 status
                 averageScore
                 genres
+                isAdult
                 studios(isMain: true) { nodes { id name isAnimationStudio } }
                 trailer { id site thumbnail }
                 nextAiringEpisode { episode airingAt }
@@ -1673,11 +1807,21 @@ object AnilumosAnimeBackend {
             titlesObj?.str("userPreferred"),
         ).map(String::trim).filter(String::isNotEmpty).distinct()
         val malId = media.int("idMal") ?: konohaIndex?.obj("ids")?.int("mal")
+        val isAdult = media.bool("isAdult")
+        val isHentai = extractIsHentai(media, konohaIndex)
         synchronized(lock) {
             if (metaSummaryCache.size >= 120) {
                 metaSummaryCache.entries.firstOrNull()?.key?.let(metaSummaryCache::remove)
             }
-            metaSummaryCache[id] = CachedMetaSummary(id, malId, titles, clock.markNow())
+            val prev = metaSummaryCache[id]
+            metaSummaryCache[id] = CachedMetaSummary(
+                anilistId = id,
+                malId = malId,
+                titles = titles,
+                isAdult = isAdult ?: prev?.isAdult,
+                isHentai = isHentai ?: prev?.isHentai,
+                storedAt = clock.markNow(),
+            )
         }
     }
 
@@ -1914,7 +2058,7 @@ object AnilumosAnimeBackend {
         return ani?.int("idMal")?.takeIf { it > 0 }
     }
 
-    internal fun rememberSkipWindow(anilistId: Int, episode: Int, window: AnilumosSkipWindow) {
+    internal fun rememberSkipWindow(anilistId: Int, episode: Int, window: AnimeSkipWindow) {
         if ((window.introEnd ?: 0.0) <= (window.introStart ?: 0.0) &&
             (window.outroEnd ?: 0.0) <= (window.outroStart ?: 0.0)
         ) return

@@ -41,7 +41,7 @@ import com.rajatsolankii.vortex.features.debrid.DirectDebridPlaybackResolver
 import com.rajatsolankii.vortex.features.streams.StreamItem
 import com.rajatsolankii.vortex.features.streams.hasLikelyExpiringPlaybackCredentials
 import com.rajatsolankii.vortex.features.tracking.TrackingScrobbleAction
-import com.rajatsolankii.vortex.features.vortex.AnilumosAnimeBackend
+import com.rajatsolankii.vortex.features.vortex.VortexAnimeBackend
 import com.rajatsolankii.vortex.features.vortex.VortexBuiltinAddon
 import com.rajatsolankii.vortex.features.vortex.VortexExtractedMedia
 import com.rajatsolankii.vortex.features.vortex.VortexMediaExtractor
@@ -145,7 +145,7 @@ internal fun PlayerScreenRuntime.BindPlayerRuntimeEffects() {
             return@LaunchedEffect
         }
         clearWebEmbedFallback()
-        val expectedServer = AnilumosAnimeBackend.displayNameForStreamUrl(pendingUrl)
+        val expectedServer = VortexAnimeBackend.displayNameForStreamUrl(pendingUrl)
             ?: VortexServers.serverFor(pendingUrl)?.displayName
             ?: activeStreamTitle.ifBlank { activeProviderName }.ifBlank { "Vortex Server" }
         activeVortexEmbedUrl = if (pendingUrl == VortexMediaExtractor.PENDING_EXTRACT_URL) {
@@ -158,7 +158,7 @@ internal fun PlayerScreenRuntime.BindPlayerRuntimeEffects() {
         errorMessage = null
 
         val resolution = try {
-            resolveVortexOrAnilumosWithBackup(
+            resolveVortexOrAnimeWithBackup(
                 requestedUrl = pendingUrl,
                 requestedLabel = expectedServer,
                 // Race every server and play the first stream found, unless the viewer picked a
@@ -193,14 +193,14 @@ internal fun PlayerScreenRuntime.BindPlayerRuntimeEffects() {
             is VortexBackupResolution.Extracted -> {
                 val extracted = resolution.media
                 val resolvedLabel = resolution.serverLabel
-                val isAnilumos = AnilumosAnimeBackend.isAnilumosStreamUrl(extracted.embedUrl)
+                val isAnimeStream = VortexAnimeBackend.isAnimeStreamUrl(extracted.embedUrl)
                 activeVortexEmbedUrl = extracted.embedUrl
                 externalSubtitles = (extracted.subtitles + externalSubtitles).distinctBy { it.url }
                 activeSourceHeaders = sanitizePlaybackHeaders(extracted.headers)
                 activeSourceResponseHeaders = emptyMap()
                 activeStreamType = extracted.streamType ?: activeStreamType
                 activeStreamTitle = resolvedLabel
-                if (isAnilumos) {
+                if (isAnimeStream) {
                     activeProviderName = resolvedLabel
                 }
                 val resolvedStream = activeStream?.let { base ->
@@ -216,7 +216,7 @@ internal fun PlayerScreenRuntime.BindPlayerRuntimeEffects() {
                             externalSubtitles = (extracted.subtitles + prev.externalSubtitles).distinctBy { it.url },
                             streamType = extracted.streamType ?: prev.streamType,
                             streamTitle = resolvedLabel,
-                            providerName = if (isAnilumos) resolvedLabel else prev.providerName,
+                            providerName = if (isAnimeStream) resolvedLabel else prev.providerName,
                             bingeGroup = resolvedStream.behaviorHints.bingeGroup ?: prev.bingeGroup,
                             stream = resolvedStream,
                         )
@@ -791,22 +791,22 @@ private fun PlayerScreenRuntime.BindPlayerMetadataAndSkipEffects() {
         val vid = activeVideoId
         if (!playerSettingsUiState.skipIntroEnabled) return@LaunchedEffect
         if ((contentType ?: parentMetaType).equals("movie", ignoreCase = true) &&
-            !com.rajatsolankii.vortex.features.vortex.AnilumosAnimeBackend.isAnilistId(parentMetaId) &&
-            !com.rajatsolankii.vortex.features.vortex.AnilumosAnimeBackend.isAnilistId(vid)
+            !com.rajatsolankii.vortex.features.vortex.VortexAnimeBackend.isAnilistId(parentMetaId) &&
+            !com.rajatsolankii.vortex.features.vortex.VortexAnimeBackend.isAnilistId(vid)
         ) {
             val api = SkipIntroRepository.getMovieSkipIntervals(parentMetaId, vid)
             apiSkipIntervals = api
             recomputeMergedSkipIntervals()
             return@LaunchedEffect
         }
-        val anilistTarget = com.rajatsolankii.vortex.features.vortex.AnilumosAnimeBackend.parseAnilistTarget(
+        val anilistTarget = com.rajatsolankii.vortex.features.vortex.VortexAnimeBackend.parseAnilistTarget(
             videoId = vid,
             parentMetaId = parentMetaId,
             episode = episode,
         )
         if (anilistTarget != null) {
             launch {
-                val cached = com.rajatsolankii.vortex.features.vortex.AnilumosAnimeBackend
+                val cached = com.rajatsolankii.vortex.features.vortex.VortexAnimeBackend
                     .cachedSkipWindow(anilistTarget.anilistId, anilistTarget.episode)
                 val anipmIntervals = buildList {
                     val iStart = cached?.introStart
@@ -826,14 +826,14 @@ private fun PlayerScreenRuntime.BindPlayerMetadataAndSkipEffects() {
                 if (isNetworkOffline()) return@launch
                 val introDbDeferred = async {
                     withTimeoutOrNull(SKIP_INTERVAL_RESOLVE_TIMEOUT_MS) {
-                        val ref = com.rajatsolankii.vortex.features.vortex.AnilumosAnimeBackend
+                        val ref = com.rajatsolankii.vortex.features.vortex.VortexAnimeBackend
                             .introDbEpisodeRef(anilistTarget.anilistId, anilistTarget.episode)
                             ?: return@withTimeoutOrNull emptyList()
                         SkipIntroRepository.getIntroDbIntervals(ref.imdbId, ref.season, ref.episode)
                     }.orEmpty()
                 }
                 val communityDeferred = async {
-                    val malId = com.rajatsolankii.vortex.features.vortex.AnilumosAnimeBackend.cachedMalId(anilistTarget.anilistId)
+                    val malId = com.rajatsolankii.vortex.features.vortex.VortexAnimeBackend.cachedMalId(anilistTarget.anilistId)
                     if (malId == null) {
                         emptyList()
                     } else {

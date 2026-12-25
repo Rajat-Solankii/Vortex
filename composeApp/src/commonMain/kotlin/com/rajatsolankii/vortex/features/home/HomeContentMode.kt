@@ -4,7 +4,7 @@ import com.rajatsolankii.vortex.core.storage.ProfileScopedKey
 import com.rajatsolankii.vortex.features.catalog.CatalogTarget
 import com.rajatsolankii.vortex.features.taste.TasteStorage
 import com.rajatsolankii.vortex.features.manga.MangaDiscoveryBackend
-import com.rajatsolankii.vortex.features.vortex.AnilumosAnimeBackend
+import com.rajatsolankii.vortex.features.vortex.VortexAnimeBackend
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
@@ -79,7 +79,7 @@ internal fun HomeCatalogSection.catalogIdOrNull(): String? = (target as? Catalog
 
 internal fun MetaPreview.homeMode(): HomeContentMode = when {
     type == "manga" || MangaDiscoveryBackend.isAnilistMangaId(id) -> HomeContentMode.Manga
-    AnilumosAnimeBackend.isAnilistId(id) -> HomeContentMode.Anime
+    VortexAnimeBackend.isAnilistId(id) -> HomeContentMode.Anime
     type == "series" -> HomeContentMode.Series
     else -> HomeContentMode.Movies
 }

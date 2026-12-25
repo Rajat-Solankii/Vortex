@@ -1,6 +1,6 @@
 package com.rajatsolankii.vortex.features.taste
 
-import com.rajatsolankii.vortex.features.vortex.AnilumosAnimeBackend
+import com.rajatsolankii.vortex.features.vortex.VortexAnimeBackend
 import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
 import kotlinx.serialization.json.JsonArray
@@ -24,12 +24,13 @@ object TasteAnime {
     private val recommendationCache = mutableMapOf<String, List<JsonObject>>()
 
     suspend fun starterCandidates(): List<TasteCandidate> {
+        val adultLine = if (com.rajatsolankii.vortex.features.settings.ContentFilterSettings.isHidingAdultContent()) "isAdult: false," else ""
         val gql = """
             query {
               Page(page: 1, perPage: 30) {
                 media(
                   type: ANIME,
-                  isAdult: false,
+                  $adultLine
                   sort: [POPULARITY_DESC],
                   averageScore_greater: 65,
                   status_in: [FINISHED, RELEASING]
@@ -39,19 +40,20 @@ object TasteAnime {
               }
             }
         """.trimIndent()
-        val root = AnilumosAnimeBackend.postAniList(gql, buildJsonObject {}) ?: return emptyList()
+        val root = VortexAnimeBackend.postAniList(gql, buildJsonObject {}) ?: return emptyList()
         return root.pageMedia().toCandidates()
     }
 
     suspend fun search(query: String): List<TasteCandidate> {
         val trimmed = query.trim()
         if (trimmed.isEmpty()) return emptyList()
+        val adultLine = if (com.rajatsolankii.vortex.features.settings.ContentFilterSettings.isHidingAdultContent()) "isAdult: false," else ""
         val gql = """
             query (${'$'}search: String) {
               Page(page: 1, perPage: 25) {
                 media(
                   type: ANIME,
-                  isAdult: false,
+                  $adultLine
                   search: ${'$'}search,
                   sort: [SEARCH_MATCH]
                 ) {
@@ -60,7 +62,7 @@ object TasteAnime {
               }
             }
         """.trimIndent()
-        val root = AnilumosAnimeBackend.postAniList(gql, buildJsonObject { put("search", trimmed) })
+        val root = VortexAnimeBackend.postAniList(gql, buildJsonObject { put("search", trimmed) })
             ?: return emptyList()
         return root.pageMedia().toCandidates()
     }
@@ -172,7 +174,7 @@ object TasteAnime {
             """.trimIndent()
         }.joinToString("\n")
         val gql = "query {\n$body\n}"
-        val data = AnilumosAnimeBackend.postAniList(gql, buildJsonObject {})
+        val data = VortexAnimeBackend.postAniList(gql, buildJsonObject {})
             ?.get("data") as? JsonObject
             ?: return emptyList()
         return ids.indices.map { idx ->
@@ -187,12 +189,13 @@ object TasteAnime {
     }
 
     private suspend fun fetchByGenres(genres: List<String>, excludedIds: Set<Int>): List<JsonObject> {
+        val adultLine = if (com.rajatsolankii.vortex.features.settings.ContentFilterSettings.isHidingAdultContent()) "isAdult: false," else ""
         val gql = """
             query (${'$'}genreIn: [String], ${'$'}idNotIn: [Int]) {
               Page(page: 1, perPage: 25) {
                 media(
                   type: ANIME,
-                  isAdult: false,
+                  $adultLine
                   sort: [POPULARITY_DESC],
                   averageScore_greater: 68,
                   genre_in: ${'$'}genreIn,
@@ -212,7 +215,7 @@ object TasteAnime {
                 put("idNotIn", buildJsonArray { excludedIds.take(40).forEach { add(JsonPrimitive(it)) } })
             }
         }
-        return AnilumosAnimeBackend.postAniList(gql, variables)?.pageMedia().orEmpty()
+        return VortexAnimeBackend.postAniList(gql, variables)?.pageMedia().orEmpty()
     }
 
     private fun JsonObject.pageMedia(): List<JsonObject> =

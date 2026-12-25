@@ -131,7 +131,10 @@ import com.rajatsolankii.vortex.features.details.components.TabletArtworkBackdro
 import com.rajatsolankii.vortex.features.details.components.TabletDetailBackdrop
 import com.rajatsolankii.vortex.features.details.components.TabletDetailHero
 import com.rajatsolankii.vortex.features.details.components.TrailerPlayerPopup
+import com.rajatsolankii.vortex.features.details.components.WatchOrderInlineSection
+import com.rajatsolankii.vortex.features.details.components.WatchOrderSheet
 import com.rajatsolankii.vortex.features.home.MetaPreview
+import com.rajatsolankii.vortex.features.settings.ContentFilterSettings
 import com.rajatsolankii.vortex.features.library.LibraryRepository
 import com.rajatsolankii.vortex.features.library.PendingTrackingMembershipRemoval
 import com.rajatsolankii.vortex.features.library.TrackingMembershipRemovalConfirmationHost
@@ -669,6 +672,17 @@ fun MetaDetailsScreen(
                 }
                 val hasCollectionSection = remember(meta) {
                     meta.collectionName != null && meta.collectionItems.isNotEmpty()
+                }
+                val hideAdultContent by remember {
+                    ContentFilterSettings.ensureLoaded()
+                    ContentFilterSettings.hideAdultContent
+                }.collectAsStateWithLifecycle()
+                var watchOrderGuide by remember(meta.id, meta.imdbId, hideAdultContent) {
+                    mutableStateOf(WatchOrderRepository.peekForMeta(meta))
+                }
+                var showWatchOrderSheet by remember(meta.id) { mutableStateOf(false) }
+                LaunchedEffect(meta.id, meta.imdbId, meta.collectionItems, hideAdultContent) {
+                    watchOrderGuide = WatchOrderRepository.loadForMeta(meta)
                 }
                 val hasMoreLikeThisSection = remember(meta) {
                     meta.moreLikeThis.isNotEmpty()
@@ -1217,8 +1231,10 @@ fun MetaDetailsScreen(
                                         hasTrailersSection = hasTrailersSection,
                                         hasEpisodes = hasEpisodes,
                                         hasAdditionalInfoSection = hasAdditionalInfoSection,
-                                        hasCollectionSection = hasCollectionSection,
+                                        hasCollectionSection = hasCollectionSection && watchOrderGuide == null,
                                         hasMoreLikeThisSection = hasMoreLikeThisSection,
+                                        watchOrderGuide = watchOrderGuide,
+                                        onOpenWatchOrderSheet = { showWatchOrderSheet = true },
                                         episodeImdbRatings = episodeImdbRatings,
                                         episodeListGroupedEpisodes = episodeListGroupedEpisodes,
                                         episodeListSeasons = episodeListSeasons,
@@ -1438,6 +1454,16 @@ fun MetaDetailsScreen(
                                 onDownloadSeason = {
                                     pendingDownloadRequest = meta.seasonDownloadRequest(seasonLabel, seasonEpisodes)
                                 },
+                            )
+                        }
+
+                        watchOrderGuide?.takeIf { showWatchOrderSheet }?.let { guide ->
+                            WatchOrderSheet(
+                                guide = guide,
+                                watchedKeys = watchedUiState.watchedKeys,
+                                fullyWatchedSeriesKeys = fullyWatchedSeriesKeys,
+                                onDismiss = { showWatchOrderSheet = false },
+                                onItemClick = { preview -> onOpenMeta?.invoke(preview) },
                             )
                         }
 
@@ -1914,6 +1940,8 @@ private fun LazyListScope.configuredMetaSectionItems(
     hasAdditionalInfoSection: Boolean,
     hasCollectionSection: Boolean,
     hasMoreLikeThisSection: Boolean,
+    watchOrderGuide: WatchOrderGuide? = null,
+    onOpenWatchOrderSheet: () -> Unit = {},
     episodeImdbRatings: Map<Pair<Int, Int>, Double>,
     episodeListGroupedEpisodes: Map<Int, List<MetaVideo>>,
     episodeListSeasons: List<Int>,
@@ -2072,7 +2100,32 @@ private fun LazyListScope.configuredMetaSectionItems(
         }
     }
 
+    fun addWatchOrderItem() {
+        val guide = watchOrderGuide ?: return
+        item(key = "detail-watch-order") {
+            DetailSectionContainer(
+                horizontalPadding = contentHorizontalPadding,
+                contentMaxWidth = contentMaxWidth,
+            ) {
+                WatchOrderInlineSection(
+                    guide = guide,
+                    watchedKeys = watchedKeys,
+                    fullyWatchedSeriesKeys = fullyWatchedSeriesKeys,
+                    horizontalScrollPadding = contentHorizontalPadding,
+                    onOpenFullOrder = onOpenWatchOrderSheet,
+                    onItemClick = onOpenMeta,
+                )
+            }
+        }
+    }
+
+    val hasOverviewInList = enabledItems.any { it.key == MetaScreenSectionKey.OVERVIEW }
+    if (!hasOverviewInList) {
+        addWatchOrderItem()
+    }
+
     if (!settings.tabLayout) {
+        var watchOrderInserted = !hasOverviewInList
         enabledItems
             .filter { sectionHasContent(it.key) }
             .forEach { section ->
@@ -2080,11 +2133,17 @@ private fun LazyListScope.configuredMetaSectionItems(
                     section = section,
                     key = "detail-section-${section.key.name}",
                 )
+                if (!watchOrderInserted && section.key == MetaScreenSectionKey.OVERVIEW) {
+                    addWatchOrderItem()
+                    watchOrderInserted = true
+                }
             }
+        if (!watchOrderInserted) addWatchOrderItem()
         return
     }
 
     val processedGroups = mutableSetOf<Int>()
+    var watchOrderInserted = !hasOverviewInList
     enabledItems.forEach { section ->
         val groupId = section.tabGroupForRendering(settings.episodeCardStyle)
         if (groupId == null) {
@@ -2094,6 +2153,10 @@ private fun LazyListScope.configuredMetaSectionItems(
                     key = "detail-section-${section.key.name}",
                     forceTabLayout = true,
                 )
+                if (!watchOrderInserted && section.key == MetaScreenSectionKey.OVERVIEW) {
+                    addWatchOrderItem()
+                    watchOrderInserted = true
+                }
             }
         } else if (groupId !in processedGroups) {
             processedGroups.add(groupId)
@@ -2116,6 +2179,7 @@ private fun LazyListScope.configuredMetaSectionItems(
             }
         }
     }
+    if (!watchOrderInserted) addWatchOrderItem()
 }
 
 @Composable
@@ -2199,6 +2263,8 @@ private fun ConfiguredMetaSections(
     hasAdditionalInfoSection: Boolean,
     hasCollectionSection: Boolean,
     hasMoreLikeThisSection: Boolean,
+    watchOrderGuide: WatchOrderGuide? = null,
+    onOpenWatchOrderSheet: () -> Unit = {},
     episodeImdbRatings: Map<Pair<Int, Int>, Double>,
     onTrailerClick: (MetaTrailer) -> Unit,
     progressByVideoId: Map<String, WatchProgressEntry>,

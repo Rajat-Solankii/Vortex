@@ -84,14 +84,19 @@
 
     <!-- Calendar -->
     <string name="calendar_title">Episode calendar</string>
+    <string name="calendar_title_movies">Movie calendar</string>
     <string name="calendar_open">Calendar</string>
     <string name="calendar_explore">Explore</string>
     <string name="calendar_my_list">My List</string>
     <string name="calendar_episode_count">%1$d episodes</string>
+    <string name="calendar_movie_count_one">1 movie</string>
+    <string name="calendar_movie_count">%1$d movies</string>
     <string name="calendar_episode_line">Episode %1$d  •  %2$s</string>
     <string name="calendar_episode_line_series">S%1$d E%2$d  •  %3$s</string>
     <string name="calendar_empty">No episodes on this day</string>
+    <string name="calendar_empty_movies">No movies released on this day</string>
     <string name="calendar_empty_my_list">Nothing from your list airs on this day</string>
+    <string name="calendar_empty_my_list_movies">Nothing from your list releases on this day</string>
     <string name="calendar_refresh">Refresh calendar</string>
     <string name="calendar_full_month">Show full month</string>
     <string name="calendar_previous">Previous</string>

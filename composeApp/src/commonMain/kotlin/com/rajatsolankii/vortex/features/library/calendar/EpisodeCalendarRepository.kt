@@ -4,10 +4,11 @@ import co.touchlab.kermit.Logger
 import com.rajatsolankii.vortex.core.time.SimpleDate
 import com.rajatsolankii.vortex.features.home.HomeContentMode
 import com.rajatsolankii.vortex.features.home.MetaPreview
+import com.rajatsolankii.vortex.features.addons.httpGetText
 import com.rajatsolankii.vortex.features.library.LibraryItem
 import com.rajatsolankii.vortex.features.library.LibraryRepository
 import com.rajatsolankii.vortex.features.tmdb.TmdbService
-import com.rajatsolankii.vortex.features.vortex.AnilumosAnimeBackend
+import com.rajatsolankii.vortex.features.vortex.VortexAnimeBackend
 import com.rajatsolankii.vortex.features.vortex.CinemetaApi
 import com.rajatsolankii.vortex.features.watchprogress.CurrentDateProvider
 import kotlinx.coroutines.async
@@ -17,6 +18,7 @@ import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.Semaphore
 import kotlinx.coroutines.sync.withLock
 import kotlinx.coroutines.sync.withPermit
+import kotlinx.serialization.json.Json
 import kotlinx.serialization.json.JsonArray
 import kotlinx.serialization.json.JsonObject
 import kotlinx.serialization.json.JsonPrimitive
@@ -40,14 +42,18 @@ data class CalendarEntry(
 )
 
 /**
- * Data for the episode calendar. Movies and Series come from Cinemeta v3; Anime comes from
- * AniList's airing schedule, called straight from the device. "Explore" is everything;
- * "My List" is only titles in the viewer's library.
+ * Data for the episode calendar — strictly direct public APIs (no Vortex API proxy):
+ * - Series (Explore): TVMaze daily web + US schedules (free, no key, real episode air dates)
+ * - Movies (Explore): Cinemeta v3 `year` catalog across pages (cached per year)
+ * - Movies/Series (My List): Cinemeta v3 metadata for library titles
+ * - Anime: AniList airing schedule, called straight from the device
  */
 object EpisodeCalendarRepository {
     private val log = Logger.withTag("EpisodeCalendar")
+    private val json = Json { ignoreUnknownKeys = true }
     private val lock = Mutex()
     private val cache = HashMap<String, List<CalendarEntry>>()
+    private val cinemetaYearMoviesCache = HashMap<Int, List<CalendarEntry>>()
 
     /** Minutes the phone's clock is ahead of UTC. */
     fun utcOffsetMinutes(): Int {
@@ -62,6 +68,7 @@ object EpisodeCalendarRepository {
 
     fun clear() {
         cache.clear()
+        cinemetaYearMoviesCache.clear()
     }
 
     /** Entries between [start] and [end] inclusive, for [mode] and scope. */
@@ -114,12 +121,14 @@ object EpisodeCalendarRepository {
                 put("end", endSec)
                 if (libraryIds != null) put("ids", kotlinx.serialization.json.JsonArray(libraryIds.map { JsonPrimitive(it) }))
             }
-            val root = AnilumosAnimeBackend.postAniList(gql, variables) ?: break
+            val root = VortexAnimeBackend.postAniList(gql, variables) ?: break
             val pageObj = (root["data"] as? JsonObject)?.get("Page") as? JsonObject ?: break
             (pageObj["airingSchedules"] as? JsonArray).orEmpty().forEach { element ->
                 val schedule = element as? JsonObject ?: return@forEach
                 val media = schedule["media"] as? JsonObject ?: return@forEach
-                if ((media["isAdult"] as? JsonPrimitive)?.contentOrNull == "true") return@forEach
+                if (com.rajatsolankii.vortex.features.settings.ContentFilterSettings.isHidingAdultContent() &&
+                    (media["isAdult"] as? JsonPrimitive)?.contentOrNull == "true"
+                ) return@forEach
                 val id = media.int("id") ?: return@forEach
                 val airingAt = (schedule["airingAt"] as? JsonPrimitive)?.longOrNull ?: return@forEach
                 val localMinutesTotal = airingAt / 60 + offset
@@ -149,47 +158,142 @@ object EpisodeCalendarRepository {
     }
 
     private fun libraryAnilistIds(): List<Int> =
-        LibraryRepository.uiState.value.items.mapNotNull { AnilumosAnimeBackend.parseAnilistId(it.id) }.distinct()
+        LibraryRepository.uiState.value.items.mapNotNull { VortexAnimeBackend.parseAnilistId(it.id) }.distinct()
 
-    // ---- Cinemeta: recent releases in range ---------------------------------------------
+    // ---- Direct public APIs: TVMaze (series) & Cinemeta v3 (movies) ---------------------
 
     private suspend fun exploreEntries(mode: HomeContentMode, start: SimpleDate, end: SimpleDate): List<CalendarEntry> {
-        val isSeries = mode == HomeContentMode.Series
-        val type = if (isSeries) "series" else "movie"
-        val years = (start.year..end.year).distinct()
-        return coroutineScope {
-            years.map { year ->
-                async {
-                    CinemetaApi.catalog(type = type, catalogId = "year", genre = year.toString(), skip = 0)
-                        .mapNotNull { item ->
-                            if (CinemetaApi.isLikelyJapaneseAnime(item)) return@mapNotNull null
-                            val imdbId = CinemetaApi.itemImdbId(item) ?: return@mapNotNull null
-                            val name = item.str("name") ?: return@mapNotNull null
-                            val poster = item.str("poster") ?: return@mapNotNull null
-                            val date = SimpleDate.parseIso(item.str("released")?.take(10)) ?: return@mapNotNull null
-                            if (date < start || date > end) return@mapNotNull null
-                            CalendarEntry(
-                                date = date,
-                                title = name,
-                                poster = poster,
-                                season = null,
-                                episode = null,
-                                time = null,
-                                sortMinutes = 0,
-                                preview = MetaPreview(id = imdbId, type = type, name = name, poster = poster),
-                            )
-                        }
-                }
-            }.awaitAll().flatten().distinctBy { "${it.preview.id}:${it.date}" }
+        return if (mode == HomeContentMode.Series) {
+            val days = generateSequence(start) { it.plusDays(1) }.takeWhile { it <= end }.toList()
+            val gate = Semaphore(4)
+            coroutineScope {
+                days.map { day ->
+                    async { gate.withPermit { tvmazeExploreDay(day) } }
+                }.awaitAll().flatten()
+            }
+        } else {
+            val years = (start.year..end.year).distinct()
+            coroutineScope {
+                years.map { year ->
+                    async { cinemetaMoviesForYear(year) }
+                }.awaitAll()
+                    .flatten()
+                    .filter { it.date in start..end }
+                    .distinctBy { "${it.preview.id}:${it.date}" }
+            }
         }
     }
+
+    private suspend fun tvmazeExploreDay(day: SimpleDate): List<CalendarEntry> = coroutineScope {
+        val webDeferred = async {
+            runCatching { httpGetText("https://api.tvmaze.com/schedule/web?date=${day.isoString()}") }
+                .onFailure { log.w { "TVMaze web schedule ${day.isoString()} failed: ${it.message}" } }
+                .getOrNull()
+        }
+        val usDeferred = async {
+            runCatching { httpGetText("https://api.tvmaze.com/schedule?country=US&date=${day.isoString()}") }
+                .onFailure { log.w { "TVMaze US schedule ${day.isoString()} failed: ${it.message}" } }
+                .getOrNull()
+        }
+        val combined = buildList {
+            for (raw in listOfNotNull(webDeferred.await(), usDeferred.await())) {
+                val arr = runCatching { json.parseToJsonElement(raw) as? JsonArray }.getOrNull() ?: continue
+                addAll(arr)
+            }
+        }
+        if (combined.isEmpty()) return@coroutineScope emptyList()
+        parseTvmazeSchedule(JsonArray(combined), day)
+    }
+
+    internal fun parseTvmazeSchedule(array: JsonArray, day: SimpleDate): List<CalendarEntry> {
+        return array.mapNotNull { element ->
+            val ep = element as? JsonObject ?: return@mapNotNull null
+            val show = (ep["_embedded"] as? JsonObject)?.get("show") as? JsonObject
+                ?: ep["show"] as? JsonObject
+                ?: return@mapNotNull null
+            val showType = show.str("type").orEmpty()
+            if (showType.equals("News", ignoreCase = true) ||
+                showType.equals("Talk Show", ignoreCase = true) ||
+                showType.equals("Variety", ignoreCase = true) ||
+                showType.equals("Game Show", ignoreCase = true)
+            ) return@mapNotNull null
+            if (show.str("language").equals("Japanese", ignoreCase = true) &&
+                showType.equals("Animation", ignoreCase = true)
+            ) return@mapNotNull null
+            val imdbId = (show["externals"] as? JsonObject)?.str("imdb")
+                ?.takeIf { it.startsWith("tt", ignoreCase = true) }
+                ?: return@mapNotNull null
+            val name = show.str("name") ?: return@mapNotNull null
+            val poster = (show["image"] as? JsonObject)?.str("medium") ?: return@mapNotNull null
+            val weight = show.int("weight") ?: 0
+            val airtime = ep.str("airtime")
+            val minutes = airtime?.split(':')?.takeIf { it.size == 2 }?.let { (h, m) ->
+                val hh = h.toIntOrNull() ?: return@let null
+                val mm = m.toIntOrNull() ?: return@let null
+                hh * 60 + mm
+            }
+            weight to CalendarEntry(
+                date = day,
+                title = name,
+                poster = poster,
+                season = ep.int("season"),
+                episode = ep.int("number"),
+                time = minutes?.let(::formatTime),
+                sortMinutes = minutes ?: 0,
+                preview = MetaPreview(id = imdbId, type = "series", name = name, poster = poster),
+            )
+        }
+            .sortedByDescending { it.first }
+            .map { it.second }
+            .distinctBy { "${it.preview.id}:${it.season}:${it.episode}:${it.date}" }
+            .take(40)
+    }
+
+    private suspend fun cinemetaMoviesForYear(year: Int): List<CalendarEntry> {
+        lock.withLock { cinemetaYearMoviesCache[year] }?.let { return it }
+        val skips = listOf(0, 50, 100, 150)
+        val entries = coroutineScope {
+            skips.map { skip ->
+                async {
+                    runCatching {
+                        CinemetaApi.catalog(type = "movie", catalogId = "year", genre = year.toString(), skip = skip)
+                    }.getOrDefault(emptyList())
+                }
+            }.awaitAll()
+                .flatten()
+                .let { parseCinemetaMovieEntries(it) }
+        }
+        if (entries.isNotEmpty()) {
+            lock.withLock { cinemetaYearMoviesCache[year] = entries }
+        }
+        return entries
+    }
+
+    internal fun parseCinemetaMovieEntries(items: List<JsonObject>): List<CalendarEntry> =
+        items.mapNotNull { item ->
+            if (CinemetaApi.isLikelyJapaneseAnime(item)) return@mapNotNull null
+            val imdbId = CinemetaApi.itemImdbId(item) ?: return@mapNotNull null
+            val name = item.str("name") ?: return@mapNotNull null
+            val poster = item.str("poster") ?: return@mapNotNull null
+            val date = SimpleDate.parseIso(item.str("released")?.take(10)) ?: return@mapNotNull null
+            CalendarEntry(
+                date = date,
+                title = name,
+                poster = poster,
+                season = null,
+                episode = null,
+                time = null,
+                sortMinutes = 0,
+                preview = MetaPreview(id = imdbId, type = "movie", name = name, poster = poster),
+            )
+        }.distinctBy { "${it.preview.id}:${it.date}" }
 
     // ---- Cinemeta: the viewer's library -------------------------------------------------
 
     private suspend fun libraryEntries(mode: HomeContentMode, start: SimpleDate, end: SimpleDate): List<CalendarEntry> {
         val wantSeries = mode == HomeContentMode.Series
         val items = LibraryRepository.uiState.value.items.filter { item ->
-            AnilumosAnimeBackend.parseAnilistId(item.id) == null &&
+            VortexAnimeBackend.parseAnilistId(item.id) == null &&
                 (if (wantSeries) item.type == "series" || item.type == "tv" else item.type == "movie")
         }
         val gate = Semaphore(6)

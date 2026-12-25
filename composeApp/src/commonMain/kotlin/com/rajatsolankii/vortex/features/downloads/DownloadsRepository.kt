@@ -3,7 +3,7 @@ package com.rajatsolankii.vortex.features.downloads
 import com.rajatsolankii.vortex.features.player.SubtitleRequestExtras
 import com.rajatsolankii.vortex.features.player.addonSubtitleRequests
 import com.rajatsolankii.vortex.features.streams.StreamItem
-import com.rajatsolankii.vortex.features.vortex.AnilumosAnimeBackend
+import com.rajatsolankii.vortex.features.vortex.VortexAnimeBackend
 import com.rajatsolankii.vortex.features.notifications.EpisodeReleaseNotificationPlatform
 import kotlinx.atomicfu.locks.SynchronizedObject
 import kotlinx.atomicfu.locks.synchronized
@@ -575,13 +575,13 @@ internal fun matchesDownloadedTarget(
     val normalizedVideoId = videoId?.trim()?.takeIf { it.isNotEmpty() }
     if (normalizedVideoId != null && item.videoId.trim() == normalizedVideoId) return true
 
-    val requestedAnime = AnilumosAnimeBackend.parseAnilistTarget(
+    val requestedAnime = VortexAnimeBackend.parseAnilistTarget(
         videoId = normalizedVideoId,
         parentMetaId = normalizedParent,
         episode = episodeNumber,
     )
     if (requestedAnime != null) {
-        val itemAnime = AnilumosAnimeBackend.parseAnilistTarget(
+        val itemAnime = VortexAnimeBackend.parseAnilistTarget(
             videoId = item.videoId,
             parentMetaId = item.parentMetaId,
             episode = item.episodeNumber,

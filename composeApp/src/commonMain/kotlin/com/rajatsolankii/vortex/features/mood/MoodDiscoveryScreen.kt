@@ -119,7 +119,7 @@ private val StarGold = Color(0xFFFBBF24)
 private val CardHomeSpring = spring<Offset>(dampingRatio = 0.64f, stiffness = Spring.StiffnessMediumLow)
 
 /**
- * AniLumos-inspired Pick / Mood Discovery swipe deck matching Vortex's glass aesthetic.
+ * adaptive Pick / Mood Discovery swipe deck matching Vortex's glass aesthetic.
  *
  * - Reuses `HomeModeSwitcher` so `Movies | Series | Anime` never clips and matches Home.
  * - Uses a solid-bottom editorial card so metadata never clashes with baked-in poster logos.
@@ -432,7 +432,7 @@ fun MoodDiscoveryScreen(
 
                     Spacer(modifier = Modifier.height(10.dp))
 
-                    // Color-coded swipe hint matching AniLumos
+                    // Color-coded swipe hint matching Vortex Anime
                     Text(
                         text = buildAnnotatedString {
                             append("Swipe ")

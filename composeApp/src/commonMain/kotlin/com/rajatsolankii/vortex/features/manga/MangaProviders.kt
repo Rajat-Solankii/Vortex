@@ -73,7 +73,7 @@ private suspend fun mangaHttpGet(url: String, headers: Map<String, String>): Str
     return resp.body
 }
 
-/** Normalized title key for cross-provider matching (mirrors AniLumos's MangaTitleProviders). */
+/** Normalized title key for cross-provider matching (mirrors Vortex Anime's MangaTitleProviders). */
 internal fun normalizeMangaTitle(value: String): String = value
     .lowercase()
     .replace(Regex("\\(official colored\\)|\\(colored\\)|digital colored comics"), "")
@@ -108,9 +108,14 @@ object MangaDexSource : MangaSource {
     private val headers = mapOf("User-Agent" to MANGA_UA, "Accept" to "application/json")
 
     override suspend fun search(query: String, limit: Int): List<MangaTitle> {
+        val ratingQuery = if (com.rajatsolankii.vortex.features.settings.ContentFilterSettings.isHidingAdultContent()) {
+            "&contentRating%5B%5D=safe&contentRating%5B%5D=suggestive"
+        } else {
+            "&contentRating%5B%5D=safe&contentRating%5B%5D=suggestive&contentRating%5B%5D=erotica&contentRating%5B%5D=pornographic"
+        }
         val url = "$API/manga?title=${encodeQueryParam(query.trim())}" +
             "&limit=${limit.coerceIn(1, 20)}" +
-            "&contentRating%5B%5D=safe&contentRating%5B%5D=suggestive" +
+            ratingQuery +
             "&includes%5B%5D=cover_art&order%5Brelevance%5D=desc"
         val body = mangaHttpGet(url, headers) ?: return emptyList()
         return parseSearchJson(body)

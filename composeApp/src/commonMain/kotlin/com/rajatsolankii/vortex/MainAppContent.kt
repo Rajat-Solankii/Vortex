@@ -1,7 +1,7 @@
 package com.rajatsolankii.vortex
 
 import com.rajatsolankii.vortex.features.streams.StreamLinkCacheRepository
-import com.rajatsolankii.vortex.features.vortex.AnilumosAnimeBackend
+import com.rajatsolankii.vortex.features.vortex.VortexAnimeBackend
 import com.rajatsolankii.vortex.features.vortex.VortexBuiltinAddon
 import com.rajatsolankii.vortex.features.vortex.VortexMediaExtractor
 import com.rajatsolankii.vortex.features.vortex.VortexServers
@@ -1117,27 +1117,27 @@ internal fun MainAppContent(
                         return
                     }
 
-                    val anilistTarget = AnilumosAnimeBackend.parseAnilistTarget(
+                    val anilistTarget = VortexAnimeBackend.parseAnilistTarget(
                         videoId = videoId,
                         parentMetaId = parentMetaId,
                         episode = episodeNumber,
                     )
                     if (anilistTarget != null) {
-                        val cachedAnilumos = AnilumosAnimeBackend.cachedBestStream(
+                        val cachedAnime = VortexAnimeBackend.cachedBestStream(
                             anilistId = anilistTarget.anilistId,
                             episode = anilistTarget.episode,
                         )
-                        val directStream = cachedAnilumos?.let { VortexMediaExtractor.toDirectStreamItem(it) }
-                        val initialSourceUrl = cachedAnilumos?.url
-                            ?: AnilumosAnimeBackend.autoStreamUrl(anilistTarget.anilistId, anilistTarget.episode)
+                        val directStream = cachedAnime?.let { VortexMediaExtractor.toDirectStreamItem(it) }
+                        val initialSourceUrl = cachedAnime?.url
+                            ?: VortexAnimeBackend.autoStreamUrl(anilistTarget.anilistId, anilistTarget.episode)
                         val launchId = PlayerLaunchStore.put(
                             PlayerLaunch(
                                 profileId = activePlaybackProfileId,
                                 title = title,
                                 sourceUrl = initialSourceUrl,
-                                sourceHeaders = cachedAnilumos?.headers.orEmpty(),
-                                externalSubtitles = cachedAnilumos?.subtitles.orEmpty(),
-                                streamType = cachedAnilumos?.streamType,
+                                sourceHeaders = cachedAnime?.headers.orEmpty(),
+                                externalSubtitles = cachedAnime?.subtitles.orEmpty(),
+                                streamType = cachedAnime?.streamType,
                                 logo = logo,
                                 poster = poster,
                                 background = background,
@@ -1149,7 +1149,7 @@ internal fun MainAppContent(
                                 streamSubtitle = directStream?.streamSubtitle,
                                 bingeGroup = directStream?.behaviorHints?.bingeGroup,
                                 pauseDescription = pauseDescription,
-                                providerName = directStream?.addonName ?: "Anilumos",
+                                providerName = directStream?.addonName ?: "VortexAnime",
                                 providerAddonId = VortexBuiltinAddon.ADDON_ID,
                                 contentType = type,
                                 videoId = videoId,
@@ -1655,6 +1655,14 @@ internal fun MainAppContent(
                                 onPosterLongClick = { meta ->
                                     openPosterActions(PosterActionTarget(preview = meta))
                                 },
+                                onOpenContentFilterSetting = {
+                                    navController.navigate(
+                                        SettingsPageRoute(
+                                            pageName = com.rajatsolankii.vortex.features.settings.SettingsPage.Sources.name,
+                                            title = "Sources",
+                                        ),
+                                    )
+                                },
                                 onLibraryPosterClick = { item ->
                                     navController.navigate(
                                         DetailRoute(type = item.type, id = item.id, title = item.name),
@@ -1847,7 +1855,7 @@ internal fun MainAppContent(
                             fadeOut(animationSpec = tween(if (isIos) 220 else 90))
                     },
                 ) { route ->
-                    // Vortex & Anilumos play directly inside the native player in fullscreen landscape.
+                    // Vortex & VortexAnime play directly inside the native player in fullscreen landscape.
                     if (!isIos) {
                         DisposableEffect(route) {
                             visiblePlayerEntries += 1

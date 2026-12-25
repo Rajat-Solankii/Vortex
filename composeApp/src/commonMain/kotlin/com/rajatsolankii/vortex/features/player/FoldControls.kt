@@ -35,6 +35,7 @@ import androidx.compose.material.icons.rounded.Lock
 import androidx.compose.material.icons.rounded.LockOpen
 import androidx.compose.material.icons.rounded.Replay10
 import androidx.compose.material.icons.rounded.SkipNext
+import androidx.compose.material.icons.rounded.SkipPrevious
 import androidx.compose.material.icons.rounded.SwapHoriz
 import androidx.compose.material.icons.rounded.LightMode
 import androidx.compose.material3.Icon
@@ -114,6 +115,8 @@ internal fun FoldControls(
     onLockToggle: () -> Unit,
     onPartyClick: (() -> Unit)?,
     partyActive: Boolean,
+    showEpisodeNavigation: Boolean = false,
+    onPreviousEpisodeClick: (() -> Unit)? = null,
     onNextEpisodeClick: (() -> Unit)?,
     onTogglePlayback: () -> Unit,
     onSeekBack: () -> Unit,
@@ -211,6 +214,8 @@ internal fun FoldControls(
                 seasonNumber = seasonNumber,
                 episodeNumber = episodeNumber,
                 episodeTitle = episodeTitle,
+                showEpisodeNavigation = showEpisodeNavigation,
+                onPreviousEpisodeClick = onPreviousEpisodeClick?.let(interact),
                 onNextEpisodeClick = onNextEpisodeClick?.let(interact),
                 modifier = Modifier.weight(1f),
             )
@@ -357,10 +362,13 @@ private fun NowPlayingTile(
     seasonNumber: Int?,
     episodeNumber: Int?,
     episodeTitle: String?,
+    showEpisodeNavigation: Boolean = false,
+    onPreviousEpisodeClick: (() -> Unit)? = null,
     onNextEpisodeClick: (() -> Unit)?,
     modifier: Modifier = Modifier,
 ) {
     val typeScale = MaterialTheme.nuvioTypeScale
+    val showSkipButtons = showEpisodeNavigation || onPreviousEpisodeClick != null || onNextEpisodeClick != null
     Tile(onClick = null, modifier = modifier.fillMaxHeight()) {
         Row(
             modifier = Modifier.fillMaxSize().padding(start = 16.dp, end = 4.dp),
@@ -386,15 +394,32 @@ private fun NowPlayingTile(
                     )
                 }
             }
-            if (onNextEpisodeClick != null) {
+            if (showSkipButtons) {
                 Box(
-                    modifier = Modifier.size(48.dp).clip(TileShape).clickable(onClick = onNextEpisodeClick),
+                    modifier = Modifier
+                        .size(48.dp)
+                        .clip(TileShape)
+                        .clickable(enabled = onPreviousEpisodeClick != null) { onPreviousEpisodeClick?.invoke() },
+                    contentAlignment = Alignment.Center,
+                ) {
+                    Icon(
+                        imageVector = Icons.Rounded.SkipPrevious,
+                        contentDescription = "Previous episode",
+                        tint = if (onPreviousEpisodeClick != null) Color.White else Color.White.copy(alpha = 0.34f),
+                        modifier = Modifier.size(NuvioTokens.Icon.lg),
+                    )
+                }
+                Box(
+                    modifier = Modifier
+                        .size(48.dp)
+                        .clip(TileShape)
+                        .clickable(enabled = onNextEpisodeClick != null) { onNextEpisodeClick?.invoke() },
                     contentAlignment = Alignment.Center,
                 ) {
                     Icon(
                         imageVector = Icons.Rounded.SkipNext,
                         contentDescription = stringResource(Res.string.player_next_episode),
-                        tint = Color.White,
+                        tint = if (onNextEpisodeClick != null) Color.White else Color.White.copy(alpha = 0.34f),
                         modifier = Modifier.size(NuvioTokens.Icon.lg),
                     )
                 }

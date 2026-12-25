@@ -81,7 +81,7 @@ import com.rajatsolankii.vortex.features.details.MetaVideo
 import com.rajatsolankii.vortex.features.home.MetaPreview
 import com.rajatsolankii.vortex.features.home.components.HomePosterCard
 import com.rajatsolankii.vortex.features.streams.StreamItem
-import com.rajatsolankii.vortex.features.vortex.AnilumosAnimeBackend
+import com.rajatsolankii.vortex.features.vortex.VortexAnimeBackend
 import com.rajatsolankii.vortex.features.vortex.VortexServers
 import com.rajatsolankii.vortex.features.watching.application.WatchingState
 import com.rajatsolankii.vortex.features.watchprogress.WatchProgressEntry
@@ -91,7 +91,7 @@ import dev.chrisbanes.haze.hazeEffect
 import dev.chrisbanes.haze.hazeSource
 import dev.chrisbanes.haze.rememberHazeState
 
-private val GENERIC_SERVER_LABELS = setOf("vortex", "vortex anime", "anilumos", "stream", "")
+private val GENERIC_SERVER_LABELS = setOf("vortex", "vortex anime", "vortexanime", "stream", "")
 
 internal fun StreamItem.displayServerLabel(): String {
     val rawName = name?.trim().orEmpty()
@@ -122,7 +122,7 @@ internal fun resolveSelectedServerIndex(
         }
         if (exactEmbedIdx >= 0) return exactEmbedIdx
     }
-    val urlDerivedLabel = AnilumosAnimeBackend.displayNameForStreamUrl(activeVortexEmbedUrl ?: activeSourceUrl)
+    val urlDerivedLabel = VortexAnimeBackend.displayNameForStreamUrl(activeVortexEmbedUrl ?: activeSourceUrl)
         ?: VortexServers.serverFor(activeVortexEmbedUrl ?: activeSourceUrl)?.displayName
     if (!urlDerivedLabel.isNullOrBlank()) {
         val serverIdx = allServers.indexOfFirst { stream ->
@@ -548,7 +548,7 @@ internal fun PlayerPortraitCompanion(
                 Spacer(Modifier.height(14.dp))
             }
 
-            // 3. All Servers Strip (with clean AniLumos-style SUB / DUB toggle for anime & provider/quality ordering)
+            // 3. All Servers Strip (with clean adaptive SUB / DUB toggle for anime & provider/quality ordering)
             item(key = "servers_section") {
                 val cleanServers = remember(allServers) {
                     allServers.filterNot { stream ->
@@ -556,10 +556,10 @@ internal fun PlayerPortraitCompanion(
                     }
                 }
                 val isAnimeServers = remember(cleanServers) {
-                    com.rajatsolankii.vortex.features.vortex.AnilumosServerRegistry.hasAnimeStreams(cleanServers)
+                    com.rajatsolankii.vortex.features.vortex.VortexAnimeServerRegistry.hasAnimeStreams(cleanServers)
                 }
                 val initialDub = remember(activeVortexEmbedUrl, activeSourceUrl) {
-                    val activeSpec = com.rajatsolankii.vortex.features.vortex.AnilumosAnimeBackend.parseStreamUrl(
+                    val activeSpec = com.rajatsolankii.vortex.features.vortex.VortexAnimeBackend.parseStreamUrl(
                         activeVortexEmbedUrl ?: activeSourceUrl,
                     )
                     activeSpec?.audio.equals("dub", ignoreCase = true)
@@ -587,16 +587,16 @@ internal fun PlayerPortraitCompanion(
                         cleanServers
                     }
                     if (isAnimeServers) {
-                        val bucketed = com.rajatsolankii.vortex.features.vortex.AnilumosServerRegistry.filterByAudioBucket(
+                        val bucketed = com.rajatsolankii.vortex.features.vortex.VortexAnimeServerRegistry.filterByAudioBucket(
                             byAddon,
                             dubSelected = dubSelected,
                         )
-                        val animeSorted = com.rajatsolankii.vortex.features.vortex.AnilumosServerRegistry.sortByQuality(
+                        val animeSorted = com.rajatsolankii.vortex.features.vortex.VortexAnimeServerRegistry.sortByQuality(
                             bucketed,
                             selectedQuality,
                         )
                         val (animeList, externalList) = animeSorted.partition {
-                            com.rajatsolankii.vortex.features.vortex.AnilumosAnimeBackend.isAnilumosStreamUrl(it.playableDirectUrl)
+                            com.rajatsolankii.vortex.features.vortex.VortexAnimeBackend.isAnimeStreamUrl(it.playableDirectUrl)
                         }
                         animeList + sortStreamsByQuality(externalList, selectedQuality)
                     } else {
@@ -604,10 +604,10 @@ internal fun PlayerPortraitCompanion(
                     }
                 }
                 val subCount = remember(cleanServers, isAnimeServers) {
-                    if (isAnimeServers) com.rajatsolankii.vortex.features.vortex.AnilumosServerRegistry.filterByAudioBucket(cleanServers, false).size else 0
+                    if (isAnimeServers) com.rajatsolankii.vortex.features.vortex.VortexAnimeServerRegistry.filterByAudioBucket(cleanServers, false).size else 0
                 }
                 val dubCount = remember(cleanServers, isAnimeServers) {
-                    if (isAnimeServers) com.rajatsolankii.vortex.features.vortex.AnilumosServerRegistry.filterByAudioBucket(cleanServers, true).size else 0
+                    if (isAnimeServers) com.rajatsolankii.vortex.features.vortex.VortexAnimeServerRegistry.filterByAudioBucket(cleanServers, true).size else 0
                 }
 
                 Row(
@@ -779,8 +779,8 @@ internal fun PlayerPortraitCompanion(
                             },
                         ) { idx, stream ->
                             val isSelected = idx == selectedServerIndex
-                            val chipStream = if (com.rajatsolankii.vortex.features.vortex.AnilumosAnimeBackend.isAnilumosStreamUrl(stream.playableDirectUrl)) {
-                                val compact = com.rajatsolankii.vortex.features.vortex.AnilumosServerRegistry.compactLabelFor(stream)
+                            val chipStream = if (com.rajatsolankii.vortex.features.vortex.VortexAnimeBackend.isAnimeStreamUrl(stream.playableDirectUrl)) {
+                                val compact = com.rajatsolankii.vortex.features.vortex.VortexAnimeServerRegistry.compactLabelFor(stream)
                                 stream.copy(name = compact, title = compact)
                             } else {
                                 stream
@@ -1046,7 +1046,7 @@ internal fun PlayerPortraitCompanion(
                     genres,
                     isMetaLoading,
                 ) {
-                    if (recommendations.isNotEmpty() || isMetaLoading || AnilumosAnimeBackend.isAnilistId(parentMetaId)) {
+                    if (recommendations.isNotEmpty() || isMetaLoading || VortexAnimeBackend.isAnilistId(parentMetaId)) {
                         value = emptyList()
                         return@produceState
                     }

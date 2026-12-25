@@ -106,6 +106,7 @@ fun SearchScreen(
     listState: LazyListState = rememberLazyListState(),
     onPosterClick: ((MetaPreview) -> Unit)? = null,
     onPosterLongClick: ((MetaPreview) -> Unit)? = null,
+    onOpenContentFilterSetting: (() -> Unit)? = null,
     searchFocusRequestCount: Int = 0,
     scrollToTopRequests: Flow<Unit> = emptyFlow(),
 ) {
@@ -184,14 +185,17 @@ fun SearchScreen(
         } else if (contentMode.isManga) {
             delay(350)
             lastRequestedQuery = normalizedQuery
+            SearchRepository.clear()
             DiscoverBrowseRepository.searchManga(normalizedQuery)
         } else if (contentMode.isAnime) {
             delay(350)
             lastRequestedQuery = normalizedQuery
+            SearchRepository.clear()
             DiscoverBrowseRepository.searchAnime(normalizedQuery)
         } else {
             delay(350)
             lastRequestedQuery = normalizedQuery
+            DiscoverBrowseRepository.searchAnime("")
             SearchRepository.search(
                 query = normalizedQuery,
                 addons = addonsUiState.addons,
@@ -214,16 +218,55 @@ fun SearchScreen(
             }
     }
 
-    ScreenActivityEffect(query, lastRequestedQuery, uiState.isLoading, uiState.sections) { screenActive ->
+    ScreenActivityEffect(
+        listState,
+        query,
+        contentMode,
+        browseState.animeCanLoadMore,
+        browseState.animeSearching,
+        browseState.animeLoadingMore,
+    ) { screenActive ->
+        if (!screenActive || query.isBlank() || !contentMode.isAnime) return@ScreenActivityEffect
+
+        snapshotFlow { listState.layoutInfo }
+            .map { layoutInfo ->
+                val lastVisible = layoutInfo.visibleItemsInfo.lastOrNull()?.index ?: -1
+                lastVisible >= layoutInfo.totalItemsCount - 4
+            }
+            .distinctUntilChanged()
+            .filter { it && browseState.animeCanLoadMore && !browseState.animeSearching && !browseState.animeLoadingMore }
+            .collect {
+                DiscoverBrowseRepository.loadMoreAnimeSearch()
+            }
+    }
+
+    ScreenActivityEffect(
+        query,
+        lastRequestedQuery,
+        contentMode,
+        uiState.isLoading,
+        uiState.sections,
+        browseState.animeQuery,
+        browseState.animeSearching,
+        browseState.animeResults,
+        browseState.hiddenAdultMatches,
+    ) { screenActive ->
         if (!screenActive) return@ScreenActivityEffect
         val normalizedQuery = query.trim()
         if (normalizedQuery.isBlank()) return@ScreenActivityEffect
         if (lastRequestedQuery != normalizedQuery) return@ScreenActivityEffect
-        if (uiState.isLoading || uiState.sections.isEmpty()) return@ScreenActivityEffect
+        val hasResults = if (contentMode.isAnime || contentMode.isManga) {
+            !browseState.animeSearching &&
+                browseState.animeQuery == normalizedQuery &&
+                (browseState.animeResults.isNotEmpty() || browseState.hiddenAdultMatches)
+        } else {
+            !uiState.isLoading && uiState.sections.isNotEmpty()
+        }
+        if (!hasResults) return@ScreenActivityEffect
         SearchHistoryRepository.recordSearch(normalizedQuery)
     }
 
-    ScreenActivityEffect(networkStatusUiState.condition, query, addonRefreshKey) { screenActive ->
+    ScreenActivityEffect(networkStatusUiState.condition, query, addonRefreshKey, contentMode) { screenActive ->
         if (!screenActive) return@ScreenActivityEffect
         when (networkStatusUiState.condition) {
             NetworkCondition.NoInternet,
@@ -239,6 +282,10 @@ fun SearchScreen(
                 val normalizedQuery = query.trim()
                 if (normalizedQuery.isBlank()) {
                     DiscoverBrowseRepository.retry()
+                } else if (contentMode.isManga) {
+                    DiscoverBrowseRepository.searchManga(normalizedQuery)
+                } else if (contentMode.isAnime) {
+                    DiscoverBrowseRepository.searchAnime(normalizedQuery)
                 } else {
                     SearchRepository.search(
                         query = normalizedQuery,
@@ -429,6 +476,7 @@ fun SearchScreen(
                             columns = discoverColumns.coerceAtLeast(3),
                             sectionPadding = homeSectionPadding,
                             onPosterClick = onPosterClick,
+                            onOpenContentFilterSetting = onOpenContentFilterSetting,
                         )
                     }
 

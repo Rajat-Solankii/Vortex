@@ -76,7 +76,7 @@ import com.rajatsolankii.vortex.features.streams.AddonStreamGroup
 import com.rajatsolankii.vortex.features.streams.StreamItem
 import com.rajatsolankii.vortex.features.streams.StreamsUiState
 import com.rajatsolankii.vortex.features.streams.streamAddonInstanceId
-import com.rajatsolankii.vortex.features.vortex.AnilumosAnimeBackend
+import com.rajatsolankii.vortex.features.vortex.VortexAnimeBackend
 import com.rajatsolankii.vortex.features.vortex.VortexBuiltinAddon
 import com.rajatsolankii.vortex.features.vortex.VortexEmbedWebView
 import com.rajatsolankii.vortex.features.vortex.VortexMediaExtractor
@@ -698,7 +698,7 @@ internal fun PlayerScreenRuntime.RenderPlayerRuntimeUi(
                 } else {
                     extractionServerLabel
                         ?: activeStreamTitle.takeIf { it.isNotBlank() }
-                        ?: AnilumosAnimeBackend.displayNameForStreamUrl(activeVortexEmbedUrl ?: activeSourceUrl)
+                        ?: VortexAnimeBackend.displayNameForStreamUrl(activeVortexEmbedUrl ?: activeSourceUrl)
                         ?: VortexServers.serverFor(activeVortexEmbedUrl ?: activeSourceUrl)?.displayName
                         ?: activeProviderName
                 },
@@ -848,7 +848,7 @@ private fun mergeInstantStreamsIntoUiState(
     } else {
         listOf(
             AddonStreamGroup(
-                addonName = if (missingInstant.any { AnilumosAnimeBackend.isAnilumosStreamUrl(it.playableDirectUrl) }) {
+                addonName = if (missingInstant.any { VortexAnimeBackend.isAnimeStreamUrl(it.playableDirectUrl) }) {
                     "Vortex Anime"
                 } else {
                     VortexBuiltinAddon.NAME
@@ -932,7 +932,8 @@ private fun PlayerScreenRuntime.RenderPlayerControls(
             releaseInfo = metaUiState.meta?.takeIf { it.id == parentMetaId }?.releaseInfo,
             badges = playerBadges,
             hideDetails = activeSkipInterval != null && !skipIntervalDismissed,
-            onPreviousEpisodeClick = if (isSeries) {
+            showEpisodeNavigation = isSeries || playerMetaVideos.size > 1,
+            onPreviousEpisodeClick = if (isSeries || playerMetaVideos.size > 1) {
                 com.rajatsolankii.vortex.features.player.skip.PlayerNextEpisodeRules.resolvePreviousEpisode(
                     videos = playerMetaVideos,
                     currentSeason = activeSeasonNumber,
@@ -1323,7 +1324,7 @@ private fun PlayerScreenRuntime.RenderPlayerModals(
         currentStream = PlayerCurrentStream(
             url = activeVortexEmbedUrl ?: activeSourceUrl,
             name = extractionServerLabel
-                ?: AnilumosAnimeBackend.displayNameForStreamUrl(activeVortexEmbedUrl ?: activeSourceUrl)
+                ?: VortexAnimeBackend.displayNameForStreamUrl(activeVortexEmbedUrl ?: activeSourceUrl)
                 ?: VortexServers.serverFor(activeVortexEmbedUrl ?: activeSourceUrl)?.displayName
                 ?: activeStreamTitle,
             description = activeStreamSubtitle,

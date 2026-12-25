@@ -28,7 +28,7 @@ import kotlin.time.TimeSource
  * Client for Stremio's Cinemeta v3 addon (`https://v3-cinemeta.strem.io`), used as the
  * primary catalog, search, metadata, Taste, Pick, and calendar source for movies and series.
  *
- * Anime remains backed by [AnilumosAnimeBackend] (AniList / Konoha / AniZip).
+ * Anime remains backed by [VortexAnimeBackend] (AniList / Konoha / AniZip).
  * Every Cinemeta catalog and meta payload includes `moviedb_id`, so this client caches
  * `tt... <-> tmdbId` bidirectionally in memory to let [VortexServers] build stream URLs
  * without hitting `api.watchvortex.me`.

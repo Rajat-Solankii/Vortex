@@ -1,7 +1,7 @@
 package com.rajatsolankii.vortex.features.manga
 
 import com.rajatsolankii.vortex.features.taste.TastePick
-import com.rajatsolankii.vortex.features.vortex.AnilumosAnimeBackend
+import com.rajatsolankii.vortex.features.vortex.VortexAnimeBackend
 import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
 import kotlinx.serialization.json.JsonArray
@@ -18,7 +18,7 @@ import kotlinx.serialization.json.putJsonArray
 
 /**
  * AniList GraphQL (`type: MANGA`) discovery, details, relations & recommendations backend.
- * Mirrors AniLumos's `MangaDiscoverySource` while reusing Vortex's rate-limited [AnilumosAnimeBackend.postAniList].
+ * Mirrors Vortex Anime's `MangaDiscoverySource` while reusing Vortex's rate-limited [VortexAnimeBackend.postAniList].
  */
 object MangaDiscoveryBackend {
     const val SOURCE_ID = "catalog:anilist-manga"
@@ -62,6 +62,29 @@ object MangaDiscoveryBackend {
     private val pageCache = LinkedHashMap<String, MangaCatalogPage>()
     private val detailCache = LinkedHashMap<Int, MangaTitle>()
 
+    suspend fun clearCaches() {
+        lock.withLock {
+            pageCache.clear()
+            detailCache.clear()
+        }
+    }
+
+    /** Returns true if AniList has at least one adult manga matching [query]. */
+    suspend fun hasHiddenAdultMatch(query: String): Boolean {
+        val clean = query.trim().take(200)
+        if (clean.length < 2) return false
+        val gql = """
+            query (${'$'}search: String) {
+              Page(page: 1, perPage: 1) {
+                media(type: MANGA, isAdult: true, search: ${'$'}search) { id }
+              }
+            }
+        """.trimIndent()
+        val root = VortexAnimeBackend.postAniList(gql, buildJsonObject { put("search", clean) }) ?: return false
+        val arr = ((root["data"] as? JsonObject)?.get("Page") as? JsonObject)?.get("media") as? JsonArray
+        return !arr.isNullOrEmpty()
+    }
+
     fun isAnilistMangaId(id: String?): Boolean =
         id != null && id.startsWith(ANILIST_MANGA_PREFIX) && parseAnilistMangaId(id) != null
 
@@ -82,7 +105,9 @@ object MangaDiscoveryBackend {
     ): MangaCatalogPage {
         val cleanQuery = query.trim().take(200)
         val cleanGenre = genre?.trim()?.takeIf(String::isNotBlank)
-        val cacheKey = "${cleanQuery}|${kind.name}|${order.name}|${cleanGenre.orEmpty()}|${year ?: ""}|$page|$perPage"
+        val hideAdult = com.rajatsolankii.vortex.features.settings.ContentFilterSettings.isHidingAdultContent()
+        val adultLine = if (hideAdult) "isAdult: false," else ""
+        val cacheKey = "${hideAdult}|${cleanQuery}|${kind.name}|${order.name}|${cleanGenre.orEmpty()}|${year ?: ""}|$page|$perPage"
         if (cleanQuery.isEmpty()) {
             lock.withLock { pageCache[cacheKey] }?.let { return it }
         }
@@ -110,7 +135,7 @@ object MangaDiscoveryBackend {
                 pageInfo { hasNextPage }
                 media(
                   type: MANGA,
-                  isAdult: false,
+                  $adultLine
                   search: ${'$'}search,
                   countryOfOrigin: ${'$'}country,
                   genre_in: ${'$'}genres,
@@ -146,7 +171,7 @@ object MangaDiscoveryBackend {
             putJsonArray("sort") { sortList.forEach { add(it) } }
             if (year != null && year in 1950..2100) put("year", year * 10000)
         }
-        val root = AnilumosAnimeBackend.postAniList(gql, variables) ?: return MangaCatalogPage(emptyList(), false)
+        val root = VortexAnimeBackend.postAniList(gql, variables) ?: return MangaCatalogPage(emptyList(), false)
         val pageObj = (root["data"] as? JsonObject)?.get("Page") as? JsonObject ?: return MangaCatalogPage(emptyList(), false)
         val decoded = decodeMangaPage(pageObj)
         if (decoded.items.isNotEmpty() && cleanQuery.isEmpty()) {
@@ -227,7 +252,7 @@ object MangaDiscoveryBackend {
             }
         """.trimIndent()
         val variables = buildJsonObject { put("id", numericId) }
-        val root = AnilumosAnimeBackend.postAniList(gql, variables) ?: return null
+        val root = VortexAnimeBackend.postAniList(gql, variables) ?: return null
         val media = (root["data"] as? JsonObject)?.get("Media") as? JsonObject ?: return null
         val title = decodeMangaItem(media, includeExtras = true) ?: return null
         lock.withLock {
@@ -274,7 +299,9 @@ object MangaDiscoveryBackend {
     }
 
     internal fun decodeMangaItem(item: JsonObject, includeExtras: Boolean): MangaTitle? {
-        if ((item["isAdult"] as? JsonPrimitive)?.booleanOrNull == true) return null
+        if (com.rajatsolankii.vortex.features.settings.ContentFilterSettings.isHidingAdultContent() &&
+            (item["isAdult"] as? JsonPrimitive)?.booleanOrNull == true
+        ) return null
         val id = item.int("id")?.takeIf { it > 0 } ?: return null
         val titles = item["title"] as? JsonObject ?: return null
         val english = titles.str("english")

@@ -15,12 +15,12 @@ import androidx.media3.exoplayer.upstream.DefaultLoadErrorHandlingPolicy
 import androidx.media3.exoplayer.upstream.LoadErrorHandlingPolicy
 
 /**
- * Ported from Anilumos (`StreamRefusalLoadErrorPolicy`):
+ * Ported from VortexAnime (`StreamRefusalLoadErrorPolicy`):
  * Gives up immediately on a CDN that answered 401/403 instead of burning 15–30s on retries,
  * and stops retrying dead hosts after two zero-byte failures so source failover runs promptly.
  */
 @UnstableApi
-internal class AnilumosStreamRefusalLoadErrorPolicy : DefaultLoadErrorHandlingPolicy() {
+internal class AnimeStreamRefusalLoadErrorPolicy : DefaultLoadErrorHandlingPolicy() {
     override fun getRetryDelayMsFor(loadErrorInfo: LoadErrorHandlingPolicy.LoadErrorInfo): Long {
         val responseCode = (loadErrorInfo.exception as? InvalidResponseCodeException)?.responseCode
         if (responseCode == 401 || responseCode == 403) return C.TIME_UNSET
@@ -56,12 +56,12 @@ internal class AnilumosStreamRefusalLoadErrorPolicy : DefaultLoadErrorHandlingPo
 }
 
 /**
- * Ported from Anilumos (`PlaybackService` ResolvingDataSource):
+ * Ported from VortexAnime (`PlaybackService` ResolvingDataSource):
  * Ensures every HTTP request (manifests, segments, keys, sidecar subtitles) carries the active
  * Referer, Origin, and User-Agent when the DataSpec doesn't already specify them.
  */
 @UnstableApi
-internal fun DataSource.Factory.withAnilumosRequestHeaders(
+internal fun DataSource.Factory.withAnimeRequestHeaders(
     headers: Map<String, String>,
 ): DataSource.Factory {
     if (headers.isEmpty()) return this
@@ -84,12 +84,12 @@ internal fun DataSource.Factory.withAnilumosRequestHeaders(
 }
 
 /**
- * Ported from Anilumos (`PlaybackBuffer`):
+ * Ported from VortexAnime (`PlaybackBuffer`):
  * Builds a TV/low-RAM-aware `DefaultLoadControl` when custom buffer settings aren't forced,
  * starting playback at 1.5s on constrained devices and keeping safe back-buffer limits.
  */
 @UnstableApi
-internal object AnilumosBufferPolicy {
+internal object AnimeBufferPolicy {
     fun buildDefaultLoadControl(context: Context, isProgressive: Boolean = false): DefaultLoadControl {
         val appContext = context.applicationContext
         val am = appContext.getSystemService(Context.ACTIVITY_SERVICE) as? ActivityManager

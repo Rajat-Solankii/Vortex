@@ -348,7 +348,7 @@ private fun ExoPlayerSurface(
             useYoutubeChunkedPlayback = useYoutubeChunkedPlayback,
             useLongReadTimeout = loopbackSource,
             externalSubtitles = externalSubtitles,
-        ).withAnilumosRequestHeaders(sanitizedSourceHeaders)
+        ).withAnimeRequestHeaders(sanitizedSourceHeaders)
         val mimeType = playbackMediaItemFromUrl(
             url = sourceUrl,
             responseHeaders = sanitizedSourceResponseHeaders,
@@ -517,7 +517,7 @@ private fun ExoPlayerSurface(
         val loadControl = if (!playerSettings.bufferEngineEnabled && !isLocalFileSource && !playerSettings.exoNativeMemoryEnabled) {
             val isProgressive = normalizedStreamType != "hls" && normalizedStreamType != "dash" &&
                 !sourceUrl.contains(".m3u8", ignoreCase = true) && !sourceUrl.contains(".mpd", ignoreCase = true)
-            AnilumosBufferPolicy.buildDefaultLoadControl(context, isProgressive = isProgressive)
+            AnimeBufferPolicy.buildDefaultLoadControl(context, isProgressive = isProgressive)
         } else {
             NuvioExoPlayerPerformanceHelper.buildLoadControl(
                 context,
@@ -541,7 +541,7 @@ private fun ExoPlayerSurface(
             .setTrackSelector(trackSelector)
             .setLoadControl(loadControl)
 
-        val streamRefusalPolicy = AnilumosStreamRefusalLoadErrorPolicy()
+        val streamRefusalPolicy = AnimeStreamRefusalLoadErrorPolicy()
         val player = if (useLibass) {
             // Set render scale before building the player
             val scaleValue = when (playerSettings.libassRenderScale) {

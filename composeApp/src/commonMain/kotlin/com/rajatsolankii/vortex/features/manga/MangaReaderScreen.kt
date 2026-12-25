@@ -101,7 +101,7 @@ import kotlinx.coroutines.launch
 import kotlin.math.roundToInt
 
 /**
- * AniLumos-inspired Manga Reader supporting:
+ * adaptive Manga Reader supporting:
  * - Webtoon (seamless continuous vertical scroll), Vertical paged, Manga RTL, and Page LTR
  * - Pinch/double-tap zoom with bounded pan
  * - Tap zones (sides / top-bottom / controls only)

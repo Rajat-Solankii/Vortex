@@ -179,7 +179,7 @@ internal fun PlayerScreenRuntime.resetIdentityStateIfNeeded() {
         pendingSeekScrobbleRestart = false
         hasSentCompletionScrobbleForCurrentItem = false
         currentTrackingMedia = null
-        triedAnilumosUrls.clear()
+        triedAnimeUrls.clear()
         if (activeVortexEmbedUrl == null) {
             activeVortexEmbedUrl = args.stream?.externalUrl?.takeIf {
                 com.rajatsolankii.vortex.features.vortex.VortexMediaExtractor.isResolvableUrl(it)

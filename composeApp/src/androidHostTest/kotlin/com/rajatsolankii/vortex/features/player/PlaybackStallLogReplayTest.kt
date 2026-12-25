@@ -83,7 +83,7 @@ class PlaybackStallLogReplayTest {
 
     @Test
     fun socketTimeoutWithZeroBytesLoadedFailsFastWithoutRetryDelay() {
-        val policy = AnilumosStreamRefusalLoadErrorPolicy()
+        val policy = AnimeStreamRefusalLoadErrorPolicy()
         val uri = android.net.Uri.parse("https://cdn.example.com/seg.ts")
         val dataSpec = androidx.media3.datasource.DataSpec(uri)
         val loadEvent = androidx.media3.exoplayer.source.LoadEventInfo(

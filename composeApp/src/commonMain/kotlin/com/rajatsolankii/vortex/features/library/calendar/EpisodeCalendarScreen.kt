@@ -56,6 +56,7 @@ import com.rajatsolankii.vortex.core.time.SimpleDate
 import com.rajatsolankii.vortex.core.ui.NuvioLoadingIndicator
 import com.rajatsolankii.vortex.core.ui.PlatformBackHandler
 import com.rajatsolankii.vortex.core.ui.nuvio
+import com.rajatsolankii.vortex.features.home.HomeContentMode
 import com.rajatsolankii.vortex.features.home.HomeContentModeRepository
 import com.rajatsolankii.vortex.features.home.MetaPreview
 import com.rajatsolankii.vortex.features.home.components.HomeModeSwitcher
@@ -66,7 +67,38 @@ private val MONTH_NAMES = listOf(
     "January", "February", "March", "April", "May", "June",
     "July", "August", "September", "October", "November", "December",
 )
+private val SHORT_MONTH_NAMES = listOf(
+    "Jan", "Feb", "Mar", "Apr", "May", "Jun",
+    "Jul", "Aug", "Sep", "Oct", "Nov", "Dec",
+)
 private val WEEKDAY_LETTERS = listOf("M", "T", "W", "T", "F", "S", "S")
+
+internal fun formatMovieReleaseLabel(releaseDate: SimpleDate, today: SimpleDate): String {
+    val shortDate = "${SHORT_MONTH_NAMES[releaseDate.month - 1]} ${releaseDate.day}, ${releaseDate.year}"
+    return when {
+        releaseDate < today -> "Movie released · $shortDate"
+        releaseDate == today -> "Releases today · $shortDate"
+        else -> "Releases · $shortDate"
+    }
+}
+
+internal fun selectFallbackMonthMovies(
+    entries: List<CalendarEntry>,
+    selected: SimpleDate,
+    today: SimpleDate,
+): Pair<String, List<CalendarEntry>>? {
+    val sameMonth = entries.filter { it.date.year == selected.year && it.date.month == selected.month }
+    if (sameMonth.isEmpty()) return null
+    val monthName = MONTH_NAMES[selected.month - 1]
+    val releasedUpToCutoff = sameMonth
+        .filter { it.date <= minOf(selected, today) }
+        .sortedWith(compareByDescending<CalendarEntry> { it.date }.thenBy { it.title })
+    if (releasedUpToCutoff.isNotEmpty()) {
+        return "Released in $monthName" to releasedUpToCutoff
+    }
+    val upcoming = sameMonth.sortedWith(compareBy<CalendarEntry> { it.date }.thenBy { it.title })
+    return "Coming in $monthName" to upcoming
+}
 
 private sealed interface CalendarLoad {
     data object Loading : CalendarLoad
@@ -111,10 +143,23 @@ fun EpisodeCalendarScreen(
     } else {
         rangeStart.plusDays(6)
     }
-    // Explore for Movies/Series is fetched one day at a time; everything else loads the range.
-    val perDay = !mode.isAnime && !myListOnly
-    val loadStart = if (perDay) selected else rangeStart
-    val loadEnd = if (perDay) selected else rangeEnd
+    // Explore for Series uses daily TVMaze schedules; Movies load the full month (cached per year)
+    // so dots appear across the strip and recently released movies can be shown when a day is empty.
+    val isMovies = mode == HomeContentMode.Movies
+    val perDay = mode == HomeContentMode.Series && !myListOnly
+    val monthGridStart = SimpleDate(selected.year, selected.month, 1).let { it.plusDays(-(it.isoDayOfWeek() - 1)) }
+    val monthGridEnd = SimpleDate(selected.year, selected.month, SimpleDate.daysInMonth(selected.year, selected.month))
+        .let { it.plusDays(7 - it.isoDayOfWeek()) }
+    val loadStart = when {
+        perDay -> selected
+        isMovies && !myListOnly -> minOf(rangeStart, monthGridStart)
+        else -> rangeStart
+    }
+    val loadEnd = when {
+        perDay -> selected
+        isMovies && !myListOnly -> maxOf(rangeEnd, monthGridEnd)
+        else -> rangeEnd
+    }
 
     var load by remember { mutableStateOf<CalendarLoad>(CalendarLoad.Loading) }
     LaunchedEffect(mode, myListOnly, loadStart.epochDay(), loadEnd.epochDay(), refreshKey) {
@@ -125,6 +170,11 @@ fun EpisodeCalendarScreen(
     val allEntries = (load as? CalendarLoad.Ready)?.entries.orEmpty()
     val daysWithEntries = if (perDay) emptySet() else allEntries.map { it.date.epochDay() }.toSet()
     val dayEntries = allEntries.filter { it.date == selected }
+    val fallbackMovies = if (isMovies && !myListOnly && dayEntries.isEmpty()) {
+        selectFallbackMonthMovies(allEntries, selected, today)
+    } else {
+        null
+    }
 
     Column(
         modifier = modifier
@@ -141,7 +191,7 @@ fun EpisodeCalendarScreen(
                 Icon(Icons.AutoMirrored.Rounded.ArrowBack, contentDescription = stringResource(Res.string.action_back), tint = colors.textPrimary)
             }
             Text(
-                stringResource(Res.string.calendar_title),
+                stringResource(if (isMovies) Res.string.calendar_title_movies else Res.string.calendar_title),
                 style = MaterialTheme.typography.titleLarge,
                 fontWeight = FontWeight.ExtraBold,
                 color = colors.textPrimary,
@@ -227,8 +277,15 @@ fun EpisodeCalendarScreen(
             ScopeChip(stringResource(Res.string.calendar_my_list), myListOnly) { myListOnly = true }
             Spacer(Modifier.weight(1f))
             if (load is CalendarLoad.Ready) {
+                val countLabel = if (isMovies) {
+                    val count = if (dayEntries.isNotEmpty()) dayEntries.size else fallbackMovies?.second?.size ?: 0
+                    if (count == 1) stringResource(Res.string.calendar_movie_count_one)
+                    else stringResource(Res.string.calendar_movie_count, count)
+                } else {
+                    stringResource(Res.string.calendar_episode_count, dayEntries.size)
+                }
                 Text(
-                    stringResource(Res.string.calendar_episode_count, dayEntries.size),
+                    countLabel,
                     style = MaterialTheme.typography.bodyMedium,
                     color = colors.textMuted,
                 )
@@ -243,20 +300,63 @@ fun EpisodeCalendarScreen(
                     color = colors.textSecondary,
                     modifier = Modifier.align(Alignment.Center),
                 )
-                is CalendarLoad.Ready -> if (dayEntries.isEmpty()) {
+                is CalendarLoad.Ready -> if (dayEntries.isEmpty() && fallbackMovies == null) {
                     Text(
-                        stringResource(if (myListOnly) Res.string.calendar_empty_my_list else Res.string.calendar_empty),
+                        stringResource(
+                            when {
+                                myListOnly && isMovies -> Res.string.calendar_empty_my_list_movies
+                                myListOnly -> Res.string.calendar_empty_my_list
+                                isMovies -> Res.string.calendar_empty_movies
+                                else -> Res.string.calendar_empty
+                            },
+                        ),
                         color = colors.textMuted,
                         textAlign = TextAlign.Center,
                         modifier = Modifier.align(Alignment.Center).padding(24.dp),
                     )
+                } else if (dayEntries.isEmpty() && fallbackMovies != null) {
+                    val (sectionHeading, movies) = fallbackMovies
+                    LazyColumn(
+                        contentPadding = PaddingValues(start = 16.dp, end = 16.dp, bottom = 24.dp),
+                        verticalArrangement = Arrangement.spacedBy(10.dp),
+                    ) {
+                        item(key = "movie-fallback-header") {
+                            Column(modifier = Modifier.padding(bottom = 2.dp)) {
+                                Text(
+                                    text = "No movies released on ${SHORT_MONTH_NAMES[selected.month - 1]} ${selected.day}",
+                                    style = MaterialTheme.typography.bodySmall,
+                                    color = colors.textMuted,
+                                )
+                                Spacer(Modifier.height(6.dp))
+                                Text(
+                                    text = sectionHeading,
+                                    style = MaterialTheme.typography.titleMedium,
+                                    fontWeight = FontWeight.Bold,
+                                    color = colors.textPrimary,
+                                )
+                            }
+                        }
+                        items(movies, key = { "${it.preview.id}|${it.date}" }) { entry ->
+                            CalendarEntryCard(
+                                entry = entry,
+                                isMovie = true,
+                                today = today,
+                                onClick = { onItemClick(entry.preview) },
+                            )
+                        }
+                    }
                 } else {
                     LazyColumn(
                         contentPadding = PaddingValues(start = 16.dp, end = 16.dp, bottom = 24.dp),
                         verticalArrangement = Arrangement.spacedBy(10.dp),
                     ) {
                         items(dayEntries, key = { "${it.preview.id}|${it.season}|${it.episode}|${it.sortMinutes}" }) { entry ->
-                            CalendarEntryCard(entry = entry, onClick = { onItemClick(entry.preview) })
+                            CalendarEntryCard(
+                                entry = entry,
+                                isMovie = isMovies || entry.preview.type == "movie",
+                                today = today,
+                                onClick = { onItemClick(entry.preview) },
+                            )
                         }
                     }
                 }
@@ -333,7 +433,12 @@ private fun ScopeChip(label: String, active: Boolean, onClick: () -> Unit) {
 }
 
 @Composable
-private fun CalendarEntryCard(entry: CalendarEntry, onClick: () -> Unit) {
+private fun CalendarEntryCard(
+    entry: CalendarEntry,
+    isMovie: Boolean,
+    today: SimpleDate,
+    onClick: () -> Unit,
+) {
     val colors = MaterialTheme.nuvio.colors
     Row(
         modifier = Modifier
@@ -365,6 +470,7 @@ private fun CalendarEntryCard(entry: CalendarEntry, onClick: () -> Unit) {
                     "S${entry.season} E${entry.episode}" + (entry.time?.let { "  •  $it" } ?: "")
                 entry.episode != null ->
                     "Episode ${entry.episode}" + (entry.time?.let { "  •  $it" } ?: "")
+                isMovie -> formatMovieReleaseLabel(entry.date, today)
                 else -> entry.time.orEmpty()
             }
             if (line.isNotBlank()) {

@@ -1,7 +1,7 @@
 package com.rajatsolankii.vortex.features.player
 
 /**
- * Routes all automatic Android playback (including anime) to the Anilumos-backed
+ * Routes all automatic Android playback (including anime) to the native-anime
  * Media3 ExoPlayer stack, reserving libmpv for explicit user selection or decoder failover.
  */
 internal fun resolveAutoPlaybackEngine(

@@ -4,7 +4,7 @@ import com.rajatsolankii.vortex.features.home.MetaPreview
 
 /**
  * Where the random suggestion deck draws from: the whole catalog ([ANYTHING]),
- * the viewer's own Library ([MY_LIST]), or one of AniLumos's 12 mood chips.
+ * the viewer's own Library ([MY_LIST]), or one of Vortex Anime's 12 mood chips.
  */
 data class MoodSource(
     val key: String,
@@ -72,7 +72,7 @@ data class MoodDiscoveryCard(
 }
 
 /**
- * Adapted from AniLumos's `MoodPolicy`: requires the selected genre and excludes
+ * Adapted from Vortex Anime's `MoodPolicy`: requires the selected genre and excludes
  * tonally conflicting genres/tags so "Comfort" never deals Horror or Gore.
  */
 internal object MoodPolicy {

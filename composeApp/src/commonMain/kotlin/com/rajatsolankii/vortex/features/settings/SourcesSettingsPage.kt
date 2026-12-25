@@ -25,6 +25,23 @@ import org.jetbrains.compose.resources.stringResource
 
 /** Settings → Sources: Vortex's built-in servers, plus PenguPlay, off until a link is added. */
 internal fun LazyListScope.sourcesSettingsContent(isTablet: Boolean) {
+    item(key = "sources_content_filter") {
+        val hideAdult by remember {
+            ContentFilterSettings.ensureLoaded()
+            ContentFilterSettings.hideAdultContent
+        }.collectAsStateWithLifecycle()
+        SettingsSection(title = "Content filter", isTablet = isTablet) {
+            SettingsGroup(isTablet = isTablet) {
+                SettingsSwitchRow(
+                    title = "Hide adult content",
+                    description = "Hide 18+ anime and manga from Home, Search, Pick, and Calendar.",
+                    checked = hideAdult,
+                    isTablet = isTablet,
+                    onCheckedChange = ContentFilterSettings::setHideAdultContent,
+                )
+            }
+        }
+    }
     item(key = "sources_vortex") {
         SettingsSection(title = stringResource(Res.string.settings_sources_title), isTablet = isTablet) {
             SettingsGroup(isTablet = isTablet) {

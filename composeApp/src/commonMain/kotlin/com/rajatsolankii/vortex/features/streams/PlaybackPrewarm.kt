@@ -1,7 +1,7 @@
 package com.rajatsolankii.vortex.features.streams
 
 import co.touchlab.kermit.Logger
-import com.rajatsolankii.vortex.features.vortex.AnilumosAnimeBackend
+import com.rajatsolankii.vortex.features.vortex.VortexAnimeBackend
 import com.rajatsolankii.vortex.features.vortex.VortexMediaExtractor
 import com.rajatsolankii.vortex.features.vortex.VortexServers
 import kotlinx.atomicfu.locks.SynchronizedObject
@@ -57,8 +57,8 @@ object PlaybackPrewarm {
     }
 
     private suspend fun warm(type: String, id: String, season: Int?, episode: Int?) {
-        AnilumosAnimeBackend.parseAnilistId(id)?.let { anilistId ->
-            AnilumosAnimeBackend.prewarm(anilistId, episode ?: 1)
+        VortexAnimeBackend.parseAnilistId(id)?.let { anilistId ->
+            VortexAnimeBackend.prewarm(anilistId, episode ?: 1)
             return
         }
         val isSeries = type.equals("series", true) || type.equals("tv", true)

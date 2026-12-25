@@ -26,8 +26,8 @@ import kotlinx.serialization.json.putJsonObject
 /**
  * Vortex's built-in content source. It speaks the same catalog/meta/stream protocol the
  * rest of the app already understands: movies and series come from Cinemeta v3
- * (`https://v3-cinemeta.strem.io`), anime comes from AniList via [AnilumosAnimeBackend],
- * and streams are the Vortex / AniLumos servers. It is always installed and cannot be
+ * (`https://v3-cinemeta.strem.io`), anime comes from AniList via [VortexAnimeBackend],
+ * and streams are the Vortex / Vortex Anime servers. It is always installed and cannot be
  * removed; it replaces user-installed add-ons.
  */
 object VortexBuiltinAddon {
@@ -115,9 +115,9 @@ object VortexBuiltinAddon {
         ),
         CatalogDef("movie", "vortex.popular", "Popular", "movie/popular", supportsGenre = true),
         CatalogDef("series", "vortex.popular", "Popular", "tv/popular", supportsGenre = true),
-        CatalogDef("anime", "vortex.anime_season", "This Season · ${seasonLabel(thisAnimeSeason)}", "anilumos/season"),
-        CatalogDef("anime", "vortex.anime_airing", "New Episodes", "anilumos/airing"),
-        CatalogDef("series", "vortex.anime", "Anime", "anilumos/trending", supportsGenre = true),
+        CatalogDef("anime", "vortex.anime_season", "This Season · ${seasonLabel(thisAnimeSeason)}", "vortexanime/season"),
+        CatalogDef("anime", "vortex.anime_airing", "New Episodes", "vortexanime/airing"),
+        CatalogDef("series", "vortex.anime", "Anime", "vortexanime/trending", supportsGenre = true),
         CatalogDef("movie", "vortex.bollywood", "Bollywood", "discover/movie", mapOf("with_original_language" to "hi", "sort_by" to "popularity.desc")),
         CatalogDef("movie", "vortex.hollywood", "Hollywood", "discover/movie", mapOf("with_original_language" to "en", "sort_by" to "popularity.desc")),
         CatalogDef("series", "vortex.cartoons", "Cartoons", "discover/tv", mapOf("with_genres" to "16,10751", "sort_by" to "popularity.desc")),
@@ -125,20 +125,20 @@ object VortexBuiltinAddon {
         CatalogDef("movie", "vortex.now_playing", "Now Playing", "movie/now_playing"),
         CatalogDef("movie", "vortex.top_rated", "Top Rated", "movie/top_rated", supportsGenre = true),
         CatalogDef("series", "vortex.top_rated", "Top Rated", "tv/top_rated", supportsGenre = true),
-        CatalogDef("anime", "vortex.anime_popular", "Popular Anime", "anilumos/popular", supportsGenre = true),
-        CatalogDef("anime", "vortex.anime_upcoming", "Coming Next · ${seasonLabel(nextAnimeSeason)}", "anilumos/upcoming"),
-        CatalogDef("anime", "vortex.anime_top_rated", "Top Rated Anime", "anilumos/top_rated", supportsGenre = true),
-        CatalogDef("anime", "vortex.anime_movies", "Anime Movies", "anilumos/movies"),
+        CatalogDef("anime", "vortex.anime_popular", "Popular Anime", "vortexanime/popular", supportsGenre = true),
+        CatalogDef("anime", "vortex.anime_upcoming", "Coming Next · ${seasonLabel(nextAnimeSeason)}", "vortexanime/upcoming"),
+        CatalogDef("anime", "vortex.anime_top_rated", "Top Rated Anime", "vortexanime/top_rated", supportsGenre = true),
+        CatalogDef("anime", "vortex.anime_movies", "Anime Movies", "vortexanime/movies"),
         CatalogDef("movie", "vortex.search", "Movies", "search/movie", isSearch = true),
         CatalogDef("series", "vortex.search", "TV Shows", "search/tv", isSearch = true),
-        CatalogDef("anime", "vortex.search", "Anime", "anilumos/search", isSearch = true),
+        CatalogDef("anime", "vortex.search", "Anime", "vortexanime/search", isSearch = true),
     )
 
     private fun manifest(): JsonObject = buildJsonObject {
         put("id", ADDON_ID)
         put("name", NAME)
         put("version", "1.0.0")
-        put("description", "Movies, TV shows and anime from Vortex & Anilumos.")
+        put("description", "Movies, TV shows and anime from Vortex & VortexAnime.")
         putJsonArray("types") { add("movie"); add("series"); add("anime") }
         putJsonArray("idPrefixes") { add("tmdb:"); add("tt"); add("anilist:") }
         putJsonArray("resources") { add("catalog"); add("meta"); add("stream") }
@@ -156,8 +156,8 @@ object VortexBuiltinAddon {
                                 addJsonObject {
                                     put("name", "genre")
                                     putJsonArray("options") {
-                                        if (def.path.startsWith("anilumos/")) {
-                                            AnilumosAnimeBackend.GENRES.forEach { add(it) }
+                                        if (def.path.startsWith("vortexanime/")) {
+                                            VortexAnimeBackend.GENRES.forEach { add(it) }
                                         } else {
                                             CinemetaApi.genresFor(def.type).forEach { add(it) }
                                         }
@@ -182,8 +182,8 @@ object VortexBuiltinAddon {
         val search = extra["search"]?.trim().orEmpty()
         if (def.isSearch && search.isBlank()) return buildJsonObject { putJsonArray("metas") {} }
         if (def.id == FOR_YOU_CATALOG_ID) return forYouCatalog(type, skip)
-        if (def.path.startsWith("anilumos/")) {
-            return AnilumosAnimeBackend.catalog(
+        if (def.path.startsWith("vortexanime/")) {
+            return VortexAnimeBackend.catalog(
                 catalogId = def.id,
                 skip = skip,
                 genre = genreName,
@@ -272,14 +272,14 @@ object VortexBuiltinAddon {
                         putJsonArray("metas") {
                             ranked.drop(skip).take(FOR_YOU_PAGE_SIZE).forEach { item ->
                                 val id = item.int("id") ?: return@forEach
-                                AnilumosAnimeBackend.rememberAniListSummary(item)
-                                add(AnilumosAnimeBackend.aniListToPreviewJson(item, id))
+                                VortexAnimeBackend.rememberAniListSummary(item)
+                                add(VortexAnimeBackend.aniListToPreviewJson(item, id))
                             }
                         }
                     }
                 }
             }
-            return AnilumosAnimeBackend.catalog(catalogId = "vortex.anime_season", skip = skip)
+            return VortexAnimeBackend.catalog(catalogId = "vortex.anime_season", skip = skip)
         }
         val cinemetaType = CinemetaApi.normalizeType(type)
         val ranked = if (picks.any { it.type == cinemetaType }) {
@@ -327,8 +327,8 @@ object VortexBuiltinAddon {
     // ---- Meta -------------------------------------------------------------------------
 
     private suspend fun meta(type: String, id: String): JsonObject {
-        if (AnilumosAnimeBackend.isAnilistId(id)) {
-            return AnilumosAnimeBackend.meta(id)
+        if (VortexAnimeBackend.isAnilistId(id)) {
+            return VortexAnimeBackend.meta(id)
         }
         val cinemetaType = CinemetaApi.normalizeType(type)
         val base = id.substringBefore(':')
@@ -367,12 +367,12 @@ object VortexBuiltinAddon {
         episode: Int?,
         embedUrlHint: String? = null,
     ): List<StreamItem> {
-        AnilumosAnimeBackend.parseAnilistTarget(
+        VortexAnimeBackend.parseAnilistTarget(
             videoId = videoId,
             parentMetaId = parentMetaId,
             episode = episode,
         )?.let { target ->
-            return AnilumosAnimeBackend.instantStreamsFor(target.anilistId, target.episode)
+            return VortexAnimeBackend.instantStreamsFor(target.anilistId, target.episode)
         }
         val mediaType = type.orEmpty().ifBlank { if (season != null && episode != null) "series" else "movie" }
         val isSeries = mediaType.equals("series", true) || mediaType.equals("tv", true)
@@ -411,8 +411,8 @@ object VortexBuiltinAddon {
     // ---- Streams ----------------------------------------------------------------------
 
     private suspend fun streams(type: String, id: String): JsonObject {
-        if (AnilumosAnimeBackend.isAnilistId(id)) {
-            return AnilumosAnimeBackend.streams(id)
+        if (VortexAnimeBackend.isAnilistId(id)) {
+            return VortexAnimeBackend.streams(id)
         }
         val parts = id.split(':')
         val tmdbId = resolveTmdbId(id, type) ?: return buildJsonObject { putJsonArray("streams") {} }

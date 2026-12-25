@@ -17,7 +17,7 @@ import com.rajatsolankii.vortex.features.streams.StreamBehaviorHints
 import com.rajatsolankii.vortex.features.streams.StreamItem
 import com.rajatsolankii.vortex.features.streams.StreamLinkCacheRepository
 import com.rajatsolankii.vortex.features.streams.YouTubeStreamResolver
-import com.rajatsolankii.vortex.features.vortex.AnilumosAnimeBackend
+import com.rajatsolankii.vortex.features.vortex.VortexAnimeBackend
 import com.rajatsolankii.vortex.features.vortex.VortexBuiltinAddon
 import com.rajatsolankii.vortex.features.vortex.VortexMediaExtractor
 import com.rajatsolankii.vortex.features.vortex.VortexServers
@@ -347,10 +347,10 @@ internal fun PlayerScreenRuntime.switchToSource(
         extractionServerLabel = stream.streamLabel
         activeVortexEmbedUrl = pendingEmbedUrl
         triedVortexServers.clear()
-        triedAnilumosUrls.clear()
+        triedAnimeUrls.clear()
         vortexExtractionJob = scope.launch {
             val resolution = try {
-                resolveVortexOrAnilumosWithBackup(
+                resolveVortexOrAnimeWithBackup(
                     requestedUrl = pendingEmbedUrl,
                     requestedLabel = stream.streamLabel,
                     preferRequestedFirst = true,
@@ -489,11 +489,11 @@ internal fun PlayerScreenRuntime.switchToEpisodeStream(
         }
         activeVortexEmbedUrl = pendingEmbedUrl
         triedVortexServers.clear()
-        triedAnilumosUrls.clear()
+        triedAnimeUrls.clear()
         vortexExtractionJob = scope.launch {
             val epSuffix = episode.episode?.let { " · Ep $it" }.orEmpty()
             val resolution = try {
-                resolveVortexOrAnilumosWithBackup(
+                resolveVortexOrAnimeWithBackup(
                     requestedUrl = pendingEmbedUrl,
                     requestedLabel = stream.streamLabel,
                     videoIdHint = episode.id,
@@ -546,7 +546,7 @@ internal fun PlayerScreenRuntime.switchToEpisodeStream(
     stopActiveP2pStream()
     activeVortexEmbedUrl = stream.externalUrl?.takeIf { VortexMediaExtractor.isResolvableUrl(it) }
     triedVortexServers.clear()
-    triedAnilumosUrls.clear()
+    triedAnimeUrls.clear()
     val epVideoId = episode.id
     val resume = serverResumeMs?.let { EpisodeResume(positionMs = it, fraction = null) } ?: resolveEpisodeResume(epVideoId, episode)
     if (saveForReuse && playerSettingsUiState.streamReuseLastLinkEnabled) {
@@ -831,7 +831,7 @@ internal fun PlayerScreenRuntime.switchToPortraitEpisode(episode: MetaVideo) {
             srv != null && srv == VortexServers.preferredServer
         } ?: instantStreams.firstOrNull { candidate ->
             val url = candidate.playableDirectUrl.orEmpty()
-            AnilumosAnimeBackend.isAnilumosStreamUrl(url) &&
+            VortexAnimeBackend.isAnimeStreamUrl(url) &&
                 (if (preferDub) url.endsWith("/dub") else url.endsWith("/sub"))
         } ?: instantStreams.first()
         switchToEpisodeStream(preferred, episode)

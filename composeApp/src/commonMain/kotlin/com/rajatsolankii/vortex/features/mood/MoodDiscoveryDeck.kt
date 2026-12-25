@@ -7,7 +7,7 @@ import kotlinx.coroutines.sync.withLock
 import kotlin.random.Random
 
 /**
- * Shuffled draw pile adapted from AniLumos's `RandomAnimeDeck`:
+ * Shuffled draw pile adapted from Vortex Anime's `RandomAnimeDeck`:
  * - Fetches only 1 page at a time to keep data usage minimal.
  * - Never deals the same title twice until the entire pool has been cycled.
  * - Skips already-started/watched items unless that would leave a page empty.

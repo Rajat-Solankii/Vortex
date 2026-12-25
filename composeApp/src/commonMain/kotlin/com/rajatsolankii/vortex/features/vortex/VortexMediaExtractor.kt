@@ -60,8 +60,8 @@ object VortexMediaExtractor {
     private const val PROXY_BACKUP_GRACE_MS = 140L
     // Parallel WebView sniffers in the multi-server race (the Android sniffer caps real WebViews).
     private const val PARALLEL_SNIFF_WORKERS = 3
-    // Head start Servers 1 and 2 get before lower-priority servers join the race.
-    private const val TOP_TIER_GRACE_MS = 4_000L
+    // Zero priority grace wait: all available servers race in parallel so the fastest wins.
+    private const val TOP_TIER_GRACE_MS = 0L
     private const val SNIFFER_TIMEOUT_MS = 5_500L
     private const val TOTAL_SNIFF_BUDGET_MS = 12_000L
 
@@ -87,7 +87,7 @@ object VortexMediaExtractor {
     private val alternatesByEmbedUrl = LinkedHashMap<String, MutableList<VortexExtractedMedia>>()
     private val failedMediaOriginsByEmbedUrl = LinkedHashMap<String, MutableSet<String>>()
 
-    // Exponentially weighted resolve latency + success score per VortexServer (modeled on Anilumos ProviderSpeed).
+    // Exponentially weighted resolve latency + success score per VortexServer (modeled on VortexAnime ProviderSpeed).
     private data class ServerSpeedStats(
         val resolveMs: Double,
         val successRate: Double,
@@ -137,12 +137,12 @@ object VortexMediaExtractor {
     const val PENDING_EXTRACT_URL = "vortex://pending-extract"
 
     fun isResolvableUrl(url: String?): Boolean =
-        url == PENDING_EXTRACT_URL || VortexServers.isEmbedUrl(url) || AnilumosAnimeBackend.isAnilumosStreamUrl(url)
+        url == PENDING_EXTRACT_URL || VortexServers.isEmbedUrl(url) || VortexAnimeBackend.isAnimeStreamUrl(url)
 
     fun invalidate(embedUrl: String?, failedMediaUrl: String? = null) {
         if (embedUrl.isNullOrBlank()) return
-        if (AnilumosAnimeBackend.isAnilumosStreamUrl(embedUrl)) {
-            AnilumosAnimeBackend.invalidateStream(embedUrl)
+        if (VortexAnimeBackend.isAnimeStreamUrl(embedUrl)) {
+            VortexAnimeBackend.invalidateStream(embedUrl)
         }
         val failedOrigin = failedMediaUrl?.takeIf { it.isNotBlank() }?.let(::originOf)?.lowercase()
         // A stream that resolved but would not play counts against its server, so the
@@ -224,9 +224,9 @@ object VortexMediaExtractor {
     }
 
     suspend fun extract(embedUrl: String, forceRefresh: Boolean = false): VortexExtractedMedia? {
-        if (AnilumosAnimeBackend.isAnilumosStreamUrl(embedUrl)) {
-            if (forceRefresh) AnilumosAnimeBackend.invalidateStream(embedUrl)
-            return AnilumosAnimeBackend.extractUrl(embedUrl)
+        if (VortexAnimeBackend.isAnimeStreamUrl(embedUrl)) {
+            if (forceRefresh) VortexAnimeBackend.invalidateStream(embedUrl)
+            return VortexAnimeBackend.extractUrl(embedUrl)
         }
         if (!VortexServers.isEmbedUrl(embedUrl)) return null
         if (!forceRefresh) {
@@ -343,20 +343,11 @@ object VortexMediaExtractor {
         val allSources = VortexServers.sourcesFor(target).filter { it.server !in excludedServers }
         if (allSources.isEmpty()) return null
 
-        // Series stick to the server that played the last episode: it goes first, alone, and the
-        // others only join if it fails. An explicit pick (a non-default preferredServer) wins.
-        val sticky = VortexServers.stickyServerFor(target)?.takeIf { it !in excludedServers }
-        val explicitPick = preferredServer != VortexServers.preferredServer
-        val leadServer = if (!explicitPick && sticky != null) sticky else preferredServer
-        val ordered = VortexServers.inPriorityOrder(allSources, leadServer)
-        val topTierServers = if (!explicitPick && sticky != null) setOf(sticky) else VortexServers.topTier(preferredServer)
-        val (topTier, others) = ordered.partition { it.server in topTierServers }
+        // Return immediately if ANY available server already has a warm cached stream.
+        allSources.firstNotNullOfOrNull { cached(it.url) }?.let { return it }
 
-        // A cached top-tier result starts instantly.
-        topTier.firstNotNullOfOrNull { cached(it.url) }?.let { return it }
-
-        // The race runs in its own scope so the winner returns at once: losing attempts can be stuck
-        // in blocking network calls, and waiting for them to cancel used to cost ~10 seconds.
+        // Race every available server simultaneously (no priority or sticky head start)
+        // so playback starts on whichever server responds first.
         val raceScope = CoroutineScope(SupervisorJob() + Dispatchers.Default)
         val winner = try { with(raceScope) {
             val channel = Channel<Triple<VortexEmbedSource, VortexExtractedMedia, String>>(Channel.UNLIMITED)
@@ -385,46 +376,23 @@ object VortexMediaExtractor {
                 return sniffed != null
             }
 
-            // Opens once every top-tier attempt has failed.
-            val topTierFailed = CompletableDeferred<Unit>()
-            val gateLock = SynchronizedObject()
-            var pendingTopTier = topTier.size + topTier.count { it.server.fetchStrategy.triesHttp }
-            fun topTierAttemptFailed() {
-                val left = synchronized(gateLock) { --pendingTopTier }
-                if (left <= 0) topTierFailed.complete(Unit)
-            }
-            if (pendingTopTier == 0) topTierFailed.complete(Unit)
-
             val jobs = mutableListOf<Job>()
-            topTier.forEach { source ->
+            allSources.forEach { source ->
                 if (source.server.fetchStrategy.triesHttp) {
-                    jobs += launch { if (!tryHttp(source)) topTierAttemptFailed() }
-                }
-                jobs += launch {
-                    delay(source.server.fetchStrategy.snifferHeadStartMs)
-                    val ok = withTimeoutOrNull(TOTAL_SNIFF_BUDGET_MS) { trySniff(source) } == true
-                    if (!ok) topTierAttemptFailed()
+                    jobs += launch { tryHttp(source) }
                 }
             }
-            if (others.isNotEmpty()) {
-                jobs += launch {
-                    withTimeoutOrNull(TOP_TIER_GRACE_MS) { topTierFailed.await() }
-                    log.d { "Top-tier servers not ready, widening to ${others.map { it.server.displayName }}" }
-                    others.filter { it.server.fetchStrategy.triesHttp }.forEach { source ->
-                        launch { tryHttp(source) }
-                    }
-                    // Remaining servers are sniffed a few at a time, in priority order.
-                    val queue = Channel<VortexEmbedSource>(Channel.UNLIMITED)
-                    others.forEach { queue.trySend(it) }
-                    queue.close()
-                    withTimeoutOrNull(TOTAL_SNIFF_BUDGET_MS) {
-                        coroutineScope {
-                            repeat(PARALLEL_SNIFF_WORKERS.coerceAtMost(others.size)) {
-                                launch {
-                                    for (source in queue) {
-                                        currentCoroutineContext().ensureActive()
-                                        if (trySniff(source)) break
-                                    }
+            val queue = Channel<VortexEmbedSource>(Channel.UNLIMITED)
+            allSources.forEach { queue.trySend(it) }
+            queue.close()
+            jobs += launch {
+                withTimeoutOrNull(TOTAL_SNIFF_BUDGET_MS) {
+                    coroutineScope {
+                        repeat(PARALLEL_SNIFF_WORKERS.coerceAtMost(allSources.size)) {
+                            launch {
+                                for (source in queue) {
+                                    currentCoroutineContext().ensureActive()
+                                    if (trySniff(source)) break
                                 }
                             }
                         }
@@ -440,7 +408,7 @@ object VortexMediaExtractor {
             found
         } } finally {
             raceScope.cancel()
-        } ?: return others.firstNotNullOfOrNull { cached(it.url) }
+        } ?: return null
 
         val (source, extracted, how) = winner
         log.i { "Winner ${source.server.displayName} via $how: type=${extracted.streamType}" }
@@ -482,13 +450,13 @@ object VortexMediaExtractor {
 
     fun toDirectStreamItem(extracted: VortexExtractedMedia): StreamItem {
         val server = extracted.server
-        val isAnilumos = AnilumosAnimeBackend.isAnilumosStreamUrl(extracted.embedUrl)
+        val isAnimeStream = VortexAnimeBackend.isAnimeStreamUrl(extracted.embedUrl)
         val serverLabel = extracted.displayNameOverride
             ?: server?.displayName
-            ?: if (isAnilumos) "Anilumos" else VortexServers.priorityOrder.first().displayName
+            ?: if (isAnimeStream) "VortexAnime" else VortexServers.priorityOrder.first().displayName
         val bingeGroup = server?.let { "vortex-${it.name.lowercase()}" }
-            ?: if (isAnilumos) "anilumos-direct" else "vortex-direct"
-        val addonName = if (isAnilumos) serverLabel else VortexBuiltinAddon.NAME
+            ?: if (isAnimeStream) "vortexanime-direct" else "vortex-direct"
+        val addonName = if (isAnimeStream) serverLabel else VortexBuiltinAddon.NAME
         return StreamItem(
             name = addonName,
             title = serverLabel,

@@ -108,6 +108,7 @@ internal fun PlayerControlsShell(
     releaseInfo: String? = null,
     badges: List<StreamBadge> = emptyList(),
     hideDetails: Boolean = false,
+    showEpisodeNavigation: Boolean = false,
     onPreviousEpisodeClick: (() -> Unit)? = null,
     onNextEpisodeClick: (() -> Unit)? = null,
     onInteraction: () -> Unit = {},
@@ -164,6 +165,8 @@ internal fun PlayerControlsShell(
             onLockToggle = onLockToggle,
             onPartyClick = onPartyClick,
             partyActive = partyActive,
+            showEpisodeNavigation = showEpisodeNavigation,
+            onPreviousEpisodeClick = onPreviousEpisodeClick,
             onNextEpisodeClick = onNextEpisodeClick,
             onTogglePlayback = onTogglePlayback,
             onSeekBack = onSeekBack,
@@ -305,6 +308,7 @@ internal fun PlayerControlsShell(
                         snapshot = playbackSnapshot,
                         metrics = metrics,
                         compactPortraitLayout = compactPortraitLayout,
+                        showEpisodeNavigation = showEpisodeNavigation,
                         onPreviousEpisodeClick = onPreviousEpisodeClick?.let { callback ->
                             {
                                 if (!useLegacyLayout) onInteraction()
@@ -644,6 +648,7 @@ private fun CenterControls(
     snapshot: PlayerPlaybackSnapshot,
     metrics: PlayerLayoutMetrics,
     compactPortraitLayout: Boolean = false,
+    showEpisodeNavigation: Boolean = false,
     onPreviousEpisodeClick: (() -> Unit)? = null,
     onNextEpisodeClick: (() -> Unit)? = null,
     onSeekBack: () -> Unit,
@@ -659,19 +664,21 @@ private fun CenterControls(
     val sidePad = if (compactPortraitLayout) 8.dp else 10.dp
     val playIconSize = if (compactPortraitLayout) 24.dp else 28.dp
     val playPad = if (compactPortraitLayout) 10.dp else 12.dp
+    val showSkipButtons = showEpisodeNavigation || onPreviousEpisodeClick != null || onNextEpisodeClick != null
 
     Row(
         modifier = modifier,
         horizontalArrangement = Arrangement.Center,
         verticalAlignment = Alignment.CenterVertically,
     ) {
-        if (onPreviousEpisodeClick != null) {
+        if (showSkipButtons) {
             SideControlButton(
                 icon = Icons.Rounded.SkipPrevious,
                 contentDescription = "Previous episode",
                 iconSize = skipIconSize,
                 buttonPadding = skipPad,
-                onClick = onPreviousEpisodeClick,
+                enabled = onPreviousEpisodeClick != null,
+                onClick = { onPreviousEpisodeClick?.invoke() },
             )
             Spacer(Modifier.size(outerGap))
         }
@@ -698,14 +705,15 @@ private fun CenterControls(
             buttonPadding = sidePad,
             onClick = onSeekForward,
         )
-        if (onNextEpisodeClick != null) {
+        if (showSkipButtons) {
             Spacer(Modifier.size(outerGap))
             SideControlButton(
                 icon = Icons.Rounded.SkipNext,
                 contentDescription = stringResource(Res.string.player_next_episode),
                 iconSize = skipIconSize,
                 buttonPadding = skipPad,
-                onClick = onNextEpisodeClick,
+                enabled = onNextEpisodeClick != null,
+                onClick = { onNextEpisodeClick?.invoke() },
             )
         }
     }
@@ -717,21 +725,25 @@ private fun SideControlButton(
     contentDescription: String,
     iconSize: androidx.compose.ui.unit.Dp,
     buttonPadding: androidx.compose.ui.unit.Dp,
+    enabled: Boolean = true,
     onClick: () -> Unit,
 ) {
+    val backgroundAlpha = if (enabled) 0.40f else 0.22f
+    val borderAlpha = if (enabled) 0.16f else 0.08f
+    val tint = if (enabled) Color.White else Color.White.copy(alpha = 0.34f)
     Box(
         modifier = Modifier
             .clip(CircleShape)
-            .background(Color.Black.copy(alpha = 0.40f))
-            .border(0.75.dp, Color.White.copy(alpha = 0.16f), CircleShape)
-            .clickable(onClick = onClick)
+            .background(Color.Black.copy(alpha = backgroundAlpha))
+            .border(0.75.dp, Color.White.copy(alpha = borderAlpha), CircleShape)
+            .clickable(enabled = enabled, onClick = onClick)
             .padding(buttonPadding),
         contentAlignment = Alignment.Center,
     ) {
         Icon(
             imageVector = icon,
             contentDescription = contentDescription,
-            tint = Color.White,
+            tint = tint,
             modifier = Modifier.size(iconSize),
         )
     }

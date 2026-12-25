@@ -225,12 +225,13 @@ internal fun LazyListScope.discoverBrowseContent(
     }
 }
 
-/** AniList search results for the Anime section. */
+/** AniList search results for the Anime / Manga section. */
 internal fun LazyListScope.discoverAnimeSearchContent(
     state: DiscoverBrowseState,
     columns: Int,
     sectionPadding: Dp,
     onPosterClick: ((MetaPreview) -> Unit)?,
+    onOpenContentFilterSetting: (() -> Unit)? = null,
 ) {
     if (state.animeSearching && state.animeResults.isEmpty()) {
         item(key = "anime_search_loading") {
@@ -238,13 +239,46 @@ internal fun LazyListScope.discoverAnimeSearchContent(
         }
         return
     }
+    if (state.hiddenAdultMatches) {
+        item(key = "anime_search_hidden_adult_notice") {
+            val colors = MaterialTheme.nuvio.colors
+            Column(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .padding(horizontal = sectionPadding, vertical = 12.dp)
+                    .clip(androidx.compose.foundation.shape.RoundedCornerShape(16.dp))
+                    .background(colors.surfaceCard)
+                    .padding(horizontal = 16.dp, vertical = 14.dp),
+                horizontalAlignment = Alignment.CenterHorizontally,
+                verticalArrangement = Arrangement.spacedBy(8.dp),
+            ) {
+                Text(
+                    text = "Some matching titles are hidden. Try turning off the Hide adult content setting.",
+                    color = colors.textSecondary,
+                    style = MaterialTheme.typography.bodyMedium,
+                    textAlign = TextAlign.Center,
+                )
+                if (onOpenContentFilterSetting != null) {
+                    TextButton(onClick = onOpenContentFilterSetting) {
+                        Text(
+                            text = "Open Hide adult content setting",
+                            color = colors.accent,
+                            fontWeight = FontWeight.Bold,
+                        )
+                    }
+                }
+            }
+        }
+    }
     if (state.animeResults.isEmpty()) {
-        item(key = "anime_search_empty") {
-            Text(
-                stringResource(Res.string.taste_no_results),
-                color = MaterialTheme.nuvio.colors.textMuted,
-                modifier = Modifier.fillMaxWidth().padding(28.dp),
-            )
+        if (!state.hiddenAdultMatches) {
+            item(key = "anime_search_empty") {
+                Text(
+                    stringResource(Res.string.taste_no_results),
+                    color = MaterialTheme.nuvio.colors.textMuted,
+                    modifier = Modifier.fillMaxWidth().padding(28.dp),
+                )
+            }
         }
         return
     }
@@ -255,6 +289,11 @@ internal fun LazyListScope.discoverAnimeSearchContent(
         sectionPadding = sectionPadding,
         onPosterClick = onPosterClick,
     )
+    if (state.animeLoadingMore) {
+        item(key = "anime_search_loading_more") {
+            Box(Modifier.fillMaxWidth().padding(20.dp), contentAlignment = Alignment.Center) { NuvioLoadingIndicator() }
+        }
+    }
 }
 
 private fun LazyListScope.discoverPosterGrid(

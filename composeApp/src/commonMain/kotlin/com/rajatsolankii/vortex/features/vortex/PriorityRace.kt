@@ -39,11 +39,14 @@ internal suspend fun <T : Any> raceInPriorityOrder(
                     if (value != null) results.trySend(value) else failures.trySend(Unit)
                 }
                 if (index < candidates.lastIndex) {
-                    // Wait the stagger, but start the next one early if all running attempts failed.
-                    withTimeoutOrNull(if (index == 0) leadHeadStartMs else staggerMs) {
-                        while (running > 0) {
-                            failures.receive()
-                            running--
+                    val waitMs = if (index == 0) leadHeadStartMs else staggerMs
+                    if (waitMs > 0L) {
+                        // Wait the stagger, but start the next one early if all running attempts failed.
+                        withTimeoutOrNull(waitMs) {
+                            while (running > 0) {
+                                failures.receive()
+                                running--
+                            }
                         }
                     }
                 }
