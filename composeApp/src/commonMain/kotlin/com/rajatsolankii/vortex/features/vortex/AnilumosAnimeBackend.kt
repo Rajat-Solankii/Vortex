@@ -61,9 +61,9 @@ object AnilumosAnimeBackend {
     private const val META_CACHE_TTL_MS = 30 * 60_000L
     private const val NETWORK_TIMEOUT_MS = 6_000L
     private const val ANIPM_TIMEOUT_MS = 4_500L
-    private const val ANIME_SOURCE_STAGGER_MS = 1_200L
-    // Longest the first source gets on its own before the others join (they join at once if it fails).
-    private const val PRIMARY_SOURCE_HEAD_START_MS = 10_000L
+    private const val ANIME_SOURCE_STAGGER_MS = 900L
+    // Head start for the sticky / lead source before the optimizer-ranked runners join.
+    private const val PRIMARY_SOURCE_HEAD_START_MS = 4_500L
     private const val ANICHAN_SESSION_TTL_MS = 90 * 60_000L
 
     private const val CHROME_MOBILE_UA =
@@ -196,13 +196,8 @@ object AnilumosAnimeBackend {
 
     fun displayNameForStreamUrl(url: String?): String? {
         val spec = parseStreamUrl(url) ?: return null
-        return when (spec.provider) {
-            "anipm" -> if (spec.audio == "dub") "Vortex Anime Server 3" else "Vortex Anime Server 2"
-            "anichan" -> if (spec.audio == "dub") "Vortex Anime Server 5" else "Vortex Anime Server 4"
-            "animeheaven" -> "Vortex Anime Server 6"
-            "vortex2" -> "Vortex Anime Server 1 · Multi-Language"
-            else -> "Vortex Anime Server 2"
-        }
+        return AnilumosServerRegistry.displayNameFor(spec.provider, spec.audio)
+            ?: "Vortex Anime Server 2"
     }
 
     fun cachedMalId(anilistId: Int): Int? = synchronized(lock) { metaSummaryCache[anilistId]?.malId }
@@ -239,95 +234,31 @@ object AnilumosAnimeBackend {
         skipWindowsByKey["$anilistId:$episode"]
     }
 
-    fun cachedBestStream(anilistId: Int, episode: Int = 1): VortexExtractedMedia? {
-        val candidates = listOf(
-            autoStreamUrl(anilistId, episode),
-            "anilumos://vortex2/$anilistId/$episode/multi",
-            "anilumos://anipm/$anilistId/$episode/sub",
-            "anilumos://anichan/$anilistId/$episode/sub",
-            "anilumos://animeheaven/$anilistId/$episode/sub",
-            "anilumos://anipm/$anilistId/$episode/dub",
-            "anilumos://anichan/$anilistId/$episode/dub",
-        )
-        return candidates.firstNotNullOfOrNull(::cachedStream)
-    }
+    fun cachedBestStream(anilistId: Int, episode: Int = 1): VortexExtractedMedia? =
+        AnilumosServerRegistry.ALL
+            .asSequence()
+            .filter { it.isAutoEligible }
+            .map { it.descriptorUrl(anilistId, episode) }
+            .let { sequenceOf(autoStreamUrl(anilistId, episode)) + it }
+            .firstNotNullOfOrNull(::cachedStream)
 
     fun instantStreamsFor(anilistId: Int, episode: Int = 1): List<com.rajatsolankii.vortex.features.streams.StreamItem> {
         val ep = episode.coerceAtLeast(1)
-        return listOf(
+        return AnilumosServerRegistry.ALL.map { server ->
+            val url = server.descriptorUrl(anilistId, ep)
             com.rajatsolankii.vortex.features.streams.StreamItem(
-                name = "Vortex Anime Server 1 · Multi-Language",
-                title = "Vortex Anime Server 1 · Multi-Language",
-                description = "Vortex movie Server 2 · Multi-language audio HLS",
-                url = "anilumos://vortex2/$anilistId/$ep/multi",
-                addonName = "Vortex Anime Server 1 · Multi-Language",
+                name = server.displayName,
+                title = server.displayName,
+                description = server.description,
+                url = url,
+                addonName = server.displayName,
                 addonId = VortexBuiltinAddon.ADDON_ID,
-                streamType = "hls",
+                streamType = server.streamType,
                 behaviorHints = com.rajatsolankii.vortex.features.streams.StreamBehaviorHints(
-                    bingeGroup = "anilumos-vortex2-multi",
+                    bingeGroup = "anilumos-${server.provider}-${server.audio}",
                 ),
-            ),
-            com.rajatsolankii.vortex.features.streams.StreamItem(
-                name = "Vortex Anime Server 2",
-                title = "Vortex Anime Server 2",
-                description = "AniPm Settlar · Subtitled HLS + WebVTT subtitles & OP/ED skip",
-                url = "anilumos://anipm/$anilistId/$ep/sub",
-                addonName = "Vortex Anime Server 2",
-                addonId = VortexBuiltinAddon.ADDON_ID,
-                streamType = "hls",
-                behaviorHints = com.rajatsolankii.vortex.features.streams.StreamBehaviorHints(
-                    bingeGroup = "anilumos-anipm-sub",
-                ),
-            ),
-            com.rajatsolankii.vortex.features.streams.StreamItem(
-                name = "Vortex Anime Server 3",
-                title = "Vortex Anime Server 3",
-                description = "AniPm Settlar · English Dubbed HLS",
-                url = "anilumos://anipm/$anilistId/$ep/dub",
-                addonName = "Vortex Anime Server 3",
-                addonId = VortexBuiltinAddon.ADDON_ID,
-                streamType = "hls",
-                behaviorHints = com.rajatsolankii.vortex.features.streams.StreamBehaviorHints(
-                    bingeGroup = "anilumos-anipm-dub",
-                ),
-            ),
-            com.rajatsolankii.vortex.features.streams.StreamItem(
-                name = "Vortex Anime Server 4",
-                title = "Vortex Anime Server 4",
-                description = "AniChan CDN · Subtitled 1080p HLS + WebVTT",
-                url = "anilumos://anichan/$anilistId/$ep/sub",
-                addonName = "Vortex Anime Server 4",
-                addonId = VortexBuiltinAddon.ADDON_ID,
-                streamType = "hls",
-                behaviorHints = com.rajatsolankii.vortex.features.streams.StreamBehaviorHints(
-                    bingeGroup = "anilumos-anichan-sub",
-                ),
-            ),
-            com.rajatsolankii.vortex.features.streams.StreamItem(
-                name = "Vortex Anime Server 5",
-                title = "Vortex Anime Server 5",
-                description = "AniChan CDN · English Dubbed HLS + WebVTT",
-                url = "anilumos://anichan/$anilistId/$ep/dub",
-                addonName = "Vortex Anime Server 5",
-                addonId = VortexBuiltinAddon.ADDON_ID,
-                streamType = "hls",
-                behaviorHints = com.rajatsolankii.vortex.features.streams.StreamBehaviorHints(
-                    bingeGroup = "anilumos-anichan-dub",
-                ),
-            ),
-            com.rajatsolankii.vortex.features.streams.StreamItem(
-                name = "Vortex Anime Server 6",
-                title = "Vortex Anime Server 6",
-                description = "AnimeHeaven · Subtitled HD Direct MP4",
-                url = "anilumos://animeheaven/$anilistId/$ep/sub",
-                addonName = "Vortex Anime Server 6",
-                addonId = VortexBuiltinAddon.ADDON_ID,
-                streamType = "mp4",
-                behaviorHints = com.rajatsolankii.vortex.features.streams.StreamBehaviorHints(
-                    bingeGroup = "anilumos-animeheaven-sub",
-                ),
-            ),
-        )
+            )
+        }
     }
 
     fun cachedStream(url: String): VortexExtractedMedia? = synchronized(lock) {
@@ -367,7 +298,9 @@ object AnilumosAnimeBackend {
         }
         val perPage = 25
         val page = (skip.coerceAtLeast(0) / perPage) + 1
-        val normalizedGenre = genre?.trim()?.takeIf { it.isNotEmpty() && !it.equals("All", ignoreCase = true) }
+        val normalizedGenre = genre?.trim()
+            ?.takeIf { it.isNotEmpty() && !it.equals("All", ignoreCase = true) }
+            ?.let { raw -> GENRES.firstOrNull { it.equals(raw, ignoreCase = true) } ?: raw }
 
         val sortList = when {
             trimmedSearch.isNotBlank() -> listOf("SEARCH_MATCH")
@@ -441,7 +374,8 @@ object AnilumosAnimeBackend {
         val root = postAniList(gql, variables) ?: error("AniList unavailable for $catalogId")
         val rawItems = root.obj("data")?.obj("Page")?.array("media").orEmpty()
             .mapNotNull { it as? JsonObject }
-        val items = deduplicateAnimeCatalogEntries(rawItems)
+        val deduped = deduplicateAnimeCatalogEntries(rawItems)
+        val items = if (normalizedGenre != null) prioritizePrimaryGenre(deduped, normalizedGenre) else deduped
 
         buildJsonObject {
             putJsonArray("metas") {
@@ -450,6 +384,18 @@ object AnilumosAnimeBackend {
                     rememberAniListSummary(item)
                     add(aniListToPreviewJson(item, id))
                 }
+            }
+        }
+    }
+
+    internal fun prioritizePrimaryGenre(items: List<JsonObject>, wantedGenre: String): List<JsonObject> {
+        if (items.size <= 1) return items
+        return items.sortedBy { item ->
+            val genres = item.array("genres").mapNotNull { (it as? JsonPrimitive)?.contentOrNull }
+            when {
+                genres.firstOrNull().equals(wantedGenre, ignoreCase = true) -> 0
+                genres.take(2).any { it.equals(wantedGenre, ignoreCase = true) } -> 1
+                else -> 2
             }
         }
     }
@@ -531,13 +477,13 @@ object AnilumosAnimeBackend {
         return orderedGroups.mapNotNull { itemByGroup[it] }
     }
 
-    private fun aniListToPreviewJson(item: JsonObject, anilistId: Int): JsonObject = buildJsonObject {
+    internal fun aniListToPreviewJson(item: JsonObject, anilistId: Int): JsonObject = buildJsonObject {
         val format = item.str("format")?.uppercase()
         val episodes = item.int("episodes")
         val stremioType = if (format == "MOVIE" && (episodes == null || episodes <= 1)) "movie" else "series"
         val title = preferredAniListTitle(item.obj("title")) ?: "Anime #$anilistId"
         val cover = item.obj("coverImage")
-        val poster = cover?.str("extraLarge") ?: cover?.str("large")
+        val poster = cover?.str("large") ?: cover?.str("extraLarge")
         val background = item.str("bannerImage") ?: poster
         val desc = cleanSynopsis(item.str("description"))
         val startDate = item.obj("startDate")
@@ -601,7 +547,7 @@ object AnilumosAnimeBackend {
         val title = preferredAniListTitle(titlesObj) ?: "Anime #$anilistId"
         val konohaImages = konohaIndex?.obj("images")
         val cover = media.obj("coverImage")
-        val poster = cover?.str("extraLarge") ?: cover?.str("large") ?: konohaImages?.str("poster")
+        val poster = cover?.str("large") ?: cover?.str("extraLarge") ?: konohaImages?.str("poster")
         val trailer = media.obj("trailer")
         val background = konohaImages?.str("banner")
             ?: media.str("bannerImage")
@@ -678,6 +624,16 @@ object AnilumosAnimeBackend {
                 putJsonArray("director") { studios.take(3).forEach(::add) }
             }
             put("country", "Japan")
+
+            val nowSec = com.rajatsolankii.vortex.core.time.CalendarMath.nowMillis() / 1000L
+            val nextAiring = selectNextAiringEpisode(media, seasonEntries, nowSec)
+            if (nextAiring != null) {
+                putJsonObject("nextAiringEpisode") {
+                    put("episode", nextAiring.first)
+                    put("airingAt", nextAiring.second)
+                    nextAiring.third?.let { put("season", it) }
+                }
+            }
 
             val seasonPosters = seasonEntries.mapNotNull { entry ->
                 entry.poster?.let { entry.seasonNumber to it }
@@ -821,47 +777,20 @@ object AnilumosAnimeBackend {
 
         buildJsonObject {
             putJsonArray("streams") {
-                addJsonObject {
-                    put("name", "Vortex Anime Server 1 · Multi-Language")
-                    put("title", "Vortex Anime Server 1 · Multi-Language")
-                    put("description", "Vortex movie Server 2 · Multi-language audio HLS")
-                    put("url", "anilumos://vortex2/$anilistId/$episode/multi")
-                    putJsonObject("behaviorHints") { put("bingeGroup", "anilumos-vortex2-multi") }
-                }
-                addJsonObject {
-                    put("name", "Vortex Anime Server 2")
-                    put("title", "Vortex Anime Server 2")
-                    put("description", "AniPm Settlar · Subtitled HLS + WebVTT subtitles & OP/ED skip")
-                    put("url", "anilumos://anipm/$anilistId/$episode/sub")
-                    putJsonObject("behaviorHints") { put("bingeGroup", "anilumos-anipm-sub") }
-                }
-                addJsonObject {
-                    put("name", "Vortex Anime Server 3")
-                    put("title", "Vortex Anime Server 3")
-                    put("description", "AniPm Settlar · $dubNote")
-                    put("url", "anilumos://anipm/$anilistId/$episode/dub")
-                    putJsonObject("behaviorHints") { put("bingeGroup", "anilumos-anipm-dub") }
-                }
-                addJsonObject {
-                    put("name", "Vortex Anime Server 4")
-                    put("title", "Vortex Anime Server 4")
-                    put("description", "AniChan CDN · Subtitled 1080p HLS + WebVTT")
-                    put("url", "anilumos://anichan/$anilistId/$episode/sub")
-                    putJsonObject("behaviorHints") { put("bingeGroup", "anilumos-anichan-sub") }
-                }
-                addJsonObject {
-                    put("name", "Vortex Anime Server 5")
-                    put("title", "Vortex Anime Server 5")
-                    put("description", "AniChan CDN · $dubNote + WebVTT")
-                    put("url", "anilumos://anichan/$anilistId/$episode/dub")
-                    putJsonObject("behaviorHints") { put("bingeGroup", "anilumos-anichan-dub") }
-                }
-                addJsonObject {
-                    put("name", "Vortex Anime Server 6")
-                    put("title", "Vortex Anime Server 6")
-                    put("description", "AnimeHeaven · Direct progressive HD MP4")
-                    put("url", "anilumos://animeheaven/$anilistId/$episode/sub")
-                    putJsonObject("behaviorHints") { put("bingeGroup", "anilumos-animeheaven-sub") }
+                AnilumosServerRegistry.ALL.forEach { server ->
+                    val desc = if (server.audio == "dub" && (server.provider == "anipm" || server.provider == "anichan")) {
+                        val base = if (server.provider == "anipm") "Ani.pm Settlar" else "AniChan CDN"
+                        "$base · $dubNote"
+                    } else {
+                        server.description
+                    }
+                    addJsonObject {
+                        put("name", server.displayName)
+                        put("title", server.displayName)
+                        put("description", desc)
+                        put("url", server.descriptorUrl(anilistId, episode))
+                        putJsonObject("behaviorHints") { put("bingeGroup", "anilumos-${server.provider}-${server.audio}") }
+                    }
                 }
             }
         }
@@ -873,24 +802,19 @@ object AnilumosAnimeBackend {
         failedUrls: Set<String> = emptySet(),
         preferDub: Boolean = false,
     ): VortexExtractedMedia? {
-        val candidates = buildList {
-            // Server 1 · Multi-Language is the default: it carries several audio tracks, dub included.
-            add("anilumos://vortex2/$anilistId/$episode/multi")
-            if (preferDub) {
-                add("anilumos://anipm/$anilistId/$episode/dub")
-                add("anilumos://anichan/$anilistId/$episode/dub")
-            }
-            add("anilumos://anipm/$anilistId/$episode/sub")
-            add("anilumos://anichan/$anilistId/$episode/sub")
-            add("anilumos://animeheaven/$anilistId/$episode/sub")
-            if (!preferDub) {
-                add("anilumos://anipm/$anilistId/$episode/dub")
-                add("anilumos://anichan/$anilistId/$episode/dub")
-            }
-        }.filterNot { it in failedUrls }
+        // Optimizer skips language-locked servers (Spanish/Hindi) and cooling/broken providers,
+        // and ranks healthy fast servers ahead of slow ones using real per-session latency EMAs.
+        val rankedDefs = AnimeProviderOptimizer.rankForAutoRace(
+            candidates = AnilumosServerRegistry.ALL,
+            anilistId = anilistId,
+            episode = episode,
+            preferDub = preferDub,
+        )
+        val candidates = rankedDefs
+            .map { it.descriptorUrl(anilistId, episode) }
+            .filterNot { it in failedUrls }
 
-        // The source that played this show's previous episode goes first; the others only start
-        // if it fails or stalls, so a show keeps playing on the same server.
+        // The source that played this show's previous episode goes first so a series stays consistent.
         val sticky = synchronized(lock) { stickySourceByAnime[anilistId] }
             ?.let { source -> "anilumos://${source.substringBefore('/')}/$anilistId/$episode/${source.substringAfter('/')}" }
             ?.takeIf { it in candidates }
@@ -899,13 +823,11 @@ object AnilumosAnimeBackend {
         // Cached result for any candidate starts instantly, best priority first.
         ordered.firstNotNullOfOrNull { url -> cachedStream(url)?.also { rememberStickySource(anilistId, url) } }
             ?.let { return it }
-        // Staggered race: sources start in priority order a moment apart (or at once when the
-        // earlier ones already failed), so one slow source never holds up the others.
+
+        // Cap the auto-race fan-out so we never waste bandwidth across 20+ servers simultaneously.
+        val racePool = ordered.take(10)
         var winnerUrl: String? = null
-        // The first source (the show's previous source, else Server 1 · Multi-Language) gets the field
-        // to itself: the others only start once it fails, or after a safety timeout.
-        val leadHeadStart = PRIMARY_SOURCE_HEAD_START_MS
-        val media = raceInPriorityOrder(ordered, ANIME_SOURCE_STAGGER_MS, leadHeadStart) { url ->
+        val media = raceInPriorityOrder(racePool, ANIME_SOURCE_STAGGER_MS, PRIMARY_SOURCE_HEAD_START_MS) { url ->
             extractUrl(url)?.also { if (winnerUrl == null) winnerUrl = url }
         }
         winnerUrl?.let { rememberStickySource(anilistId, it) }
@@ -923,17 +845,14 @@ object AnilumosAnimeBackend {
 
     fun fallbackCandidatesFor(url: String?): List<String> {
         val spec = parseStreamUrl(url) ?: return emptyList()
-        val id = spec.anilistId
-        val ep = spec.episode
-        val all = listOf(
-            "anilumos://vortex2/$id/$ep/multi",
-            "anilumos://anipm/$id/$ep/sub",
-            "anilumos://anichan/$id/$ep/sub",
-            "anilumos://animeheaven/$id/$ep/sub",
-            "anilumos://anipm/$id/$ep/dub",
-            "anilumos://anichan/$id/$ep/dub",
+        return AnimeProviderOptimizer.rankForAutoRace(
+            candidates = AnilumosServerRegistry.ALL,
+            anilistId = spec.anilistId,
+            episode = spec.episode,
+            preferDub = spec.audio == "dub",
         )
-        return all.filterNot { it.equals(url, ignoreCase = true) }
+            .map { it.descriptorUrl(spec.anilistId, spec.episode) }
+            .filterNot { it.equals(url, ignoreCase = true) }
     }
 
     suspend fun extractUrl(url: String): VortexExtractedMedia? = withContext(Dispatchers.Default) {
@@ -947,13 +866,30 @@ object AnilumosAnimeBackend {
         }
         cachedStream(url)?.let { return@withContext it }
 
-        val extracted = when (spec.provider) {
-            "anipm" -> resolveAniPm(spec.anilistId, spec.episode, spec.audio, url)
-            "anichan" -> resolveAniChan(spec.anilistId, spec.episode, spec.audio, url)
-            "animeheaven" -> resolveAnimeHeaven(spec.anilistId, spec.episode, url)
-            "vortex2" -> resolveVortexServer2(spec.anilistId, spec.episode)
-            else -> null
+        val started = clock.markNow()
+        val extracted = try {
+            when (spec.provider) {
+                "anipm" -> resolveAniPm(spec.anilistId, spec.episode, spec.audio, url)
+                "anichan" -> resolveAniChan(spec.anilistId, spec.episode, spec.audio, url)
+                "animeheaven" -> resolveAnimeHeaven(spec.anilistId, spec.episode, url)
+                "vortex2" -> resolveVortexServer2(spec.anilistId, spec.episode)
+                else -> AnilumosHttpProviders.resolve(spec, url)
+            }
+        } catch (cancelled: CancellationException) {
+            // Cancelled race losers must never be penalized as failed servers.
+            throw cancelled
+        } catch (_: Throwable) {
+            null
         }
+        val elapsedMs = started.elapsedNow().inWholeMilliseconds
+        AnimeProviderOptimizer.recordOutcome(
+            provider = spec.provider,
+            anilistId = spec.anilistId,
+            episode = spec.episode,
+            audio = spec.audio,
+            succeeded = extracted != null,
+            durationMs = elapsedMs,
+        )
         if (extracted != null) {
             rememberStream(url, extracted)
         }
@@ -1258,7 +1194,9 @@ object AnilumosAnimeBackend {
             ),
         ) ?: return@withTimeoutOrNull null
 
-        val videoUrl = parseAnimeHeavenVideoUrls(gateHtml, epEntry.gateKey).firstOrNull()
+        val videoCandidates = parseAnimeHeavenVideoUrls(gateHtml, epEntry.gateKey)
+        val videoUrl = videoCandidates.firstOrNull { !it.contains("&error", ignoreCase = true) }
+            ?: videoCandidates.firstOrNull()
             ?: return@withTimeoutOrNull null
 
         log.i { "AnimeHeaven resolved anilist:$anilistId ep=$episode: direct mp4" }
@@ -1275,7 +1213,7 @@ object AnilumosAnimeBackend {
 
     // ---- Metadata Sources (AniList + Konoha CDN + AniZip) -------------------------------
 
-    private suspend fun resolveTitleCandidates(anilistId: Int): List<String> {
+    internal suspend fun resolveTitleCandidates(anilistId: Int): List<String> {
         synchronized(lock) { metaSummaryCache[anilistId]?.titles }?.takeIf { it.isNotEmpty() }?.let { return it }
         val konoha = fetchKonohaIndex(anilistId)
         val ani = if (konoha == null) fetchAniListDetail(anilistId) else null
@@ -1301,7 +1239,8 @@ object AnilumosAnimeBackend {
     // AniList throttles bursts (Home alone asks for eight rows at once), so calls are spaced out
     // and a rate-limited call waits and retries instead of coming back empty.
     private val aniListGate = kotlinx.coroutines.sync.Semaphore(2)
-    private const val ANILIST_MAX_RETRIES = 2
+    private const val ANILIST_MAX_RETRIES = 3
+    private const val ANILIST_TIMEOUT_MS = 10_000L
 
     internal suspend fun postAniList(query: String, variables: JsonObject): JsonObject? {
         repeat(ANILIST_MAX_RETRIES + 1) { attempt ->
@@ -1327,7 +1266,7 @@ object AnilumosAnimeBackend {
             put("variables", variables)
         }.toString()
         val resp = runCatching {
-            withTimeoutOrNull(NETWORK_TIMEOUT_MS) {
+            withTimeoutOrNull(ANILIST_TIMEOUT_MS) {
                 httpRequestRaw(
                     method = "POST",
                     url = ANILIST_ENDPOINT,
@@ -1346,7 +1285,7 @@ object AnilumosAnimeBackend {
             val retryAfterSec = resp.headers.entries
                 .firstOrNull { it.key.equals("Retry-After", ignoreCase = true) }
                 ?.value?.trim()?.toLongOrNull()
-            return AniListOutcome.RateLimited(((retryAfterSec ?: 2L) * 1000L).coerceIn(1_000L, 4_000L))
+            return AniListOutcome.RateLimited(((retryAfterSec ?: 2L) * 1000L).coerceIn(1_000L, 6_000L))
         }
         if (resp.status !in 200..299 || resp.body.isBlank()) return AniListOutcome.Failed
         val parsed = runCatching { json.parseToJsonElement(resp.body) as? JsonObject }.getOrNull()
@@ -1485,7 +1424,7 @@ object AnilumosAnimeBackend {
                         else -> 12
                     }
                     val cover = sMedia.obj("coverImage")
-                    val sPoster = cover?.str("extraLarge") ?: cover?.str("large")
+                    val sPoster = cover?.str("large") ?: cover?.str("extraLarge")
                     SeasonEntryData(
                         anilistId = sId,
                         seasonNumber = sNum,
@@ -1725,7 +1664,7 @@ object AnilumosAnimeBackend {
         return map
     }
 
-    private fun rememberAniListSummary(media: JsonObject, konohaIndex: JsonObject? = null) {
+    internal fun rememberAniListSummary(media: JsonObject, konohaIndex: JsonObject? = null) {
         val id = media.int("id") ?: return
         val titlesObj = media.obj("title") ?: konohaIndex?.obj("titles")
         val titles = listOfNotNull(
@@ -1966,11 +1905,58 @@ object AnilumosAnimeBackend {
         return "${tenths / 10}.${tenths % 10}"
     }
 
+    internal suspend fun resolveMalId(anilistId: Int): Int? {
+        cachedMalId(anilistId)?.let { return it }
+        val konoha = fetchKonohaIndex(anilistId)
+        konoha?.obj("ids")?.int("mal")?.takeIf { it > 0 }?.let { return it }
+        val ani = fetchAniListDetail(anilistId)
+        ani?.let { rememberAniListSummary(it, konoha) }
+        return ani?.int("idMal")?.takeIf { it > 0 }
+    }
+
+    internal fun rememberSkipWindow(anilistId: Int, episode: Int, window: AnilumosSkipWindow) {
+        if ((window.introEnd ?: 0.0) <= (window.introStart ?: 0.0) &&
+            (window.outroEnd ?: 0.0) <= (window.outroStart ?: 0.0)
+        ) return
+        synchronized(lock) {
+            if (skipWindowsByKey.size >= 64) {
+                skipWindowsByKey.entries.firstOrNull()?.key?.let(skipWindowsByKey::remove)
+            }
+            skipWindowsByKey["$anilistId:$episode"] = window
+        }
+    }
+
+    private fun selectNextAiringEpisode(
+        anchorMedia: JsonObject,
+        seasonEntries: List<SeasonEntryData>,
+        nowEpochSeconds: Long,
+    ): Triple<Int, Long, Int?>? {
+        val candidates = buildList {
+            anchorMedia.obj("nextAiringEpisode")?.let { obj ->
+                val ep = obj.int("episode")?.takeIf { it > 0 }
+                val at = obj.lng("airingAt")?.takeIf { it > nowEpochSeconds - 3_600L }
+                val seasonNum = seasonEntries.firstOrNull { it.anilistId == anchorMedia.int("id") }?.seasonNumber
+                if (ep != null && at != null) add(Triple(ep, at, seasonNum))
+            }
+            seasonEntries.forEach { entry ->
+                entry.media.obj("nextAiringEpisode")?.let { obj ->
+                    val ep = obj.int("episode")?.takeIf { it > 0 }
+                    val at = obj.lng("airingAt")?.takeIf { it > nowEpochSeconds - 3_600L }
+                    if (ep != null && at != null) add(Triple(ep, at, entry.seasonNumber))
+                }
+            }
+        }
+        return candidates.minByOrNull { it.second }
+    }
+
     private fun JsonObject.str(name: String): String? =
         (this[name] as? JsonPrimitive)?.contentOrNull
 
     private fun JsonObject.int(name: String): Int? =
         (this[name] as? JsonPrimitive)?.intOrNull
+
+    private fun JsonObject.lng(name: String): Long? =
+        (this[name] as? JsonPrimitive)?.contentOrNull?.toLongOrNull()
 
     private fun JsonObject.dbl(name: String): Double? =
         (this[name] as? JsonPrimitive)?.doubleOrNull

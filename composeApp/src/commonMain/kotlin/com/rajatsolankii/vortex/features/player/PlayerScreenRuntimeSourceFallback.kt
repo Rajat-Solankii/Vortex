@@ -375,6 +375,7 @@ internal fun PlayerScreenRuntime.nextBackupServerCandidate(allServers: List<Stre
 }
 
 internal fun PlayerScreenRuntime.resolveWebFallbackEmbedUrl(): String? {
+    if (isLocalPlaybackUrl(activeSourceUrl)) return null
     activeVortexEmbedUrl?.takeIf { VortexServers.isEmbedUrl(it) }?.let { return it }
     activeStream?.externalUrl?.takeIf { VortexServers.isEmbedUrl(it) }?.let { return it }
     activeSourceUrl.takeIf { VortexServers.isEmbedUrl(it) }?.let { return it }
@@ -436,6 +437,7 @@ internal fun PlayerScreenRuntime.retryCurrentServerExtraction() {
  * extraction cannot recover.
  */
 internal fun PlayerScreenRuntime.tryFallbackToNextVortexServerAfterError(message: String?): Boolean {
+    if (isLocalPlaybackUrl(activeSourceUrl)) return false
     val embedUrl = activeVortexEmbedUrl
         ?: activeStream?.externalUrl?.takeIf { VortexMediaExtractor.isResolvableUrl(it) }
         ?: return false
@@ -535,6 +537,7 @@ internal fun PlayerScreenRuntime.tryFallbackToNextVortexServerAfterError(message
  * Returns `true` when a fallback was started and the error must not be shown yet.
  */
 internal fun PlayerScreenRuntime.tryFallbackToNextSourceAfterError(message: String?): Boolean {
+    if (isLocalPlaybackUrl(activeSourceUrl)) return false
     if (sourceFallbackJob?.isActive == true) return true
     val settings = playerSettingsUiState
     if (!settings.streamAutoPlayFallbackActive) return false

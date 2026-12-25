@@ -83,4 +83,5 @@ internal fun useVodCacheForSource(
     youtubeChunked: Boolean,
     adaptive: Boolean,
     loopback: Boolean,
-): Boolean = vodCacheEnabled && !youtubeChunked && !adaptive && !loopback
+    localFile: Boolean = false,
+): Boolean = vodCacheEnabled && !youtubeChunked && !adaptive && !loopback && !localFile

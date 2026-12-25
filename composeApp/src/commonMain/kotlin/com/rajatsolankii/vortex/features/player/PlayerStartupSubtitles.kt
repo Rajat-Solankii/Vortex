@@ -2,6 +2,12 @@ package com.rajatsolankii.vortex.features.player
 
 import com.rajatsolankii.vortex.features.streams.StreamSubtitle
 
+internal fun isLocalPlaybackUrl(url: String?): Boolean {
+    val trimmed = url?.trim()?.takeIf { it.isNotEmpty() } ?: return false
+    val scheme = trimmed.substringBefore(':', missingDelimiterValue = "").lowercase()
+    return scheme == "file" || scheme == "content" || (':' !in trimmed && trimmed.startsWith("/"))
+}
+
 internal fun String.isLocalSubtitleUri(): Boolean {
     val trimmed = trim()
     val scheme = trimmed.substringBefore(':', missingDelimiterValue = "")

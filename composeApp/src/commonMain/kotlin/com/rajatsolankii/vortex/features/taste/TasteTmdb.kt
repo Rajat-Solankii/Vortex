@@ -22,8 +22,9 @@ data class TasteCandidate(
     val name: String,
     val poster: String?,
     val genreIds: List<Int>,
+    val genres: List<String> = emptyList(),
 ) {
-    fun toPick(): TastePick = TastePick(tmdbId, type, name, poster, genreIds)
+    fun toPick(): TastePick = TastePick(tmdbId, type, name, poster, genreIds, genres)
 }
 
 /** TMDB lookups behind the taste picker and the For You rows. */

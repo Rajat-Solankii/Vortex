@@ -77,12 +77,17 @@ internal fun LazyListScope.tasteSettingsContent(isTablet: Boolean) {
                                 Res.string.taste_settings_summary,
                                 taste.picksOf("movie").size,
                                 taste.picksOf("series").size,
+                                taste.picksOf("anime").size,
                             ),
                         style = MaterialTheme.typography.bodyMedium,
                         color = colors.textSecondary,
                         modifier = Modifier.padding(horizontal = 16.dp),
                     )
-                    listOf("movie" to Res.string.home_tab_movies, "series" to Res.string.home_tab_series).forEach { (type, label) ->
+                    listOf(
+                        "movie" to Res.string.home_tab_movies,
+                        "series" to Res.string.home_tab_series,
+                        "anime" to Res.string.home_tab_anime,
+                    ).forEach { (type, label) ->
                         val picks = taste.picksOf(type)
                         if (picks.isNotEmpty()) {
                             Text(
@@ -96,7 +101,7 @@ internal fun LazyListScope.tasteSettingsContent(isTablet: Boolean) {
                                 contentPadding = PaddingValues(horizontal = 16.dp),
                                 horizontalArrangement = Arrangement.spacedBy(8.dp),
                             ) {
-                                items(picks, key = { it.tmdbId }) { pick -> TastePickThumb(pick) }
+                                items(picks, key = { "${it.type}_${it.tmdbId}" }) { pick -> TastePickThumb(pick) }
                             }
                         }
                     }

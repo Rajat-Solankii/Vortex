@@ -68,8 +68,16 @@ class AnilumosAnimeBackendTest {
                 "Vortex Anime Server 5",
                 "Vortex Anime Server 6",
             ),
-            instant.map { it.name },
+            instant.take(6).map { it.name },
         )
+        assertTrue(instant.any { it.name == "Miruro · Bee (Sub)" })
+        assertTrue(instant.any { it.name == "Miruro · Kiwi (Sub)" })
+        assertTrue(instant.any { it.name == "KickAssAnime (Sub)" })
+        assertTrue(instant.any { it.name == "AnimeOnsen (Sub)" })
+        assertTrue(instant.any { it.name == "AnimeKai (Sub)" })
+        assertTrue(instant.any { it.name == "Zoko (Sub)" })
+        assertTrue(instant.any { it.name == "AnimeAV1 (Español · Sub)" })
+        assertTrue(instant.any { it.name == "AnimeDekho (Hindi)" })
     }
 
     @Test
@@ -171,5 +179,35 @@ class AnilumosAnimeBackendTest {
             ),
             urls,
         )
+    }
+
+    @Test
+    fun prioritizesPrimaryGenreAndDeclaresAllAnimeGenres() = runTest {
+        val manifest = AddonManifestParser.parse(
+            manifestUrl = VortexBuiltinAddon.MANIFEST_URL,
+            payload = VortexBuiltinAddon.respond(VortexBuiltinAddon.MANIFEST_URL),
+        )
+        val popularAnime = manifest.catalogs.first { it.type == "anime" && it.id == "vortex.anime_popular" }
+        val genreOptions = popularAnime.extra.first { it.name == "genre" }.options
+        assertTrue("Action" in genreOptions)
+        assertTrue("Romance" in genreOptions)
+        assertTrue("Slice of Life" in genreOptions)
+        assertTrue("Sci-Fi" in genreOptions)
+        assertEquals("Slice of Life", "Slice%20of%20Life".percentDecode())
+
+        fun item(id: Int, genres: List<String>) = buildJsonObject {
+            put("id", id)
+            put("genres", buildJsonArray { genres.forEach { add(kotlinx.serialization.json.JsonPrimitive(it)) } })
+        }
+
+        val actionFirst = item(1, listOf("Action", "Drama", "Romance"))
+        val secondaryRomance = item(2, listOf("Comedy", "Romance"))
+        val primaryRomance = item(3, listOf("Romance", "Drama"))
+
+        val sorted = AnilumosAnimeBackend.prioritizePrimaryGenre(
+            listOf(actionFirst, secondaryRomance, primaryRomance),
+            "Romance",
+        )
+        assertEquals(listOf(3, 2, 1), sorted.map { it["id"].toString().toInt() })
     }
 }

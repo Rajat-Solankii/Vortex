@@ -5,6 +5,7 @@ import com.rajatsolankii.vortex.core.ui.NativeNavigationTab
 enum class AppScreenTab {
     Home,
     Search,
+    Mood,
     Library,
     Settings,
     ;
@@ -18,6 +19,7 @@ enum class AppScreenTab {
 internal fun AppScreenTab.toNativeNavigationTab(): NativeNavigationTab = when (this) {
     AppScreenTab.Home -> NativeNavigationTab.Home
     AppScreenTab.Search -> NativeNavigationTab.Search
+    AppScreenTab.Mood -> NativeNavigationTab.Search
     AppScreenTab.Library -> NativeNavigationTab.Library
     AppScreenTab.Settings -> NativeNavigationTab.Settings
 }

@@ -217,7 +217,12 @@ object MetaDetailsRepository {
 
         for (manifest in manifests) {
             val result = withTimeoutOrNull(FETCH_TIMEOUT_MS) {
-                tryFetchMeta(manifest, type, metaLookupId)
+                tryFetchMeta(
+                    manifest = manifest,
+                    type = type,
+                    id = metaLookupId,
+                    enrichTmdb = manifest.id != com.rajatsolankii.vortex.features.vortex.VortexBuiltinAddon.ADDON_ID,
+                )
             }
             if (result != null) {
                 if (cacheResult) {

@@ -66,6 +66,7 @@ internal object MetaDetailsParser {
             links = links,
             seasonPosters = meta.seasonPosters(videos),
             videos = videos,
+            nextAiringEpisode = meta.nextAiringEpisode(),
         )
     }
 
@@ -409,6 +410,18 @@ internal object MetaDetailsParser {
         return StreamProxyHeaders(
             request = requestHeaders,
             response = responseHeaders,
+        )
+    }
+
+    private fun JsonObject.nextAiringEpisode(): NextAiringEpisode? {
+        val obj = this["nextAiringEpisode"] as? JsonObject ?: return null
+        val episode = obj.int("episode")?.takeIf { it > 0 } ?: return null
+        val airingAt = obj.long("airingAt")?.takeIf { it > 0L } ?: return null
+        val season = obj.int("season")?.takeIf { it > 0 }
+        return NextAiringEpisode(
+            episode = episode,
+            airingAtEpochSeconds = airingAt,
+            season = season,
         )
     }
 

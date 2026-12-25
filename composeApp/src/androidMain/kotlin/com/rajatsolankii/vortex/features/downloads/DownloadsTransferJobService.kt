@@ -3,6 +3,7 @@ package com.rajatsolankii.vortex.features.downloads
 import android.app.job.JobParameters
 import android.app.job.JobService
 import androidx.annotation.RequiresApi
+import android.net.Network
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.CoroutineStart
 import kotlinx.coroutines.Dispatchers
@@ -16,12 +17,16 @@ import kotlinx.coroutines.launch
 class DownloadsTransferJobService : JobService() {
     private val scope = CoroutineScope(SupervisorJob() + Dispatchers.Main.immediate)
     private val runs = mutableMapOf<String, Job>()
+    private val runNetworks = mutableMapOf<String, Network?>()
 
     override fun onStartJob(params: JobParameters): Boolean = startTransfer(params)
 
     override fun onNetworkChanged(params: JobParameters) {
         val generation = params.extras.getString(AndroidDownloadScheduler.GENERATION) ?: return
-        if (runs[generation]?.isActive == true) startTransfer(params)
+        // Only restart when the assigned network actually switched, not on transient callbacks.
+        if (runs[generation]?.isActive == true && params.network != runNetworks[generation]) {
+            startTransfer(params)
+        }
     }
 
     private fun startTransfer(params: JobParameters): Boolean {
@@ -33,19 +38,28 @@ class DownloadsTransferJobService : JobService() {
         DownloadsLiveStatusPlatform.initialize(this)
         setNotification(params, DownloadsLiveStatusPlatform.notificationId(transfer.item.id),
             DownloadsLiveStatusPlatform.buildNotification(this, transfer.item), JOB_END_NOTIFICATION_POLICY_REMOVE)
+        val assignedNetwork = params.network
         val run = scope.launch(start = CoroutineStart.LAZY) {
             try {
-                val retry = scheduler.execute(transfer, params.network) { updated ->
-                    updated.item.totalBytes?.let { updateEstimatedNetworkBytes(params, it, 0L) }
-                    updateTransferredNetworkBytes(params, updated.item.downloadedBytes, 0L)
+                val retry = scheduler.execute(transfer, assignedNetwork) { updated ->
+                    updated.item.totalBytes?.takeIf { it > 0L }?.let { total ->
+                        runCatching { updateEstimatedNetworkBytes(params, total, 0L) }
+                    }
+                    if (updated.item.downloadedBytes > 0L) {
+                        runCatching { updateTransferredNetworkBytes(params, updated.item.downloadedBytes, 0L) }
+                    }
                     DownloadsLiveStatusPlatform.notifyTransfer(updated.item)
                 }
                 jobFinished(params, retry)
                 scheduler.notifyCurrent(fileName)
             } finally {
-                if (runs[generation] === currentCoroutineContext()[Job]) runs.remove(generation)
+                if (runs[generation] === currentCoroutineContext()[Job]) {
+                    runs.remove(generation)
+                    runNetworks.remove(generation)
+                }
             }
         }
+        runNetworks[generation] = assignedNetwork
         runs.put(generation, run)?.cancel()
         run.start()
         return true
@@ -56,6 +70,7 @@ class DownloadsTransferJobService : JobService() {
         val fileName = params.extras.getString(AndroidDownloadScheduler.FILE_NAME) ?: return false
         val generation = params.extras.getString(AndroidDownloadScheduler.GENERATION) ?: return false
         runs.remove(generation)?.cancel()
+        runNetworks.remove(generation)
         val transfer = scheduler.store.get(fileName)?.takeIf { it.generation == generation } ?: return false
         if (params.stopReason == JobParameters.STOP_REASON_USER) {
             scheduler.pause(fileName)

@@ -12,12 +12,15 @@ import kotlinx.serialization.json.Json
 /** A title the viewer said they love, picked during setup or in Settings → Your taste. */
 @Serializable
 data class TastePick(
+    /** TMDB ID for "movie"/"series", or AniList ID for "anime". */
     val tmdbId: Int,
-    /** "movie" or "series". */
+    /** "movie", "series", or "anime". */
     val type: String,
     val name: String,
     val poster: String? = null,
     val genreIds: List<Int> = emptyList(),
+    /** Genre names (used by AniList anime picks for offline taste scoring & recommendations). */
+    val genres: List<String> = emptyList(),
 )
 
 /** Per-profile taste: the picks behind For You and the genre rows shown on Home. */

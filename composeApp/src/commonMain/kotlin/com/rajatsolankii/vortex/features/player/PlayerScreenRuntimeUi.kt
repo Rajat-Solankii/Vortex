@@ -553,8 +553,12 @@ internal fun PlayerScreenRuntime.RenderPlayerRuntimeUi(
                     backdropArtwork = background ?: poster,
                     isInitialLoading = !initialLoadCompleted,
                     isExtractingStream = isExtractingStream,
-                    serverLabel = extractionServerLabel
-                        ?: activeStreamTitle.ifBlank { activeProviderName },
+                    serverLabel = if (isLocalPlaybackUrl(activeSourceUrl)) {
+                        null
+                    } else {
+                        extractionServerLabel ?: activeStreamTitle.ifBlank { activeProviderName }
+                    },
+                    isLocalPlayback = isLocalPlaybackUrl(activeSourceUrl),
                     modifier = videoModifier,
                 )
             }
@@ -607,7 +611,11 @@ internal fun PlayerScreenRuntime.RenderPlayerRuntimeUi(
                     activeStreamTitle,
                     errorMessage,
                 ) {
-                    if (errorMessage != null) nextBackupServerCandidate(allServers) else null
+                    if (errorMessage != null && !isLocalPlaybackUrl(activeSourceUrl)) {
+                        nextBackupServerCandidate(allServers)
+                    } else {
+                        null
+                    }
                 }
                 val canOpenWebPlayer = remember(
                     activeVortexEmbedUrl,
@@ -667,11 +675,16 @@ internal fun PlayerScreenRuntime.RenderPlayerRuntimeUi(
                 activeSeasonNumber = activeSeasonNumber,
                 activeEpisodeNumber = activeEpisodeNumber,
                 activeEpisodeTitle = activeEpisodeTitle,
-                activeServerLabel = extractionServerLabel
-                    ?: AnilumosAnimeBackend.displayNameForStreamUrl(activeVortexEmbedUrl ?: activeSourceUrl)
-                    ?: VortexServers.serverFor(activeVortexEmbedUrl ?: activeSourceUrl)?.displayName
-                    ?: activeStreamTitle.ifBlank { activeProviderName },
+                activeServerLabel = if (isLocalPlaybackUrl(activeSourceUrl)) {
+                    downloadedLabel.ifBlank { "Downloaded" }
+                } else {
+                    extractionServerLabel
+                        ?: AnilumosAnimeBackend.displayNameForStreamUrl(activeVortexEmbedUrl ?: activeSourceUrl)
+                        ?: VortexServers.serverFor(activeVortexEmbedUrl ?: activeSourceUrl)?.displayName
+                        ?: activeStreamTitle.ifBlank { activeProviderName }
+                },
                 isExtractingStream = isExtractingStream,
+                isLocalPlayback = isLocalPlaybackUrl(activeSourceUrl),
                 allServers = allServers,
                 isSourcesLoading = sourceStreamsState.isAnyLoading,
                 activeSourceUrl = activeSourceUrl,
@@ -709,7 +722,7 @@ internal fun PlayerScreenRuntime.RenderPlayerRuntimeUi(
                 onOpenSourcesPanel = {
                     showSourcesPanel = true
                     val vid = activeVideoId ?: parentMetaId.takeIf { it.isNotBlank() }
-                    if (vid != null) {
+                    if (vid != null && !isLocalPlaybackUrl(activeSourceUrl)) {
                         PlayerStreamsRepository.loadSources(
                             type = contentType ?: parentMetaType,
                             videoId = vid,
@@ -741,6 +754,9 @@ internal fun PlayerScreenRuntime.RenderPlayerRuntimeUi(
 
 @Composable
 private fun PlayerScreenRuntime.rememberMergedAllServers(): List<StreamItem> {
+    if (isLocalPlaybackUrl(activeSourceUrl) && sourceStreamsState.groups.isEmpty()) {
+        return emptyList()
+    }
     val instantStreams = remember(
         contentType,
         parentMetaType,
@@ -1121,6 +1137,7 @@ private fun BoxScope.RenderPlaybackOverlays(
             showNextEpisodeCard = false
         },
         errorMessage = errorMessage,
+        isLocalPlayback = isLocalPlaybackUrl(activeSourceUrl),
             onDismissError = {
                 flushWatchProgress()
                 args.onBack()

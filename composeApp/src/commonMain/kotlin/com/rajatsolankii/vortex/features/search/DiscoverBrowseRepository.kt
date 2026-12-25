@@ -58,6 +58,8 @@ object DiscoverBrowseRepository {
     private var loadJob: Job? = null
     private var searchJob: Job? = null
     private var nextPage = 1
+    private val animePageCache = LinkedHashMap<String, List<MetaPreview>>()
+    private val maxAnimeCacheEntries = 24
 
     fun ensureFor(mode: HomeContentMode) {
         val current = _state.value
@@ -188,14 +190,14 @@ object DiscoverBrowseRepository {
             val item = element as? JsonObject ?: return@mapNotNull null
             if (VortexBuiltinAddon.isTmdbJapaneseAnime(item)) return@mapNotNull null
             val id = item.int("id") ?: return@mapNotNull null
-            val poster = VortexApi.image(item.str("poster_path"), "w500") ?: return@mapNotNull null
+            val poster = VortexApi.image(item.str("poster_path"), "w342") ?: return@mapNotNull null
             val date = item.str("release_date") ?: item.str("first_air_date")
             MetaPreview(
                 id = "tmdb:$id",
                 type = type,
                 name = item.str("title") ?: item.str("name") ?: return@mapNotNull null,
                 poster = poster,
-                banner = VortexApi.image(item.str("backdrop_path"), "w1280"),
+                banner = VortexApi.image(item.str("backdrop_path"), "w780"),
                 description = item.str("overview"),
                 releaseInfo = date?.take(4),
                 rawReleaseDate = date,
@@ -208,19 +210,42 @@ object DiscoverBrowseRepository {
 
     // ---- AniList ------------------------------------------------------------------------
 
-    private suspend fun animePage(state: DiscoverBrowseState, page: Int): List<MetaPreview> =
-        aniListPage(
+    private suspend fun animePage(state: DiscoverBrowseState, page: Int): List<MetaPreview> {
+        val sort = when (state.sort) {
+            DiscoverSort.Popularity -> listOf("POPULARITY_DESC")
+            DiscoverSort.TopRated -> listOf("SCORE_DESC", "POPULARITY_DESC")
+            DiscoverSort.Newest -> listOf("START_DATE_DESC", "POPULARITY_DESC")
+        }
+        val cacheKey = "${state.genre.orEmpty()}|${state.sort.name}|${state.year ?: ""}|$page"
+        animePageCache[cacheKey]?.let { return it }
+        val loaded = aniListPage(
             search = null,
             genre = state.genre,
-            sort = when (state.sort) {
-                DiscoverSort.Popularity -> listOf("POPULARITY_DESC")
-                DiscoverSort.TopRated -> listOf("SCORE_DESC", "POPULARITY_DESC")
-                DiscoverSort.Newest -> listOf("START_DATE_DESC", "POPULARITY_DESC")
-            },
+            sort = sort,
             year = state.year,
             page = page,
             onlyReleased = state.sort == DiscoverSort.Newest,
         )
+        val ranked = if (state.genre != null && state.sort == DiscoverSort.Popularity) {
+            val wanted = state.genre
+            loaded.sortedBy { item ->
+                when {
+                    item.genres.firstOrNull().equals(wanted, ignoreCase = true) -> 0
+                    item.genres.take(2).any { it.equals(wanted, ignoreCase = true) } -> 1
+                    else -> 2
+                }
+            }
+        } else {
+            loaded
+        }
+        if (ranked.isNotEmpty()) {
+            if (animePageCache.size >= maxAnimeCacheEntries) {
+                animePageCache.remove(animePageCache.keys.first())
+            }
+            animePageCache[cacheKey] = ranked
+        }
+        return ranked
+    }
 
     private suspend fun aniListPage(
         search: String?,
@@ -275,7 +300,7 @@ object DiscoverBrowseRepository {
             id = "anilist:$id",
             type = if (format == "MOVIE" && (episodes == null || episodes <= 1)) "movie" else "series",
             name = name,
-            poster = cover?.str("extraLarge") ?: cover?.str("large"),
+            poster = cover?.str("large") ?: cover?.str("extraLarge"),
             banner = str("bannerImage"),
             description = str("description")?.replace(Regex("<[^>]*>"), ""),
             releaseInfo = year?.toString(),

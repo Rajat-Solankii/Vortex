@@ -45,3 +45,5 @@ expect suspend fun httpRequestRaw(
     /** When present, sends these bytes verbatim instead of UTF-8 encoding [body]. */
     bodyBytes: ByteArray? = null,
 ): RawHttpResponse
+
+internal expect fun gunzipBytes(bytes: ByteArray, maxOutputBytes: Int = 4 * 1024 * 1024): ByteArray?

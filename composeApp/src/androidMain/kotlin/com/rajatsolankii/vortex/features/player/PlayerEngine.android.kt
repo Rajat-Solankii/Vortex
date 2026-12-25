@@ -20,6 +20,7 @@ import android.view.ViewGroup.LayoutParams.MATCH_PARENT
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.remember
@@ -366,6 +367,7 @@ private fun ExoPlayerSurface(
                 youtubeChunked = useYoutubeChunkedPlayback,
                 adaptive = adaptive,
                 loopback = loopbackSource,
+                localFile = isLocalFileSource,
             )
         ) {
             // upstream ends in a DefaultDataSource, which opens the data: init segment this may add.
@@ -470,8 +472,15 @@ private fun ExoPlayerSurface(
             .setMapDV7ToHevc(playerSettings.mapDV7ToHevc)
 
         val trackSelector = DefaultTrackSelector(context).apply {
+            VideoQualitySettings.ensureLoaded()
+            val selectedMaxHeight = VideoQualitySettings.quality.value.maxHeight
             var parameters = buildUponParameters()
                 .setAllowInvalidateSelectionsOnRendererCapabilitiesChange(true)
+                // Avoid selecting adaptive variants larger than the device screen (e.g., 4K on a 1080p phone).
+                .setViewportSizeToPhysicalDisplaySize(context, true)
+            if (selectedMaxHeight != null) {
+                parameters = parameters.setMaxVideoSize(Int.MAX_VALUE, selectedMaxHeight)
+            }
             if (playerSettings.tunnelingEnabled) {
                 parameters = parameters.setTunnelingEnabled(true)
             }
@@ -691,6 +700,21 @@ private fun ExoPlayerSurface(
         val selection = exoPlayer.captureSelectedTrack(C.TRACK_TYPE_AUDIO) ?: return
         pendingAudioTrackSelection.add(selection)
         Log.d(TAG, "$reason: preserving audio track index=${selection.index} id=${selection.id}")
+    }
+
+    val preferredVideoQuality by VideoQualitySettings.quality.collectAsState()
+    LaunchedEffect(exoPlayer, preferredVideoQuality) {
+        VideoQualitySettings.ensureLoaded()
+        val maxHeight = preferredVideoQuality.maxHeight
+        val updated = exoPlayer.trackSelectionParameters.buildUpon().apply {
+            if (maxHeight != null) {
+                setMaxVideoSize(Int.MAX_VALUE, maxHeight)
+            } else {
+                clearVideoSizeConstraints()
+                setViewportSizeToPhysicalDisplaySize(context, true)
+            }
+        }.build()
+        exoPlayer.trackSelectionParameters = updated
     }
 
     DisposableEffect(exoPlayer) {

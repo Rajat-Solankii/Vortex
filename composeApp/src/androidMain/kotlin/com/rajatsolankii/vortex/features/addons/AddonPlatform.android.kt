@@ -346,3 +346,19 @@ actual suspend fun httpRequestRaw(
             cancelHandle?.dispose()
         }
     }
+
+internal actual fun gunzipBytes(bytes: ByteArray, maxOutputBytes: Int): ByteArray? = runCatching {
+    java.util.zip.GZIPInputStream(java.io.ByteArrayInputStream(bytes)).use { input ->
+        val output = java.io.ByteArrayOutputStream()
+        val buffer = ByteArray(8 * 1024)
+        var total = 0
+        while (true) {
+            val read = input.read(buffer)
+            if (read <= 0) break
+            total += read
+            if (total > maxOutputBytes) return null
+            output.write(buffer, 0, read)
+        }
+        output.toByteArray()
+    }
+}.getOrNull()

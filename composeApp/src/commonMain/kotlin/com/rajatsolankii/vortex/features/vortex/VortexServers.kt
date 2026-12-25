@@ -68,7 +68,7 @@ enum class VortexFetchStrategy {
     val triesHttp: Boolean get() = this != WEBVIEW_ONLY
 
     /** Delay before the WebView sniffer starts, giving HTTP a head start only when it usually wins. */
-    val snifferHeadStartMs: Long get() = if (this == HTTP_FIRST) 350L else 0L
+    val snifferHeadStartMs: Long get() = if (this == HTTP_FIRST) 1_800L else 0L
 }
 
 /** What an embed server should play: a movie, or one episode of a series. */

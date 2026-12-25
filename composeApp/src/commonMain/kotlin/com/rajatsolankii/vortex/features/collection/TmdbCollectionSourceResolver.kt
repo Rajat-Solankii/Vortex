@@ -72,7 +72,7 @@ object TmdbCollectionSourceResolver {
                     ) ?: error(getString(Res.string.collections_tmdb_collection_not_found))
                     TmdbSourceImportMetadata(
                         title = body.name?.takeIf { it.isNotBlank() },
-                        coverImageUrl = imageUrl(body.posterPath, "w500") ?: imageUrl(body.backdropPath, "w1280"),
+                        coverImageUrl = imageUrl(body.posterPath, "w342") ?: imageUrl(body.backdropPath, "w780"),
                     )
                 }
 
@@ -401,8 +401,8 @@ object TmdbCollectionSourceResolver {
             id = "tmdb:$id",
             type = if (mediaType == TmdbCollectionMediaType.TV) "series" else "movie",
             name = title,
-            poster = imageUrl(posterPath, "w500") ?: imageUrl(backdropPath, "w780"),
-            banner = imageUrl(backdropPath, "w1280"),
+            poster = imageUrl(posterPath, "w342") ?: imageUrl(backdropPath, "w780"),
+            banner = imageUrl(backdropPath, "w780"),
             posterShape = PosterShape.Poster,
             description = overview?.takeIf { it.isNotBlank() },
             releaseInfo = when (mediaType) {
@@ -425,8 +425,8 @@ object TmdbCollectionSourceResolver {
             id = "tmdb:$id",
             type = if (mediaType == TmdbCollectionMediaType.TV) "series" else "movie",
             name = title,
-            poster = imageUrl(posterPath, "w500") ?: imageUrl(backdropPath, "w780"),
-            banner = imageUrl(backdropPath, "w1280"),
+            poster = imageUrl(posterPath, "w342") ?: imageUrl(backdropPath, "w780"),
+            banner = imageUrl(backdropPath, "w780"),
             posterShape = PosterShape.Poster,
             description = overview?.takeIf { it.isNotBlank() },
             releaseInfo = releaseDate?.take(4),
@@ -448,8 +448,8 @@ object TmdbCollectionSourceResolver {
             id = "tmdb:$id",
             type = if (mediaType == TmdbCollectionMediaType.TV) "series" else "movie",
             name = title,
-            poster = imageUrl(posterPath, "w500") ?: imageUrl(backdropPath, "w780"),
-            banner = imageUrl(backdropPath, "w1280"),
+            poster = imageUrl(posterPath, "w342") ?: imageUrl(backdropPath, "w780"),
+            banner = imageUrl(backdropPath, "w780"),
             posterShape = PosterShape.Poster,
             description = overview?.takeIf { it.isNotBlank() },
             releaseInfo = when (mediaType) {
@@ -477,8 +477,8 @@ object TmdbCollectionSourceResolver {
             id = "tmdb:$id",
             type = if (mediaType == TmdbCollectionMediaType.TV) "series" else "movie",
             name = title,
-            poster = imageUrl(posterPath, "w500") ?: imageUrl(backdropPath, "w780"),
-            banner = imageUrl(backdropPath, "w1280"),
+            poster = imageUrl(posterPath, "w342") ?: imageUrl(backdropPath, "w780"),
+            banner = imageUrl(backdropPath, "w780"),
             posterShape = PosterShape.Poster,
             description = overview?.takeIf { it.isNotBlank() },
             releaseInfo = when (mediaType) {

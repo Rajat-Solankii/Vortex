@@ -285,6 +285,7 @@ internal fun MainAppContent(
         var searchFocusRequestCount by remember { mutableStateOf(0) }
         val homeScrollToTopRequests = remember { MutableSharedFlow<Unit>(extraBufferCapacity = 1) }
         val searchScrollToTopRequests = remember { MutableSharedFlow<Unit>(extraBufferCapacity = 1) }
+        val moodShuffleRequests = remember { MutableSharedFlow<Unit>(extraBufferCapacity = 1) }
         val searchListState = rememberLazyListState()
         val libraryScrollToTopRequests = remember { MutableSharedFlow<Unit>(extraBufferCapacity = 1) }
         val settingsRootActionRequests = remember { MutableSharedFlow<Unit>(extraBufferCapacity = 1) }
@@ -451,6 +452,7 @@ internal fun MainAppContent(
                 searchFocusRequestCount++
                 searchScrollToTopRequests.tryEmit(Unit)
             }
+            AppScreenTab.Mood -> moodShuffleRequests.tryEmit(Unit)
             AppScreenTab.Library -> libraryScrollToTopRequests.tryEmit(Unit)
             AppScreenTab.Settings -> settingsRootActionRequests.tryEmit(Unit)
         }
@@ -747,53 +749,6 @@ internal fun MainAppContent(
         val inPlaybackFlow = currentRoute is StreamRoute || currentRoute is PlayerRoute || currentRoute is PartyRoute
         if (inPlaybackFlow) {
             resumePromptItem = null
-        }
-    }
-
-    val prewarmedContinueWatchingKeys = remember(activeProfileIndex) { mutableSetOf<String>() }
-    LaunchedEffect(initialHomeReady, profileSwitchLoading, currentRoute is TabsRoute, activeProfileIndex) {
-        if (!ownsAppRuntime || !initialHomeReady || profileSwitchLoading || currentRoute !is TabsRoute) {
-            return@LaunchedEffect
-        }
-        WatchProgressRepository.uiState.collectLatest { progressState ->
-            val topEntries = progressState.continueWatchingEntries.take(2)
-            for (entry in topEntries) {
-                val warmKey = "${entry.parentMetaId}|${entry.videoId}|${entry.seasonNumber}|${entry.episodeNumber}"
-                if (!prewarmedContinueWatchingKeys.add(warmKey)) continue
-                val anilistTarget = AnilumosAnimeBackend.parseAnilistTarget(
-                    videoId = entry.videoId,
-                    parentMetaId = entry.parentMetaId,
-                    episode = entry.episodeNumber,
-                )
-                if (anilistTarget != null) {
-                    launch {
-                        runCatching {
-                            AnilumosAnimeBackend.prewarm(anilistTarget.anilistId, anilistTarget.episode)
-                        }
-                    }
-                } else {
-                    val isSeries = entry.parentMetaType.equals("series", ignoreCase = true) ||
-                        entry.parentMetaType.equals("tv", ignoreCase = true)
-                    val directTarget = VortexServers.targetFromVideoId(entry.videoId, entry.parentMetaType)
-                        ?: VortexServers.targetFromVideoId(entry.parentMetaId, entry.parentMetaType)?.let { base ->
-                            if (isSeries) {
-                                base.copy(
-                                    season = entry.seasonNumber ?: base.season,
-                                    episode = entry.episodeNumber ?: base.episode,
-                                )
-                            } else {
-                                base
-                            }
-                        }
-                    if (directTarget != null) {
-                        launch {
-                            runCatching {
-                                VortexMediaExtractor.prewarmHttpForTarget(directTarget, VortexServers.preferredServer)
-                            }
-                        }
-                    }
-                }
-            }
         }
     }
 
@@ -1659,12 +1614,14 @@ internal fun MainAppContent(
                         requests = remember(
                             homeScrollToTopRequests,
                             searchScrollToTopRequests,
+                            moodShuffleRequests,
                             libraryScrollToTopRequests,
                             settingsRootActionRequests,
                         ) {
                             AppTabRequests(
                                 homeScrollToTopRequests = homeScrollToTopRequests,
                                 searchScrollToTopRequests = searchScrollToTopRequests,
+                                moodShuffleRequests = moodShuffleRequests,
                                 libraryScrollToTopRequests = libraryScrollToTopRequests,
                                 settingsRootActionRequests = settingsRootActionRequests,
                             )
@@ -2444,7 +2401,7 @@ internal fun MainAppContent(
 private fun AppRoute?.drawsUnderVerticalBar(selectedTab: AppScreenTab): Boolean =
     when (this) {
         is DetailRoute, is StreamRoute, is PlayerRoute -> true
-        is TabsRoute -> selectedTab == AppScreenTab.Home || selectedTab == AppScreenTab.Library
+        is TabsRoute -> selectedTab == AppScreenTab.Home || selectedTab == AppScreenTab.Mood || selectedTab == AppScreenTab.Library
         else -> false
     }
 

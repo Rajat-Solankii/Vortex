@@ -1,10 +1,15 @@
 package com.rajatsolankii.vortex.features.home
 
+import androidx.compose.foundation.clickable
+import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyListScope
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.rounded.AutoAwesome
@@ -14,14 +19,24 @@ import androidx.compose.material.icons.rounded.EmojiEvents
 import androidx.compose.material.icons.rounded.FiberNew
 import androidx.compose.material.icons.rounded.LocalMovies
 import androidx.compose.material.icons.rounded.NewReleases
+import androidx.compose.material.icons.rounded.Refresh
 import androidx.compose.material.icons.rounded.Star
 import androidx.compose.material.icons.rounded.TrendingUp
+import androidx.compose.material3.Icon
+import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
+import androidx.compose.ui.Alignment
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.produceState
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
+import co.touchlab.kermit.Logger
+import com.rajatsolankii.vortex.core.ui.NuvioLoadingIndicator
+import com.rajatsolankii.vortex.core.ui.nuvio
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
@@ -73,6 +88,7 @@ internal fun homeGenreSection(mode: HomeContentMode, genre: String): HomeCatalog
 
 /** In-memory cache of genre rows so scrolling Home does not refetch them. */
 internal object HomeGenreRowCache {
+    private val log = Logger.withTag("HomeGenreRow")
     private val lock = Mutex()
     private val cache = LinkedHashMap<String, List<MetaPreview>>()
 
@@ -89,6 +105,9 @@ internal object HomeGenreRowCache {
                 genre = genre,
                 maxItems = 18,
             ).items
+        }.onFailure { err ->
+            if (err is kotlinx.coroutines.CancellationException) throw err
+            log.w { "Genre row failed for $key: ${err.message}" }
         }.getOrDefault(emptyList())
         if (items.isNotEmpty()) {
             lock.withLock {
@@ -210,9 +229,11 @@ internal fun LazyListScope.homeBrowseByGenreItem(
     item(key = "home_browse_genre_${mode.key}", contentType = "browse_genre") {
         val genres = (preferredGenres + homeGenresFor(mode)).distinct()
         var selected by rememberSaveable(mode) { mutableStateOf(genres.firstOrNull()) }
-        val items by produceState<List<MetaPreview>?>(null, mode, selected) {
+        var retryKey by rememberSaveable(mode) { mutableIntStateOf(0) }
+        val activeGenre = selected?.takeIf { it in genres } ?: genres.firstOrNull()
+        val items by produceState<List<MetaPreview>?>(null, mode, activeGenre, retryKey) {
             value = null
-            value = selected?.let { HomeGenreRowCache.items(mode, it) }.orEmpty()
+            value = activeGenre?.let { HomeGenreRowCache.items(mode, it) }.orEmpty()
         }
         Column(modifier = Modifier.fillMaxWidth().padding(bottom = 26.dp)) {
             ShowcaseSectionHeader(
@@ -223,16 +244,44 @@ internal fun LazyListScope.homeBrowseByGenreItem(
             Spacer(Modifier.height(12.dp))
             GenreChipRow(
                 genres = genres,
-                selected = selected,
+                selected = activeGenre,
                 sectionPadding = sectionPadding,
-                onSelect = { selected = it },
+                onSelect = {
+                    selected = it
+                    retryKey = 0
+                },
             )
             Spacer(Modifier.height(12.dp))
             val loaded = items
-            if (loaded == null) {
-                Spacer(Modifier.height(210.dp))
-            } else {
-                PosterRatingRow(
+            when {
+                loaded == null -> Box(
+                    modifier = Modifier.fillMaxWidth().height(210.dp),
+                    contentAlignment = Alignment.Center,
+                ) {
+                    NuvioLoadingIndicator()
+                }
+                loaded.isEmpty() -> Row(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .height(120.dp)
+                        .padding(horizontal = sectionPadding)
+                        .clickable { retryKey++ },
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.Center,
+                ) {
+                    Text(
+                        text = stringResource(Res.string.taste_load_failed),
+                        color = MaterialTheme.nuvio.colors.textSecondary,
+                        style = MaterialTheme.typography.bodyMedium,
+                    )
+                    Spacer(Modifier.width(8.dp))
+                    TextButton(onClick = { retryKey++ }) {
+                        Icon(Icons.Rounded.Refresh, contentDescription = null)
+                        Spacer(Modifier.width(4.dp))
+                        Text(stringResource(Res.string.action_retry))
+                    }
+                }
+                else -> PosterRatingRow(
                     items = loaded,
                     sectionPadding = sectionPadding,
                     onPosterClick = { onPosterClick?.invoke(it) },
@@ -242,7 +291,7 @@ internal fun LazyListScope.homeBrowseByGenreItem(
     }
 }
 
-/** The viewer's own genre rows (Settings → Customize genre rows), Movies and Series only. */
+/** The viewer's own genre rows (Settings → Customize genre rows, or taste-picked anime genres). */
 internal fun LazyListScope.homeGenreRowItems(
     mode: HomeContentMode,
     genres: List<String>,
@@ -250,7 +299,7 @@ internal fun LazyListScope.homeGenreRowItems(
     onPosterClick: ((MetaPreview) -> Unit)?,
     onCatalogClick: ((HomeCatalogSection) -> Unit)?,
 ) {
-    if (mode.isAnime) return
+    if (genres.isEmpty()) return
     genres.forEach { genre ->
         item(key = "home_genre_row_${mode.key}_$genre", contentType = "genre_row") {
             val items by produceState<List<MetaPreview>?>(null, mode, genre) {

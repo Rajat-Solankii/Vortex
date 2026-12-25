@@ -139,16 +139,24 @@ fun DetailSeriesContent(
             modifier = modifier,
             showHeader = showHeader,
         ) {
-            Text(
-                text = when {
-                    meta.status.equals("Not yet aired", ignoreCase = true) || meta.hasScheduledVideos ->
-                        stringResource(Res.string.details_series_unpublished)
-                    else ->
-                        stringResource(Res.string.details_series_no_metadata)
-                },
-                style = MaterialTheme.typography.bodyMedium,
-                color = MaterialTheme.colorScheme.onSurfaceVariant,
-            )
+            val nextAiringLabel = remember(meta.nextAiringEpisode) {
+                meta.nextAiringEpisode?.let { com.rajatsolankii.vortex.features.details.formatNextAiringEpisode(it) }
+            }
+            Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                if (nextAiringLabel != null) {
+                    NextAiringBadge(text = nextAiringLabel)
+                }
+                Text(
+                    text = when {
+                        meta.status.equals("Not yet aired", ignoreCase = true) || meta.hasScheduledVideos ->
+                            stringResource(Res.string.details_series_unpublished)
+                        else ->
+                            stringResource(Res.string.details_series_no_metadata)
+                    },
+                    style = MaterialTheme.typography.bodyMedium,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                )
+            }
         }
         return
     }
@@ -197,6 +205,15 @@ fun DetailSeriesContent(
         Column(
             verticalArrangement = Arrangement.spacedBy(16.dp),
         ) {
+            val nextAiringLabel = remember(meta.nextAiringEpisode) {
+                meta.nextAiringEpisode?.let { com.rajatsolankii.vortex.features.details.formatNextAiringEpisode(it) }
+            }
+            if (nextAiringLabel != null) {
+                NextAiringBadge(
+                    text = nextAiringLabel,
+                    modifier = Modifier.padding(horizontal = horizontalScrollPadding),
+                )
+            }
             SeriesSeasonSelector(
                 meta = meta,
                 seasons = seasons,
@@ -383,6 +400,15 @@ internal fun DetailSeriesListHeader(
     BoxWithConstraints(modifier = modifier.fillMaxWidth()) {
         val sizing = seriesContentSizing(maxWidth.value)
         Column(verticalArrangement = Arrangement.spacedBy(16.dp)) {
+            val nextAiringLabel = remember(meta.nextAiringEpisode) {
+                meta.nextAiringEpisode?.let { com.rajatsolankii.vortex.features.details.formatNextAiringEpisode(it) }
+            }
+            if (nextAiringLabel != null) {
+                NextAiringBadge(
+                    text = nextAiringLabel,
+                    modifier = Modifier.padding(horizontal = horizontalScrollPadding),
+                )
+            }
             SeriesSeasonSelector(
                 meta = meta,
                 seasons = seasons,

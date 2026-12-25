@@ -1,6 +1,8 @@
 package com.rajatsolankii.vortex.features.addons
 
 import com.rajatsolankii.vortex.core.time.CalendarMath
+import kotlinx.atomicfu.locks.SynchronizedObject
+import kotlinx.atomicfu.locks.synchronized
 
 /** Raw file storage for cached catalog responses. */
 internal expect object CatalogDiskStore {
@@ -9,20 +11,23 @@ internal expect object CatalogDiskStore {
 }
 
 /**
- * Keeps built-in catalog responses (Home rows, Discover pages) on disk for [TTL_MS], so Home opens
- * instantly and only refreshes twice a day. When a refresh fails, the last good copy is used.
+ * Keeps built-in catalog and metadata responses on disk so Home and Details open
+ * instantly and avoid refetching on every launch. When a refresh fails, the last good copy is used.
  */
 internal object CatalogDiskCache {
     const val TTL_MS: Long = 12L * 60 * 60 * 1000
+    const val META_TTL_MS: Long = 6L * 60 * 60 * 1000
 
+    private val lock = SynchronizedObject()
     private val memory = HashMap<String, Pair<Long, String>>()
 
-    /** Catalog requests worth caching: not search, not the per-viewer For You row. */
+    /** Catalog and metadata requests worth caching (excludes live search). */
     fun isCacheable(url: String): Boolean =
-        "/catalog/" in url &&
+        ("/catalog/" in url || "/meta/" in url) &&
             "search=" !in url &&
-            "vortex.for_you" !in url &&
             "vortex.search" !in url
+
+    private fun ttlFor(url: String): Long = if ("/meta/" in url) META_TTL_MS else TTL_MS
 
     private fun fileName(url: String): String {
         var h1 = 1125899906842597L
@@ -32,21 +37,22 @@ internal object CatalogDiskCache {
 
     /** The cached body and when it was saved, from memory or disk. */
     fun get(url: String): Pair<Long, String>? {
-        memory[url]?.let { return it }
+        synchronized(lock) { memory[url]?.let { return it } }
         val raw = runCatching { CatalogDiskStore.read(fileName(url)) }.getOrNull() ?: return null
         val savedAt = raw.substringBefore('\n').toLongOrNull() ?: return null
         val entry = savedAt to raw.substringAfter('\n')
-        memory[url] = entry
+        synchronized(lock) { memory[url] = entry }
         return entry
     }
 
-    fun isFresh(entry: Pair<Long, String>): Boolean = CalendarMath.nowMillis() - entry.first < TTL_MS
+    fun isFresh(entry: Pair<Long, String>, url: String = ""): Boolean =
+        CalendarMath.nowMillis() - entry.first < ttlFor(url)
 
     fun put(url: String, body: String) {
-        // Only keep answers that actually have titles in them.
+        // Only keep answers that actually have titles or metadata in them.
         if ("\"metas\":[]" in body.replace(" ", "")) return
         val now = CalendarMath.nowMillis()
-        memory[url] = now to body
+        synchronized(lock) { memory[url] = now to body }
         runCatching { CatalogDiskStore.write(fileName(url), "$now\n$body") }
     }
 }

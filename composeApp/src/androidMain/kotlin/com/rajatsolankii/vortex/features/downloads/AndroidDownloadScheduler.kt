@@ -32,11 +32,15 @@ import kotlinx.coroutines.launch
 import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
 import kotlinx.coroutines.withContext
+import com.rajatsolankii.vortex.core.network.IPv4FirstDns
+import com.rajatsolankii.vortex.core.network.SecureDns
 import okhttp3.ConnectionPool
 
 internal class AndroidDownloadScheduler(val context: Context) {
     val store = AndroidDownloadStore(File(context.filesDir, "download-transfers"))
     val directory: File get() = androidDownloadsDirectory(context)
+    // Keep partial files and hundreds of HLS segments in private storage to avoid FUSE/Scoped Storage issues.
+    val workDirectory: File get() = File(context.filesDir, "download-work")
     private val locks = ConcurrentHashMap<String, Mutex>()
     private val cleanupScope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
 
@@ -70,6 +74,7 @@ internal class AndroidDownloadScheduler(val context: Context) {
             }
         } catch (error: Exception) {
             fail(transfer, error)
+            notifyCurrent(item.fileName)
         }
         return store.get(item.fileName) ?: transfer
     }
@@ -124,8 +129,11 @@ internal class AndroidDownloadScheduler(val context: Context) {
             lock(fileName).withLock {
                 if (store.get(fileName) == null) {
                     File(directory, "$fileName.part").delete()
+                    File(workDirectory, "$fileName.part").delete()
                     hlsCheckpointFile(directory, fileName).delete()
+                    hlsCheckpointFile(workDirectory, fileName).delete()
                     hlsWorkDirectory(directory, fileName).deleteRecursively()
+                    hlsWorkDirectory(workDirectory, fileName).deleteRecursively()
                     DownloadSubtitleStorage(File(directory, fileName).toURI().toString()).remove()
                 }
             }
@@ -148,7 +156,7 @@ internal class AndroidDownloadScheduler(val context: Context) {
         val client = if (network != null) {
             downloadHttpClient.newBuilder()
                 .socketFactory(network.socketFactory)
-                .dns { network.getAllByName(it).toList() }
+                .dns(IPv4FirstDns(SecureDns.withFallback { network.getAllByName(it).toList() }))
                 .connectionPool(ConnectionPool())
                 .build()
         } else downloadHttpClient
@@ -162,6 +170,7 @@ internal class AndroidDownloadScheduler(val context: Context) {
                 directory = directory,
                 validator = transfer.validator,
                 client = client,
+                workDirectory = workDirectory,
                 onHeaders = { total, validator ->
                     updateActive(transfer) { it.copy(validator = validator, item = it.item.copy(totalBytes = total)) }
                 },
@@ -177,11 +186,12 @@ internal class AndroidDownloadScheduler(val context: Context) {
             )
             currentCoroutineContext().ensureActive()
             updateActive(transfer) { current ->
-                if (partial != destination && !partial.renameTo(destination)) {
+                if (partial != destination && !moveDownloadFile(partial, destination)) {
                     throw IOException("Could not finalize the downloaded file")
                 }
                 val bytes = destination.length()
                 hlsWorkDirectory(directory, fileName).deleteRecursively()
+                hlsWorkDirectory(workDirectory, fileName).deleteRecursively()
                 scanCompletedDownload(context, destination)
                 current.copy(item = current.item.copy(
                     status = DownloadStatus.Completed,

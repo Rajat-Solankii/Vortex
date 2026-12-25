@@ -96,10 +96,12 @@ internal fun PlayerScreenRuntime.BindPlayerRuntimeEffects() {
         }
     }
 
-    LaunchedEffect(parentMetaType, parentMetaId) {
+    val isLocalPlayback = isLocalPlaybackUrl(activeSourceUrl)
+    LaunchedEffect(parentMetaType, parentMetaId, isLocalPlayback) {
         val peeked = MetaDetailsRepository.peek(parentMetaType, parentMetaId)
         playerMeta = peeked
         playerMetaVideos = peeked?.videos.orEmpty()
+        if (isLocalPlayback) return@LaunchedEffect
         if (peeked == null || peeked.videos.isEmpty() || peeked.moreLikeThis.isEmpty()) {
             MetaDetailsRepository.fetch(parentMetaType, parentMetaId)?.let { meta ->
                 playerMeta = meta
@@ -109,7 +111,11 @@ internal fun PlayerScreenRuntime.BindPlayerRuntimeEffects() {
     }
 
     val sourcesLookupVideoId = activeVideoId ?: parentMetaId.takeIf { parentMetaId.isNotBlank() }
-    LaunchedEffect(sourcesLookupVideoId, activeSeasonNumber, activeEpisodeNumber) {
+    LaunchedEffect(sourcesLookupVideoId, activeSeasonNumber, activeEpisodeNumber, isLocalPlayback) {
+        if (isLocalPlayback) {
+            PlayerStreamsRepository.stopSourcesLoading()
+            return@LaunchedEffect
+        }
         val vid = sourcesLookupVideoId ?: return@LaunchedEffect
         PlayerStreamsRepository.loadSources(
             type = contentType ?: parentMetaType,
@@ -121,6 +127,11 @@ internal fun PlayerScreenRuntime.BindPlayerRuntimeEffects() {
 
     LaunchedEffect(activeSourceUrl) {
         val pendingUrl = activeSourceUrl
+        if (isLocalPlaybackUrl(pendingUrl)) {
+            isExtractingStream = false
+            extractionServerLabel = null
+            return@LaunchedEffect
+        }
         if (pendingUrl == webFallbackEmbedUrl && webFallbackEmbedUrl != null) {
             isExtractingStream = false
             extractionServerLabel = null
@@ -440,7 +451,7 @@ internal fun PlayerScreenRuntime.BindPlayerRuntimeEffects() {
         addonSubtitleFetchKey,
         networkCondition,
     ) {
-        if (activeSourceUrl.startsWith("file:") && externalSubtitles.isNotEmpty()) return@LaunchedEffect
+        if (isLocalPlaybackUrl(activeSourceUrl)) return@LaunchedEffect
         val fetchKey = addonSubtitleFetchKey ?: return@LaunchedEffect
         // For P2P streams, wait until the local engine URL is available before
         // triggering the fetch so that hash computation can use the real HTTP URL.
@@ -1108,6 +1119,7 @@ internal fun PlayerScreenRuntime.removeFailedStreamFromCache() {
  * Each failed URL is refreshed at most once.
  */
 internal fun PlayerScreenRuntime.tryRefreshExpiredLinkAfterError(message: String?): Boolean {
+    if (isLocalPlaybackUrl(activeSourceUrl)) return false
     if (ServerStreams.isServerSourceId(activeProviderAddonId)) return retryServerSourceAfterError(message)
     if (credentialRefreshJob?.isActive == true) return true
     val failedUrl = activeSourceUrl

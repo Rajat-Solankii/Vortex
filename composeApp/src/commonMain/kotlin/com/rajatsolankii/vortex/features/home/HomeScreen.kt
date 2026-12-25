@@ -224,7 +224,7 @@ fun HomeScreen(
             NetworkCondition.Online -> {
                 if (observedOfflineState) {
                     observedOfflineState = false
-                    HomeRepository.refresh(AddonRepository.uiState.value.addons.enabledAddons(), force = true)
+                    HomeRepository.refresh(AddonRepository.uiState.value.addons.enabledAddons(), force = false)
                 }
             }
 
@@ -941,17 +941,53 @@ fun HomeScreen(
             if (itemMode == null) !homeMode.isAnime else itemMode == homeMode
         }
     }
-    val modeHeroItems = remember(homeUiState.heroItems, homeUiState.sections, homeMode) {
-        val fromHero = homeUiState.heroItems.filter { it.homeMode() == homeMode }
-        if (fromHero.size >= 4) {
-            fromHero
-        } else {
-            val preferredRows = listOf(
+    val modeHasTastePicks = remember(tasteProfile, homeMode) {
+        tasteProfile.picksOf(homeMode.catalogType).isNotEmpty()
+    }
+    val tasteAnimeGenres = remember(tasteProfile) {
+        com.rajatsolankii.vortex.features.taste.TasteAnime.topGenresFromPicks(
+            tasteProfile.picksOf("anime"),
+            limit = 3,
+        )
+    }
+    val modeHeroItems = remember(homeUiState.heroItems, homeUiState.sections, homeMode, modeHasTastePicks) {
+        val preferredRows = if (modeHasTastePicks) {
+            listOf(
+                com.rajatsolankii.vortex.features.vortex.VortexBuiltinAddon.FOR_YOU_CATALOG_ID,
                 com.rajatsolankii.vortex.features.vortex.VortexBuiltinAddon.TOP10_CATALOG_ID,
                 "vortex.trending",
                 "vortex.anime_season",
                 "vortex.anime",
             )
+        } else {
+            listOf(
+                com.rajatsolankii.vortex.features.vortex.VortexBuiltinAddon.TOP10_CATALOG_ID,
+                "vortex.trending",
+                "vortex.anime_season",
+                "vortex.anime",
+            )
+        }
+        if (modeHasTastePicks) {
+            val forYouItems = homeUiState.sections
+                .firstOrNull { section ->
+                    section.items.isNotEmpty() &&
+                        section.catalogIdOrNull() == com.rajatsolankii.vortex.features.vortex.VortexBuiltinAddon.FOR_YOU_CATALOG_ID &&
+                        homeModeFor(section.target.contentType, section.catalogIdOrNull().orEmpty()) == homeMode
+                }
+                ?.items
+                .orEmpty()
+            if (forYouItems.isNotEmpty()) {
+                val fromHero = homeUiState.heroItems.filter { it.homeMode() == homeMode }
+                return@remember (forYouItems + fromHero)
+                    .filter { it.poster != null }
+                    .distinctBy { it.stableKey() }
+                    .take(10)
+            }
+        }
+        val fromHero = homeUiState.heroItems.filter { it.homeMode() == homeMode }
+        if (fromHero.size >= 4) {
+            fromHero
+        } else {
             val source = homeUiState.sections
                 .filter { section ->
                     section.items.isNotEmpty() &&
@@ -979,7 +1015,7 @@ fun HomeScreen(
     LaunchedEffect(homeMode) {
         kotlinx.coroutines.delay(1_500)
         if (!latestModeHasRows && !latestHomeLoading) {
-            HomeRepository.refresh(AddonRepository.uiState.value.addons.enabledAddons(), force = true)
+            HomeRepository.refresh(AddonRepository.uiState.value.addons.enabledAddons(), force = false)
         }
     }
     val keyedEnabledHomeItems = remember(enabledHomeItems) {
@@ -1315,7 +1351,11 @@ fun HomeScreen(
 
                     homeBrowseByGenreItem(
                         mode = homeMode,
-                        preferredGenres = if (homeMode == HomeContentMode.Series) tasteProfile.seriesGenreRows else tasteProfile.movieGenreRows,
+                        preferredGenres = when (homeMode) {
+                            HomeContentMode.Series -> tasteProfile.seriesGenreRows
+                            HomeContentMode.Anime -> tasteAnimeGenres
+                            HomeContentMode.Movies -> tasteProfile.movieGenreRows
+                        },
                         sectionPadding = homeSectionPadding,
                         onPosterClick = onPosterClick,
                     )
@@ -1324,7 +1364,7 @@ fun HomeScreen(
                         genres = when (homeMode) {
                             HomeContentMode.Movies -> tasteProfile.movieGenreRows
                             HomeContentMode.Series -> tasteProfile.seriesGenreRows
-                            HomeContentMode.Anime -> emptyList()
+                            HomeContentMode.Anime -> tasteAnimeGenres
                         },
                         sectionPadding = homeSectionPadding,
                         onPosterClick = onPosterClick,

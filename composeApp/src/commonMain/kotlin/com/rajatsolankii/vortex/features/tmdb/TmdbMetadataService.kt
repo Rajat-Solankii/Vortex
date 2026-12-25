@@ -72,7 +72,7 @@ object TmdbMetadataService {
                 ) ?: return@withPermit null
                 val backdrop = buildImageUrl(
                     images.backdrops.selectBestLocalizedImagePath(normalizedLanguage),
-                    "w1280",
+                    "w780",
                 )
                 backdropCacheMutex.withLock {
                     backdropCache[cacheKey] = backdrop
@@ -218,7 +218,7 @@ object TmdbMetadataService {
                 birthday = person.birthday?.takeIf { it.isNotBlank() },
                 deathday = person.deathday?.takeIf { it.isNotBlank() },
                 placeOfBirth = person.placeOfBirth?.takeIf { it.isNotBlank() },
-                profilePhoto = buildImageUrl(person.profilePath, "w500"),
+                profilePhoto = buildImageUrl(person.profilePath, "w342"),
                 knownFor = person.knownForDepartment?.takeIf { it.isNotBlank() },
                 movieCredits = selectPreferredCredits(
                     preferCrew = preferCrew,
@@ -278,7 +278,7 @@ object TmdbMetadataService {
                     fallbackEnglishName = englishTitlesById[credit.id],
                     preferredLanguage = preferredLanguage,
                 ) ?: return@mapNotNull null
-                val poster = buildImageUrl(credit.posterPath, "w500")
+                val poster = buildImageUrl(credit.posterPath, "w342")
                     ?: buildImageUrl(credit.backdropPath, "w780")
                     ?: return@mapNotNull null
                 MetaPreview(
@@ -313,7 +313,7 @@ object TmdbMetadataService {
                     fallbackEnglishName = englishTitlesById[credit.id],
                     preferredLanguage = preferredLanguage,
                 ) ?: return@mapNotNull null
-                val poster = buildImageUrl(credit.posterPath, "w500")
+                val poster = buildImageUrl(credit.posterPath, "w342")
                     ?: buildImageUrl(credit.backdropPath, "w780")
                     ?: return@mapNotNull null
                 MetaPreview(
@@ -352,7 +352,7 @@ object TmdbMetadataService {
                     fallbackEnglishName = englishTitlesById[credit.id],
                     preferredLanguage = preferredLanguage,
                 ) ?: return@mapNotNull null
-                val poster = buildImageUrl(credit.posterPath, "w500")
+                val poster = buildImageUrl(credit.posterPath, "w342")
                     ?: buildImageUrl(credit.backdropPath, "w780")
                     ?: return@mapNotNull null
                 MetaPreview(
@@ -387,7 +387,7 @@ object TmdbMetadataService {
                     fallbackEnglishName = englishTitlesById[credit.id],
                     preferredLanguage = preferredLanguage,
                 ) ?: return@mapNotNull null
-                val poster = buildImageUrl(credit.posterPath, "w500")
+                val poster = buildImageUrl(credit.posterPath, "w342")
                     ?: buildImageUrl(credit.backdropPath, "w780")
                     ?: return@mapNotNull null
                 MetaPreview(
@@ -653,7 +653,7 @@ object TmdbMetadataService {
             preferredLanguage = preferredLanguage,
         ) ?: return null
 
-        val poster = buildImageUrl(result.posterPath, "w500")
+        val poster = buildImageUrl(result.posterPath, "w342")
             ?: buildImageUrl(result.backdropPath, "w780")
             ?: return null
         val releaseInfo = when (mediaType) {
@@ -1048,9 +1048,9 @@ object TmdbMetadataService {
             originalTitle = details.originalTitle ?: details.originalName,
             description = description,
             genres = genres,
-            backdrop = buildImageUrl(details.backdropPath, "w1280"),
-            logo = buildImageUrl(images?.logos.orEmpty().selectBestLocalizedImagePath(normalizedLanguage), "w500"),
-            poster = buildImageUrl(details.posterPath, "w500"),
+            backdrop = buildImageUrl(details.backdropPath, "w780"),
+            logo = buildImageUrl(images?.logos.orEmpty().selectBestLocalizedImagePath(normalizedLanguage), "w300"),
+            poster = buildImageUrl(details.posterPath, "w342"),
             people = people,
             director = directors,
             writer = writers,
@@ -1171,8 +1171,8 @@ object TmdbMetadataService {
                             (season to episodeNumber) to TmdbEpisodeEnrichment(
                                 title = episode.name?.trim()?.takeIf(String::isNotBlank),
                                 overview = episode.overview?.trim()?.takeIf(String::isNotBlank),
-                                thumbnail = buildImageUrl(episode.stillPath, "w500"),
-                                seasonPoster = buildImageUrl(details.posterPath, "w500"),
+                                thumbnail = buildImageUrl(episode.stillPath, "w300"),
+                                seasonPoster = buildImageUrl(details.posterPath, "w342"),
                                 airDate = episode.airDate?.trim()?.takeIf(String::isNotBlank),
                                 runtimeMinutes = episode.runtime,
                             )
@@ -1235,9 +1235,9 @@ object TmdbMetadataService {
                     id = "tmdb:${recommendation.id}",
                     type = inferredType,
                     name = title,
-                    poster = buildImageUrl(recommendation.posterPath, "w500")
+                    poster = buildImageUrl(recommendation.posterPath, "w342")
                         ?: buildImageUrl(recommendation.backdropPath, "w780"),
-                    banner = buildImageUrl(recommendation.backdropPath, "w1280"),
+                    banner = buildImageUrl(recommendation.backdropPath, "w780"),
                     posterShape = PosterShape.Poster,
                     description = recommendation.overview?.trim()?.takeIf(String::isNotBlank),
                     releaseInfo = (recommendation.releaseDate ?: recommendation.firstAirDate)?.take(4),
@@ -1272,8 +1272,8 @@ object TmdbMetadataService {
                     type = "movie",
                     name = title,
                     poster = buildImageUrl(part.backdropPath, "w780")
-                        ?: buildImageUrl(part.posterPath, "w500"),
-                    banner = buildImageUrl(part.backdropPath, "w1280"),
+                        ?: buildImageUrl(part.posterPath, "w342"),
+                    banner = buildImageUrl(part.backdropPath, "w780"),
                     posterShape = PosterShape.Landscape,
                     description = part.overview?.trim()?.takeIf(String::isNotBlank),
                     releaseInfo = part.releaseDate?.take(4),
@@ -1631,7 +1631,7 @@ private fun buildPeople(
             MetaPerson(
                 name = name,
                 role = runBlocking { getString(Res.string.person_role_creator) },
-                photo = buildImageUrl(creator.profilePath, "w500"),
+                photo = buildImageUrl(creator.profilePath, "w185"),
                 tmdbId = creator.id,
             )
         }
@@ -1652,7 +1652,7 @@ private fun buildPeople(
             MetaPerson(
                 name = name,
                 role = runBlocking { getString(Res.string.person_role_director) },
-                photo = buildImageUrl(crew.profilePath, "w500"),
+                photo = buildImageUrl(crew.profilePath, "w185"),
                 tmdbId = crew.id,
             )
         }
@@ -1673,7 +1673,7 @@ private fun buildPeople(
             MetaPerson(
                 name = name,
                 role = runBlocking { getString(Res.string.person_role_writer) },
-                photo = buildImageUrl(crew.profilePath, "w500"),
+                photo = buildImageUrl(crew.profilePath, "w185"),
                 tmdbId = crew.id,
             )
         }
@@ -1690,7 +1690,7 @@ private fun buildPeople(
             MetaPerson(
                 name = name,
                 role = castMember.character?.trim()?.takeIf(String::isNotBlank),
-                photo = buildImageUrl(castMember.profilePath, "w500"),
+                photo = buildImageUrl(castMember.profilePath, "w185"),
                 tmdbId = castMember.id,
             )
         }

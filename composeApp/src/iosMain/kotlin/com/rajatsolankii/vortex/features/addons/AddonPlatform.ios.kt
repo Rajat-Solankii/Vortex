@@ -197,3 +197,5 @@ actual suspend fun httpRequestRaw(
                 },
             )
         }
+
+internal actual fun gunzipBytes(bytes: ByteArray, maxOutputBytes: Int): ByteArray? = null

@@ -3,6 +3,7 @@ package com.rajatsolankii.vortex.features.downloads
 import com.rajatsolankii.vortex.features.player.SubtitleRequestExtras
 import com.rajatsolankii.vortex.features.player.addonSubtitleRequests
 import com.rajatsolankii.vortex.features.streams.StreamItem
+import com.rajatsolankii.vortex.features.vortex.AnilumosAnimeBackend
 import com.rajatsolankii.vortex.features.notifications.EpisodeReleaseNotificationPlatform
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
@@ -83,20 +84,15 @@ object DownloadsRepository {
 
         findPlayableDownloadByVideoId(videoId)?.let { return it }
 
-        return if (seasonNumber != null && episodeNumber != null) {
-            items.firstOrNull { item ->
-                item.parentMetaId == normalizedParentMetaId &&
-                    item.seasonNumber == seasonNumber &&
-                    item.episodeNumber == episodeNumber &&
-                    item.hasPlayableLocalFile()
-            }
-        } else {
-            items.firstOrNull { item ->
-                item.parentMetaId == normalizedParentMetaId &&
-                    item.seasonNumber == null &&
-                    item.episodeNumber == null &&
-                    item.hasPlayableLocalFile()
-            }
+        return items.firstOrNull { item ->
+            item.hasPlayableLocalFile() &&
+                matchesDownloadedTarget(
+                    item = item,
+                    parentMetaId = normalizedParentMetaId,
+                    seasonNumber = seasonNumber,
+                    episodeNumber = episodeNumber,
+                    videoId = videoId,
+                )
         }
     }
 
@@ -205,6 +201,7 @@ object DownloadsRepository {
             providerName = stream.addonName,
             providerAddonId = stream.addonId,
             sourceUrl = sourceUrl,
+            streamType = stream.streamType,
             sourceHeaders = sanitizeRequestHeaders(stream.behaviorHints.proxyHeaders?.request),
             sourceResponseHeaders = sanitizeResponseHeaders(stream.behaviorHints.proxyHeaders?.response),
             subtitleRequests = addonSubtitleRequests(
@@ -548,6 +545,58 @@ private fun buildLogicalKey(
     "${parentMetaId.trim()}|movie"
 }
 
+/**
+ * Matches a downloaded item against a playback request. Keeps strict season matching for
+ * multi-season series so S02E01 never plays S01E01, while allowing AniList anime downloads
+ * to match across `anilist:ID:EP` vs `anilist:ID:1:EP` and `season = null` vs `season = 1`.
+ */
+internal fun matchesDownloadedTarget(
+    item: DownloadItem,
+    parentMetaId: String,
+    seasonNumber: Int?,
+    episodeNumber: Int?,
+    videoId: String? = null,
+): Boolean {
+    val normalizedParent = parentMetaId.trim()
+    val normalizedVideoId = videoId?.trim()?.takeIf { it.isNotEmpty() }
+    if (normalizedVideoId != null && item.videoId.trim() == normalizedVideoId) return true
+
+    val requestedAnime = AnilumosAnimeBackend.parseAnilistTarget(
+        videoId = normalizedVideoId,
+        parentMetaId = normalizedParent,
+        episode = episodeNumber,
+    )
+    if (requestedAnime != null) {
+        val itemAnime = AnilumosAnimeBackend.parseAnilistTarget(
+            videoId = item.videoId,
+            parentMetaId = item.parentMetaId,
+            episode = item.episodeNumber,
+        )
+        if (itemAnime != null &&
+            itemAnime.anilistId == requestedAnime.anilistId &&
+            itemAnime.episode == requestedAnime.episode
+        ) {
+            return true
+        }
+    }
+
+    if (item.parentMetaId.trim() != normalizedParent) return false
+    return if (seasonNumber != null && episodeNumber != null) {
+        if (item.seasonNumber == seasonNumber && item.episodeNumber == episodeNumber) {
+            true
+        } else {
+            // Single-season / anime entries saved before season normalization may store null vs 1.
+            item.episodeNumber == episodeNumber &&
+                ((item.seasonNumber == null && seasonNumber == 1) ||
+                    (normalizedParent.startsWith("anilist:", ignoreCase = true) && (item.seasonNumber ?: 1) == seasonNumber))
+        }
+    } else if (episodeNumber != null) {
+        item.episodeNumber == episodeNumber && (item.seasonNumber == null || item.seasonNumber == 1)
+    } else {
+        item.seasonNumber == null && item.episodeNumber == null
+    }
+}
+
 private fun buildFileName(
     title: String,
     seasonNumber: Int?,
@@ -587,8 +636,14 @@ private fun String.sanitizeFileName(): String =
     trim().replace(Regex("[^A-Za-z0-9._ -]"), "_")
 
 internal fun String.isHlsDownloadUrl(): Boolean {
-    val path = trim().lowercase().substringBefore('#').substringBefore('?')
-    return path.endsWith(".m3u8") || path.endsWith(".m3u") || contains(".m3u8", ignoreCase = true)
+    val lower = trim().lowercase()
+    val path = lower.substringBefore('#').substringBefore('?')
+    return path.endsWith(".m3u8") ||
+        path.endsWith(".m3u") ||
+        lower.contains(".m3u8") ||
+        path.endsWith("/master.txt") ||
+        path.endsWith("/playlist.txt") ||
+        ("/playlist/" in path && "token=" in lower)
 }
 
 private val KNOWN_VIDEO_EXTENSIONS = setOf(

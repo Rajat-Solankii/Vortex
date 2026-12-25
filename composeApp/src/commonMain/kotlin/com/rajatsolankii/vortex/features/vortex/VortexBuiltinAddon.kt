@@ -45,7 +45,7 @@ object VortexBuiltinAddon {
     const val NEW_THIS_YEAR_CATALOG_ID = "vortex.new_this_year"
 
     private const val TMDB_PAGE_SIZE = 20
-    private const val PAGES_PER_REQUEST = 2
+    private const val PAGES_PER_REQUEST = 1
 
     fun handles(url: String): Boolean = url.substringBefore('?').startsWith("$baseUrl/")
 
@@ -89,6 +89,7 @@ object VortexBuiltinAddon {
     private val catalogs = listOf(
         CatalogDef("movie", FOR_YOU_CATALOG_ID, "For You", "taste/for_you"),
         CatalogDef("series", FOR_YOU_CATALOG_ID, "For You", "taste/for_you"),
+        CatalogDef("anime", FOR_YOU_CATALOG_ID, "For You", "taste/for_you"),
         CatalogDef("movie", TOP10_CATALOG_ID, "Top 10 Today", "trending/movie/day"),
         CatalogDef("series", TOP10_CATALOG_ID, "Top 10 Today", "trending/tv/day"),
         CatalogDef("movie", "vortex.trending", "Trending", "trending/movie/week"),
@@ -245,6 +246,23 @@ object VortexBuiltinAddon {
     /** For You: titles recommended from the profile's taste picks, or trending when there are none. */
     private suspend fun forYouCatalog(type: String, skip: Int): JsonObject {
         val picks = com.rajatsolankii.vortex.features.taste.TasteRepository.snapshot().picks
+        if (type == "anime") {
+            if (picks.any { it.type == "anime" }) {
+                val ranked = com.rajatsolankii.vortex.features.taste.TasteAnime.recommendedRaw(picks)
+                if (ranked.isNotEmpty()) {
+                    return buildJsonObject {
+                        putJsonArray("metas") {
+                            ranked.drop(skip).take(FOR_YOU_PAGE_SIZE).forEach { item ->
+                                val id = item.int("id") ?: return@forEach
+                                AnilumosAnimeBackend.rememberAniListSummary(item)
+                                add(AnilumosAnimeBackend.aniListToPreviewJson(item, id))
+                            }
+                        }
+                    }
+                }
+            }
+            return AnilumosAnimeBackend.catalog(catalogId = "vortex.anime_season", skip = skip)
+        }
         val ranked = if (picks.any { it.type == type }) {
             com.rajatsolankii.vortex.features.taste.TasteTmdb.recommendedRaw(type, picks)
         } else {
@@ -276,8 +294,8 @@ object VortexBuiltinAddon {
         put("id", "tmdb:$tmdbId")
         put("type", type)
         put("name", item.string("title") ?: item.string("name") ?: "")
-        VortexApi.image(item.string("poster_path"), "w500")?.let { put("poster", it) }
-        VortexApi.image(item.string("backdrop_path"), "w1280")?.let { put("background", it) }
+        VortexApi.image(item.string("poster_path"), "w342")?.let { put("poster", it) }
+        VortexApi.image(item.string("backdrop_path"), "w780")?.let { put("background", it) }
         item.string("overview")?.takeIf(String::isNotBlank)?.let { put("description", it) }
         val date = item.string("release_date") ?: item.string("first_air_date")
         date?.take(4)?.takeIf { it.length == 4 }?.let { put("releaseInfo", it) }
@@ -315,8 +333,8 @@ object VortexBuiltinAddon {
             put("name", details.string("title") ?: details.string("name") ?: "")
             (details.string("imdb_id") ?: details.obj("external_ids")?.string("imdb_id"))
                 ?.let { put("imdb_id", it) }
-            VortexApi.image(details.string("poster_path"), "w500")?.let { put("poster", it) }
-            VortexApi.image(details.string("backdrop_path"), "original")?.let { put("background", it) }
+            VortexApi.image(details.string("poster_path"), "w342")?.let { put("poster", it) }
+            VortexApi.image(details.string("backdrop_path"), "w780")?.let { put("background", it) }
             bestLogo(details)?.let { put("logo", it) }
             details.string("overview")?.takeIf(String::isNotBlank)?.let { put("description", it) }
             val date = details.string("release_date") ?: details.string("first_air_date")
@@ -375,7 +393,7 @@ object VortexBuiltinAddon {
                     val seasonPosters = details.array("seasons").mapNotNull { it as? JsonObject }
                         .mapNotNull { season ->
                             val number = season.int("season_number") ?: return@mapNotNull null
-                            val poster = VortexApi.image(season.string("poster_path"), "w500") ?: return@mapNotNull null
+                            val poster = VortexApi.image(season.string("poster_path"), "w342") ?: return@mapNotNull null
                             number to poster
                         }
                     if (seasonPosters.isNotEmpty()) {
@@ -414,7 +432,7 @@ object VortexBuiltinAddon {
                             put("season", season)
                             put("episode", number)
                             episode.string("air_date")?.let { put("released", "${it}T00:00:00.000Z") }
-                            VortexApi.image(episode.string("still_path"), "w500")?.let { put("thumbnail", it) }
+                            VortexApi.image(episode.string("still_path"), "w300")?.let { put("thumbnail", it) }
                             episode.string("overview")?.takeIf(String::isNotBlank)?.let { put("overview", it) }
                             episode.int("runtime")?.let { put("runtime", "$it min") }
                             episode.double("vote_average")?.takeIf { it > 0 }?.let { put("rating", it.toString()) }
@@ -444,8 +462,8 @@ object VortexBuiltinAddon {
                             put("id", "tmdb:$recId")
                             put("type", inferredType)
                             put("name", recName)
-                            VortexApi.image(rec.string("poster_path"), "w500")?.let { put("poster", it) }
-                            VortexApi.image(rec.string("backdrop_path"), "w1280")?.let { put("banner", it) }
+                            VortexApi.image(rec.string("poster_path"), "w342")?.let { put("poster", it) }
+                            VortexApi.image(rec.string("backdrop_path"), "w780")?.let { put("banner", it) }
                             rec.string("overview")?.takeIf(String::isNotBlank)?.let { put("description", it) }
                             (rec.string("release_date") ?: rec.string("first_air_date"))?.take(4)?.let { put("releaseInfo", it) }
                             rec.rating()?.let { put("imdbRating", it) }
@@ -480,7 +498,7 @@ object VortexBuiltinAddon {
     private fun bestLogo(details: JsonObject): String? {
         val logos = details.obj("images")?.array("logos").orEmpty().mapNotNull { it as? JsonObject }
         val logo = logos.firstOrNull { it.string("iso_639_1") == "en" } ?: logos.firstOrNull()
-        return VortexApi.image(logo?.string("file_path"), "w500")
+        return VortexApi.image(logo?.string("file_path"), "w300")
     }
 
     private fun ageRating(details: JsonObject, isSeries: Boolean): String? =

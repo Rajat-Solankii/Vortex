@@ -788,7 +788,10 @@ object VortexMediaExtractor {
                     httpRequestRaw(
                         method = "GET",
                         url = rawDirect,
-                        headers = candidateHeaders + mapOf("Accept" to "*/*"),
+                        headers = candidateHeaders + mapOf(
+                            "Accept" to "*/*",
+                            "Range" to "bytes=0-4095",
+                        ),
                         body = "",
                         followRedirects = true,
                         maxResponseBodyBytes = 4 * 1024,

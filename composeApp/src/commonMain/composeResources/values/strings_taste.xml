@@ -26,22 +26,25 @@
 
     <!-- Pick your taste -->
     <string name="taste_title">Pick your taste</string>
-    <string name="taste_subtitle">Choose at least %1$d movies and %1$d series you love. We'll build a For You row from them.</string>
+    <string name="taste_subtitle">Choose at least %1$d movies and %1$d series you love. Pick anime too to personalize anime and Pick.</string>
     <string name="taste_tab_movies">Movies (%1$d/%2$d)</string>
     <string name="taste_tab_series">Series (%1$d/%2$d)</string>
+    <string name="taste_tab_anime">Anime (%1$d)</string>
     <string name="taste_tab_movies_done">Movies ✓</string>
     <string name="taste_tab_series_done">Series ✓</string>
+    <string name="taste_tab_anime_done">Anime (%1$d) ✓</string>
     <string name="taste_search_movies">Search for a movie…</string>
     <string name="taste_search_series">Search for a series…</string>
-    <string name="taste_pick_more">Pick %1$d of each to continue</string>
+    <string name="taste_search_anime">Search for an anime…</string>
+    <string name="taste_pick_more">Pick %1$d movies &amp; series to continue</string>
     <string name="taste_skip">Skip for now</string>
     <string name="taste_your_picks">Your picks</string>
     <string name="taste_more_like_this">More like your picks</string>
     <string name="taste_no_results">Nothing found</string>
     <string name="taste_load_failed">Couldn't load titles. Check your connection.</string>
     <string name="taste_settings_title">Your taste</string>
-    <string name="taste_settings_summary">%1$d movies, %2$d series picked</string>
-    <string name="taste_settings_description">The titles behind your For You row.</string>
+    <string name="taste_settings_summary">%1$d movies, %2$d series, %3$d anime picked</string>
+    <string name="taste_settings_description">The titles behind your For You row and Pick suggestions.</string>
     <string name="taste_save">Save</string>
 
     <!-- Home -->

@@ -38,9 +38,13 @@ object SecureDns : Dns {
 
     private val cache = ConcurrentHashMap<String, Entry>()
 
-    override fun lookup(hostname: String): List<InetAddress> {
+    override fun lookup(hostname: String): List<InetAddress> = lookup(hostname, Dns.SYSTEM)
+
+    fun withFallback(fallback: Dns): Dns = Dns { hostname -> lookup(hostname, fallback) }
+
+    fun lookup(hostname: String, fallback: Dns): List<InetAddress> {
         val host = hostname.lowercase()
-        if (isLiteralOrLocal(host)) return Dns.SYSTEM.lookup(hostname)
+        if (isLiteralOrLocal(host)) return fallback.lookup(hostname)
         val now = System.currentTimeMillis()
         cache[host]?.takeIf { it.expiresAtMs > now }?.let { return it.addresses }
         for (endpoint in endpoints) {
@@ -49,7 +53,7 @@ object SecureDns : Dns {
             cache[host] = Entry(resolved.first, now + resolved.second * 1000L)
             return resolved.first
         }
-        return Dns.SYSTEM.lookup(hostname)
+        return fallback.lookup(hostname)
     }
 
     /** Addresses and TTL (seconds) for [host] from a JSON DoH [endpoint]. */

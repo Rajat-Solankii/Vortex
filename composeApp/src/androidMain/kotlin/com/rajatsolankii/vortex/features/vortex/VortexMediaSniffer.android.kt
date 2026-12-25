@@ -387,7 +387,9 @@ internal actual object VortexPlatformSniffer {
                             explicitStreamType = "mp4",
                             allowNonExtensionMedia = true,
                         )
-                    } else if (isBlockingStaticAsset(reqUrl, headers)) {
+                        // Stop the hidden WebView from streaming the video body after we capture its URL.
+                        return WebResourceResponse("text/plain", "UTF-8", ByteArrayInputStream(ByteArray(0)))
+                    } else if (isBlockingStaticAsset(reqUrl, headers) || isMediaSegmentRequest(reqUrl, headers)) {
                         return WebResourceResponse("text/plain", "UTF-8", ByteArrayInputStream(ByteArray(0)))
                     } else if (!request.isForMainFrame && request.method.equals("GET", ignoreCase = true)) {
                         scheduleResponseProbe(reqUrl, headers, ua)
@@ -494,6 +496,13 @@ internal actual object VortexPlatformSniffer {
         return secDest == "image" || secDest == "font"
     }
 
+    private fun isMediaSegmentRequest(url: String, headers: Map<String, String>): Boolean {
+        val path = url.substringBefore('?').substringBefore('#').lowercase()
+        if (path.endsWith(".ts") || path.endsWith(".m4s") || path.endsWith(".m4a")) return true
+        val secDest = headers.entries.firstOrNull { it.key.equals("Sec-Fetch-Dest", ignoreCase = true) }?.value?.lowercase()
+        return secDest == "audio"
+    }
+
     private fun isSegmentOrAssetUrl(url: String): Boolean {
         val path = url.substringBefore('?').substringBefore('#').lowercase()
         return path.endsWith(".ts") || path.endsWith(".m4s") || path.endsWith(".m4a") ||
@@ -511,7 +520,9 @@ internal actual object VortexPlatformSniffer {
         val path = lower.substringBefore('?').substringBefore('#')
         if (path.endsWith(".html") || path.endsWith(".htm") || "/embed/" in path) return false
         val secDest = headers.entries.firstOrNull { it.key.equals("Sec-Fetch-Dest", ignoreCase = true) }?.value?.lowercase()
-        if (secDest == "document" || secDest == "iframe" || secDest == "script" || secDest == "style" || secDest == "image" || secDest == "font") {
+        if (secDest == "document" || secDest == "iframe" || secDest == "script" || secDest == "style" ||
+            secDest == "image" || secDest == "font" || secDest == "video" || secDest == "audio"
+        ) {
             return false
         }
         if ("/seg-" in path || "/chunk" in path || "/init-" in path || "beacon" in lower || "analytics" in lower || "fonts.googleapis" in lower) {
@@ -530,6 +541,7 @@ internal actual object VortexPlatformSniffer {
             method = "GET",
             connectTimeoutMs = PROBE_TIMEOUT_MS,
             readTimeoutMs = PROBE_TIMEOUT_MS,
+            range = "bytes=0-2047",
         )
         conn.setRequestProperty("Accept", "*/*")
         try {

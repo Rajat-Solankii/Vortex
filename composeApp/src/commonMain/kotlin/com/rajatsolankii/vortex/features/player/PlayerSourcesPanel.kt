@@ -8,6 +8,12 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.collectAsState
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
@@ -80,8 +86,71 @@ fun PlayerSourcesPanel(
 
             Spacer(Modifier.height(16.dp))
 
+            val allStreams = remember(streamsUiState.groups) {
+                streamsUiState.groups.flatMap { it.streams }
+            }
+            val isAnimeSources = remember(allStreams) {
+                com.rajatsolankii.vortex.features.vortex.AnilumosServerRegistry.hasAnimeStreams(allStreams)
+            }
+            val initialDub = remember(currentStream?.url) {
+                com.rajatsolankii.vortex.features.vortex.AnilumosAnimeBackend.parseStreamUrl(currentStream?.url)
+                    ?.audio.equals("dub", ignoreCase = true)
+            }
+            var dubSelected by remember(currentSeason, currentEpisode) { mutableStateOf(initialDub) }
+
+            val subCount = remember(allStreams, isAnimeSources) {
+                if (isAnimeSources) com.rajatsolankii.vortex.features.vortex.AnilumosServerRegistry.filterByAudioBucket(allStreams, false).size else 0
+            }
+            val dubCount = remember(allStreams, isAnimeSources) {
+                if (isAnimeSources) com.rajatsolankii.vortex.features.vortex.AnilumosServerRegistry.filterByAudioBucket(allStreams, true).size else 0
+            }
+            val selectedQuality by VideoQualitySettings.quality.collectAsState()
+            LaunchedEffect(Unit) { VideoQualitySettings.ensureLoaded() }
+            val filteredUiState = remember(streamsUiState, isAnimeSources, dubSelected, selectedQuality) {
+                if (!isAnimeSources) {
+                    streamsUiState
+                } else {
+                    streamsUiState.copy(
+                        groups = streamsUiState.groups.map { group ->
+                            val kept = com.rajatsolankii.vortex.features.vortex.AnilumosServerRegistry.filterByAudioBucket(
+                                group.streams,
+                                dubSelected = dubSelected,
+                            )
+                            val ordered = com.rajatsolankii.vortex.features.vortex.AnilumosServerRegistry.sortByQuality(
+                                kept,
+                                selectedQuality,
+                            ).map { stream ->
+                                val compact = com.rajatsolankii.vortex.features.vortex.AnilumosServerRegistry.compactLabelFor(stream)
+                                if (com.rajatsolankii.vortex.features.vortex.AnilumosAnimeBackend.isAnilumosStreamUrl(stream.playableDirectUrl)) {
+                                    stream.copy(name = compact, title = compact)
+                                } else {
+                                    stream
+                                }
+                            }
+                            group.copy(streams = ordered)
+                        }.filter { it.streams.isNotEmpty() || it.isLoading },
+                    )
+                }
+            }
+
+            if (isAnimeSources) {
+                AnimeAudioBucketToggle(
+                    dubSelected = dubSelected,
+                    subCount = subCount,
+                    dubCount = dubCount,
+                    onSelectDub = { dubSelected = it },
+                )
+                Spacer(Modifier.height(10.dp))
+            }
+
+            VideoQualityChipRow(
+                selected = selectedQuality,
+                onSelect = { VideoQualitySettings.setQuality(it) },
+            )
+            Spacer(Modifier.height(12.dp))
+
             PlayerProviderFilterRow(
-                streamsUiState = streamsUiState,
+                streamsUiState = filteredUiState,
                 onFilterSelected = onFilterSelected,
                 onRefresh = onReload,
             )
@@ -89,8 +158,15 @@ fun PlayerSourcesPanel(
             Spacer(Modifier.height(16.dp))
 
             PlayerStreamList(
-                streamsUiState = streamsUiState,
-                onStreamSelected = onStreamSelected,
+                streamsUiState = filteredUiState,
+                onStreamSelected = { displayedStream ->
+                    // Resolve back to the original StreamItem descriptor so names/hints stay intact.
+                    val original = allStreams.firstOrNull {
+                        it.addonId == displayedStream.addonId &&
+                            it.playableDirectUrl == displayedStream.playableDirectUrl
+                    } ?: displayedStream
+                    onStreamSelected(original)
+                },
                 modifier = Modifier.weight(1f),
                 currentStream = currentStream,
                 currentLabel = stringResource(Res.string.compose_player_playing),

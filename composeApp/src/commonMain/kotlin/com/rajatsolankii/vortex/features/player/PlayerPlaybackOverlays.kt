@@ -125,6 +125,7 @@ internal fun BoxScope.PlayerPlaybackOverlays(
     extractionServerLabel: String? = null,
     activeServerLabel: String? = null,
     showInlineExtractionOrBuffering: Boolean = false,
+    isLocalPlayback: Boolean = false,
 ) {
     AnimatedVisibility(
         visible = playerControlsLocked && lockedOverlayVisible,
@@ -169,8 +170,9 @@ internal fun BoxScope.PlayerPlaybackOverlays(
             backdropArtwork = backdropArtwork,
             isInitialLoading = !initialLoadCompleted,
             isExtractingStream = isExtractingStream,
-            serverLabel = extractionServerLabel ?: activeServerLabel,
-            onSwitchServer = onTryNextServer,
+            serverLabel = if (isLocalPlayback) null else (extractionServerLabel ?: activeServerLabel),
+            onSwitchServer = if (isLocalPlayback) null else onTryNextServer,
+            isLocalPlayback = isLocalPlayback,
             modifier = Modifier.fillMaxSize(),
         )
     }
@@ -255,15 +257,18 @@ internal fun InPlayerExtractionBufferingOverlay(
     serverLabel: String?,
     modifier: Modifier = Modifier,
     onSwitchServer: (() -> Unit)? = null,
+    isLocalPlayback: Boolean = false,
 ) {
     var quoteIndex by remember { mutableIntStateOf(0) }
     // After a few seconds, suggest switching server (restarts when the server changes).
-    var takingLong by remember(serverLabel) { mutableStateOf(false) }
-    LaunchedEffect(serverLabel) {
+    var takingLong by remember(serverLabel, isLocalPlayback) { mutableStateOf(false) }
+    LaunchedEffect(serverLabel, isLocalPlayback) {
+        if (isLocalPlayback) return@LaunchedEffect
         delay(SLOW_LOADING_HINT_MS)
         takingLong = true
     }
-    LaunchedEffect(Unit) {
+    LaunchedEffect(isLocalPlayback) {
+        if (isLocalPlayback) return@LaunchedEffect
         while (true) {
             delay(3_200L)
             quoteIndex = (quoteIndex + 1) % PLAYER_EXTRACTION_QUOTES.size
@@ -271,6 +276,8 @@ internal fun InPlayerExtractionBufferingOverlay(
     }
 
     val statusText = when {
+        isLocalPlayback && isInitialLoading -> "Opening downloaded video..."
+        isLocalPlayback -> "Loading local file..."
         isExtractingStream && !serverLabel.isNullOrBlank() -> "Extracting $serverLabel..."
         isExtractingStream -> "Extracting fast stream..."
         isInitialLoading && !serverLabel.isNullOrBlank() -> "Connecting to $serverLabel..."
@@ -279,6 +286,7 @@ internal fun InPlayerExtractionBufferingOverlay(
         else -> "Buffering stream..."
     }
     val subHintText = when {
+        isLocalPlayback -> "Playing offline from device storage"
         isExtractingStream -> "Racing fastest mirrors automatically"
         isInitialLoading -> "Preparing direct media pipeline"
         else -> "Filling playback buffer"
@@ -373,52 +381,54 @@ internal fun InPlayerExtractionBufferingOverlay(
                 }
             }
 
-            Spacer(Modifier.height(if (compact) 8.dp else 12.dp))
+            if (!isLocalPlayback) {
+                Spacer(Modifier.height(if (compact) 8.dp else 12.dp))
 
-            Crossfade(
-                targetState = quoteIndex,
-                animationSpec = tween(
-                    durationMillis = NuvioTokens.Motion.slowMillis,
-                    easing = NuvioTokens.Motion.standard,
-                ),
-                label = "extractionQuote",
-            ) { idx ->
-                Text(
-                    text = "\u201C${PLAYER_EXTRACTION_QUOTES[idx]}\u201D",
-                    color = tokens.colors.textPrimary.copy(alpha = 0.84f),
-                    fontSize = if (compact) 11.sp else 12.5.sp,
-                    fontStyle = FontStyle.Italic,
-                    lineHeight = if (compact) 15.sp else 18.sp,
-                    textAlign = TextAlign.Center,
-                    maxLines = 2,
-                    overflow = TextOverflow.Ellipsis,
-                    style = MaterialTheme.typography.bodySmall,
-                )
-            }
-
-            AnimatedVisibility(visible = takingLong) {
-                Column(horizontalAlignment = Alignment.CenterHorizontally) {
-                    Spacer(Modifier.height(if (compact) 8.dp else 12.dp))
+                Crossfade(
+                    targetState = quoteIndex,
+                    animationSpec = tween(
+                        durationMillis = NuvioTokens.Motion.slowMillis,
+                        easing = NuvioTokens.Motion.standard,
+                    ),
+                    label = "extractionQuote",
+                ) { idx ->
                     Text(
-                        text = "Taking a while? Try switching to another server.",
-                        color = Color(0xFFFFD54F),
+                        text = "\u201C${PLAYER_EXTRACTION_QUOTES[idx]}\u201D",
+                        color = tokens.colors.textPrimary.copy(alpha = 0.84f),
                         fontSize = if (compact) 11.sp else 12.5.sp,
-                        fontWeight = FontWeight.Medium,
+                        fontStyle = FontStyle.Italic,
+                        lineHeight = if (compact) 15.sp else 18.sp,
                         textAlign = TextAlign.Center,
+                        maxLines = 2,
+                        overflow = TextOverflow.Ellipsis,
+                        style = MaterialTheme.typography.bodySmall,
                     )
-                    if (onSwitchServer != null) {
-                        Spacer(Modifier.height(if (compact) 6.dp else 8.dp))
+                }
+
+                AnimatedVisibility(visible = takingLong) {
+                    Column(horizontalAlignment = Alignment.CenterHorizontally) {
+                        Spacer(Modifier.height(if (compact) 8.dp else 12.dp))
                         Text(
-                            text = "Switch server",
-                            color = Color.Black,
-                            fontSize = if (compact) 11.5.sp else 13.sp,
-                            fontWeight = FontWeight.SemiBold,
-                            modifier = Modifier
-                                .clip(RoundedCornerShape(NuvioTokens.Radius.full))
-                                .background(Color.White)
-                                .clickable(onClick = onSwitchServer)
-                                .padding(horizontal = 14.dp, vertical = 6.dp),
+                            text = "Taking a while? Try switching to another server.",
+                            color = Color(0xFFFFD54F),
+                            fontSize = if (compact) 11.sp else 12.5.sp,
+                            fontWeight = FontWeight.Medium,
+                            textAlign = TextAlign.Center,
                         )
+                        if (onSwitchServer != null) {
+                            Spacer(Modifier.height(if (compact) 6.dp else 8.dp))
+                            Text(
+                                text = "Switch server",
+                                color = Color.Black,
+                                fontSize = if (compact) 11.5.sp else 13.sp,
+                                fontWeight = FontWeight.SemiBold,
+                                modifier = Modifier
+                                    .clip(RoundedCornerShape(NuvioTokens.Radius.full))
+                                    .background(Color.White)
+                                    .clickable(onClick = onSwitchServer)
+                                    .padding(horizontal = 14.dp, vertical = 6.dp),
+                            )
+                        }
                     }
                 }
             }

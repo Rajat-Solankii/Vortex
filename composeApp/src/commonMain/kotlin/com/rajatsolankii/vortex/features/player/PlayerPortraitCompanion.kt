@@ -40,6 +40,7 @@ import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableIntStateOf
@@ -138,6 +139,88 @@ internal fun resolveSelectedServerIndex(
 }
 
 @Composable
+internal fun VideoQualityChipRow(
+    selected: VideoQualityOption,
+    onSelect: (VideoQualityOption) -> Unit,
+    modifier: Modifier = Modifier,
+) {
+    LazyRow(
+        modifier = modifier,
+        horizontalArrangement = Arrangement.spacedBy(6.dp),
+        verticalAlignment = Alignment.CenterVertically,
+    ) {
+        items(VideoQualityOption.entries, key = { it.key }) { option ->
+            val active = option == selected
+            Box(
+                modifier = Modifier
+                    .clip(RoundedCornerShape(NuvioTokens.Radius.full))
+                    .background(
+                        if (active) Color.White.copy(alpha = 0.22f) else Color.White.copy(alpha = 0.06f),
+                    )
+                    .border(
+                        0.75.dp,
+                        if (active) Color.White.copy(alpha = 0.55f) else Color.White.copy(alpha = 0.12f),
+                        RoundedCornerShape(NuvioTokens.Radius.full),
+                    )
+                    .clickable { if (!active) onSelect(option) }
+                    .padding(horizontal = 10.dp, vertical = 4.dp),
+            ) {
+                Text(
+                    text = option.label,
+                    color = if (active) Color.White else Color.White.copy(alpha = 0.72f),
+                    fontSize = 11.sp,
+                    fontWeight = if (active) FontWeight.Bold else FontWeight.Medium,
+                    maxLines = 1,
+                    softWrap = false,
+                )
+            }
+        }
+    }
+}
+
+@Composable
+internal fun AnimeAudioBucketToggle(
+    dubSelected: Boolean,
+    subCount: Int,
+    dubCount: Int,
+    onSelectDub: (Boolean) -> Unit,
+    modifier: Modifier = Modifier,
+) {
+    Row(
+        modifier = modifier
+            .clip(RoundedCornerShape(NuvioTokens.Radius.full))
+            .background(Color.White.copy(alpha = 0.08f))
+            .border(0.75.dp, Color.White.copy(alpha = 0.14f), RoundedCornerShape(NuvioTokens.Radius.full))
+            .padding(2.dp),
+        horizontalArrangement = Arrangement.spacedBy(2.dp),
+    ) {
+        listOf(
+            false to "SUB ($subCount)",
+            true to "DUB ($dubCount)",
+        ).forEach { (isDub, label) ->
+            val active = dubSelected == isDub
+            Box(
+                modifier = Modifier
+                    .clip(RoundedCornerShape(NuvioTokens.Radius.full))
+                    .background(if (active) Color.White else Color.Transparent)
+                    .clickable { if (!active) onSelectDub(isDub) }
+                    .padding(horizontal = 10.dp, vertical = 4.dp),
+                contentAlignment = Alignment.Center,
+            ) {
+                Text(
+                    text = label,
+                    color = if (active) Color.Black else Color.White.copy(alpha = 0.78f),
+                    fontSize = 11.sp,
+                    fontWeight = if (active) FontWeight.Bold else FontWeight.SemiBold,
+                    maxLines = 1,
+                    softWrap = false,
+                )
+            }
+        }
+    }
+}
+
+@Composable
 private fun Modifier.nuvioGlassSurface(
     shape: Shape,
     @Suppress("UNUSED_PARAMETER") hazeState: HazeState?,
@@ -175,6 +258,7 @@ internal fun PlayerPortraitCompanion(
     activeEpisodeTitle: String?,
     activeServerLabel: String,
     isExtractingStream: Boolean,
+    isLocalPlayback: Boolean = false,
     allServers: List<StreamItem>,
     isSourcesLoading: Boolean,
     activeSourceUrl: String,
@@ -365,16 +449,33 @@ internal fun PlayerPortraitCompanion(
 
             // 2. Quick Glass Action Pills
             item(key = "quick_actions") {
+                val selectedQuality by VideoQualitySettings.quality.collectAsState()
+                LaunchedEffect(Unit) { VideoQualitySettings.ensureLoaded() }
                 LazyRow(
                     contentPadding = PaddingValues(horizontal = 16.dp),
                     horizontalArrangement = Arrangement.spacedBy(8.dp),
                 ) {
                     item("servers") {
                         QuickActionPill(
-                            label = "Servers (${allServers.size})",
+                            label = if (isLocalPlayback && allServers.isEmpty()) {
+                                "Offline"
+                            } else {
+                                "Servers (${allServers.size})"
+                            },
                             painter = appIconPainter(AppIconResource.PlayerSource),
                             hazeState = glassHazeState,
                             onClick = onOpenSourcesPanel,
+                        )
+                    }
+                    item("quality") {
+                        QuickActionPill(
+                            label = "Quality: ${selectedQuality.label}",
+                            hazeState = glassHazeState,
+                            onClick = {
+                                val options = VideoQualityOption.entries
+                                val next = options[(options.indexOf(selectedQuality) + 1) % options.size]
+                                VideoQualitySettings.setQuality(next)
+                            },
                         )
                     }
                     if (onShare != null) {
@@ -387,7 +488,7 @@ internal fun PlayerPortraitCompanion(
                             )
                         }
                     }
-                    if (onDownload != null) {
+                    if (onDownload != null && !isLocalPlayback) {
                         item("download") {
                             QuickActionPill(
                                 label = "Download",
@@ -401,8 +502,42 @@ internal fun PlayerPortraitCompanion(
                 Spacer(Modifier.height(16.dp))
             }
 
-            // 3. All Servers Strip
+            // 3. All Servers Strip (with clean AniLumos-style SUB / DUB toggle for anime)
             item(key = "servers_section") {
+                val isAnimeServers = remember(allServers) {
+                    com.rajatsolankii.vortex.features.vortex.AnilumosServerRegistry.hasAnimeStreams(allServers)
+                }
+                val initialDub = remember(activeVortexEmbedUrl, activeSourceUrl) {
+                    val activeSpec = com.rajatsolankii.vortex.features.vortex.AnilumosAnimeBackend.parseStreamUrl(
+                        activeVortexEmbedUrl ?: activeSourceUrl,
+                    )
+                    activeSpec?.audio.equals("dub", ignoreCase = true)
+                }
+                var dubSelected by remember(parentMetaId, activeSeasonNumber, activeEpisodeNumber) {
+                    mutableStateOf(initialDub)
+                }
+                val selectedQuality by VideoQualitySettings.quality.collectAsState()
+                val visibleServers = remember(allServers, isAnimeServers, dubSelected, selectedQuality) {
+                    if (isAnimeServers) {
+                        val bucketed = com.rajatsolankii.vortex.features.vortex.AnilumosServerRegistry.filterByAudioBucket(
+                            allServers,
+                            dubSelected = dubSelected,
+                        )
+                        com.rajatsolankii.vortex.features.vortex.AnilumosServerRegistry.sortByQuality(
+                            bucketed,
+                            selectedQuality,
+                        )
+                    } else {
+                        allServers
+                    }
+                }
+                val subCount = remember(allServers, isAnimeServers) {
+                    if (isAnimeServers) com.rajatsolankii.vortex.features.vortex.AnilumosServerRegistry.filterByAudioBucket(allServers, false).size else 0
+                }
+                val dubCount = remember(allServers, isAnimeServers) {
+                    if (isAnimeServers) com.rajatsolankii.vortex.features.vortex.AnilumosServerRegistry.filterByAudioBucket(allServers, true).size else 0
+                }
+
                 Row(
                     modifier = Modifier
                         .fillMaxWidth()
@@ -415,11 +550,24 @@ internal fun PlayerPortraitCompanion(
                         style = MaterialTheme.typography.titleMedium,
                     )
                     Spacer(Modifier.width(8.dp))
-                    Text(
-                        text = if (allServers.isNotEmpty()) "${allServers.size} servers" else "Searching...",
-                        color = tokens.colors.textMuted,
-                        style = MaterialTheme.typography.labelMedium,
-                    )
+                    if (isAnimeServers) {
+                        AnimeAudioBucketToggle(
+                            dubSelected = dubSelected,
+                            subCount = subCount,
+                            dubCount = dubCount,
+                            onSelectDub = { dubSelected = it },
+                        )
+                    } else {
+                        Text(
+                            text = when {
+                                visibleServers.isNotEmpty() -> "${visibleServers.size} servers"
+                                isLocalPlayback && !isSourcesLoading -> "Playing offline"
+                                else -> "Searching..."
+                            },
+                            color = tokens.colors.textMuted,
+                            style = MaterialTheme.typography.labelMedium,
+                        )
+                    }
                     Spacer(Modifier.weight(1f))
                     if (isSourcesLoading) {
                         CircularProgressIndicator(
@@ -442,9 +590,19 @@ internal fun PlayerPortraitCompanion(
                     }
                 }
 
-                Spacer(Modifier.height(8.dp))
+                if (!isLocalPlayback || visibleServers.isNotEmpty()) {
+                    Spacer(Modifier.height(8.dp))
 
-                if (allServers.isEmpty()) {
+                    VideoQualityChipRow(
+                        selected = selectedQuality,
+                        onSelect = { VideoQualitySettings.setQuality(it) },
+                        modifier = Modifier.padding(horizontal = 16.dp),
+                    )
+                }
+
+                Spacer(Modifier.height(10.dp))
+
+                if (visibleServers.isEmpty()) {
                     Box(
                         modifier = Modifier
                             .fillMaxWidth()
@@ -458,20 +616,24 @@ internal fun PlayerPortraitCompanion(
                             .padding(horizontal = 14.dp, vertical = 12.dp),
                     ) {
                         Text(
-                            text = if (isSourcesLoading) "Fetching servers..." else "No servers reported yet — tap Refresh to retry.",
+                            text = when {
+                                isSourcesLoading -> "Fetching servers..."
+                                isLocalPlayback -> "Playing downloaded file offline. Tap Refresh to browse online servers."
+                                else -> "No servers reported yet — tap Refresh to retry."
+                            },
                             color = tokens.colors.textSecondary,
                             style = MaterialTheme.typography.bodySmall,
                         )
                     }
                 } else {
                     val selectedServerIndex = remember(
-                        allServers,
+                        visibleServers,
                         activeSourceUrl,
                         activeVortexEmbedUrl,
                         activeStreamTitle,
                     ) {
                         resolveSelectedServerIndex(
-                            allServers = allServers,
+                            allServers = visibleServers,
                             activeSourceUrl = activeSourceUrl,
                             activeVortexEmbedUrl = activeVortexEmbedUrl,
                             activeStreamTitle = activeStreamTitle,
@@ -482,14 +644,20 @@ internal fun PlayerPortraitCompanion(
                         horizontalArrangement = Arrangement.spacedBy(10.dp),
                     ) {
                         itemsIndexed(
-                            items = allServers,
+                            items = visibleServers,
                             key = { idx, item ->
                                 "${item.addonId}:${item.playableDirectUrl ?: item.externalUrl ?: item.displayServerLabel()}#$idx"
                             },
                         ) { idx, stream ->
                             val isSelected = idx == selectedServerIndex
+                            val chipStream = if (isAnimeServers) {
+                                val compact = com.rajatsolankii.vortex.features.vortex.AnilumosServerRegistry.compactLabelFor(stream)
+                                stream.copy(name = compact, title = compact)
+                            } else {
+                                stream
+                            }
                             ServerChipCard(
-                                stream = stream,
+                                stream = chipStream,
                                 isSelected = isSelected,
                                 isExtracting = isSelected && isExtractingStream,
                                 hazeState = glassHazeState,

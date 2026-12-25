@@ -679,13 +679,17 @@ internal fun PlayerScreenRuntime.playNextEpisode(automatic: Boolean = false) {
 }
 
 internal fun PlayerScreenRuntime.openSourcesPanel() {
-    val vid = activeVideoId ?: return
-    PlayerStreamsRepository.loadSources(
-        type = contentType ?: parentMetaType,
-        videoId = vid,
-        season = activeSeasonNumber,
-        episode = activeEpisodeNumber,
-    )
+    val vid = activeVideoId
+    if (vid != null && !isLocalPlaybackUrl(activeSourceUrl)) {
+        PlayerStreamsRepository.loadSources(
+            type = contentType ?: parentMetaType,
+            videoId = vid,
+            season = activeSeasonNumber,
+            episode = activeEpisodeNumber,
+        )
+    } else if (vid == null) {
+        return
+    }
     showSourcesPanel = true
     showEpisodesPanel = false
     showChaptersPanel = false

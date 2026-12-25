@@ -32,6 +32,7 @@ internal fun PlayerScreenRuntime.downloadCurrentStream() {
     val base = activeStream
     val stream = (base ?: StreamItem(addonName = activeProviderName, addonId = activeProviderAddonId.orEmpty())).copy(
         url = url,
+        streamType = activeStreamType ?: base?.streamType,
         name = activeStreamTitle.ifBlank { base?.name.orEmpty() }.ifBlank { null },
         description = activeStreamSubtitle ?: base?.description,
         externalSubtitles = (externalSubtitles + (base?.externalSubtitles ?: emptyList())).distinctBy { it.url },

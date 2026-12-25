@@ -8,6 +8,7 @@ import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.offset
@@ -32,13 +33,17 @@ import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.vector.ImageVector
+import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
+import coil3.compose.AsyncImage
 import com.rajatsolankii.vortex.core.ui.nuvio
+import com.rajatsolankii.vortex.features.profiles.AvatarRepository
 import com.rajatsolankii.vortex.features.profiles.ProfileRepository
+import com.rajatsolankii.vortex.features.profiles.profileAvatarImageUrl
 import com.rajatsolankii.vortex.features.taste.TasteRepository
 import com.rajatsolankii.vortex.generated.resources.*
 import org.jetbrains.compose.resources.StringResource
@@ -80,7 +85,12 @@ internal fun LazyListScope.settingsHubContent(
             HubRow(
                 icon = SettingsPage.Taste.icon,
                 title = stringResource(Res.string.taste_settings_title),
-                subtitle = stringResource(Res.string.taste_settings_summary, taste.picksOf("movie").size, taste.picksOf("series").size),
+                subtitle = stringResource(
+                    Res.string.taste_settings_summary,
+                    taste.picksOf("movie").size,
+                    taste.picksOf("series").size,
+                    taste.picksOf("anime").size,
+                ),
                 onClick = { onPageClick(SettingsPage.Taste) },
             )
             HubRow(
@@ -131,9 +141,17 @@ internal fun LazyListScope.settingsHubContent(
 private fun HubProfileCard(onClick: () -> Unit, onSwitchProfileClick: (() -> Unit)?) {
     val colors = MaterialTheme.nuvio.colors
     val profileState by ProfileRepository.state.collectAsStateWithLifecycle()
+    val avatars by AvatarRepository.avatars.collectAsStateWithLifecycle()
     val profile = profileState.activeProfile
     val name = profile?.name?.ifBlank { null } ?: "Vortex"
     val avatarColor = profile?.avatarColorHex?.let(::parseHexColor) ?: colors.accent
+    val avatarItem = remember(profile?.avatarId, avatars) {
+        profile?.avatarId?.let { id -> avatars.find { it.id == id } }
+    }
+    val avatarImageUrl = remember(profile?.avatarUrl, avatarItem) {
+        profile?.let { profileAvatarImageUrl(it, avatarItem) }
+    }
+    val avatarBgColor = avatarItem?.bgColor?.let(::parseHexColor) ?: avatarColor
     Box(
         modifier = Modifier
             .fillMaxWidth()
@@ -157,16 +175,27 @@ private fun HubProfileCard(onClick: () -> Unit, onSwitchProfileClick: (() -> Uni
                     modifier = Modifier
                         .size(64.dp)
                         .clip(CircleShape)
-                        .background(avatarColor.copy(alpha = 0.35f))
+                        .background(
+                            if (avatarImageUrl != null) avatarBgColor else avatarColor.copy(alpha = 0.35f),
+                        )
                         .border(2.dp, avatarColor, CircleShape),
                     contentAlignment = Alignment.Center,
                 ) {
-                    Text(
-                        text = name.take(1).uppercase(),
-                        style = MaterialTheme.typography.headlineMedium,
-                        fontWeight = FontWeight.Bold,
-                        color = colors.textPrimary,
-                    )
+                    if (avatarImageUrl != null) {
+                        AsyncImage(
+                            model = avatarImageUrl,
+                            contentDescription = name,
+                            contentScale = ContentScale.Crop,
+                            modifier = Modifier.fillMaxSize().clip(CircleShape),
+                        )
+                    } else {
+                        Text(
+                            text = name.take(1).uppercase(),
+                            style = MaterialTheme.typography.headlineMedium,
+                            fontWeight = FontWeight.Bold,
+                            color = colors.textPrimary,
+                        )
+                    }
                 }
                 Spacer(Modifier.width(16.dp))
                 Column(modifier = Modifier.weight(1f)) {

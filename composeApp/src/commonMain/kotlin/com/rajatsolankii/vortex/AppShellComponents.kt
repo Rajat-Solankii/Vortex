@@ -32,6 +32,7 @@ import com.rajatsolankii.vortex.features.library.LibraryItem
 import com.rajatsolankii.vortex.features.library.LibraryScreen
 import com.rajatsolankii.vortex.features.library.LibrarySection
 import com.rajatsolankii.vortex.features.library.LibrarySortOption
+import com.rajatsolankii.vortex.features.mood.MoodDiscoveryScreen
 import com.rajatsolankii.vortex.features.profiles.NuvioProfile
 import com.rajatsolankii.vortex.features.profiles.ProfileBackgroundBackdrop
 import com.rajatsolankii.vortex.features.search.SearchScreen
@@ -79,6 +80,7 @@ internal data class AppTabState(
 internal data class AppTabRequests(
     val homeScrollToTopRequests: Flow<Unit>,
     val searchScrollToTopRequests: Flow<Unit>,
+    val moodShuffleRequests: Flow<Unit>,
     val libraryScrollToTopRequests: Flow<Unit>,
     val settingsRootActionRequests: Flow<Unit>,
 )
@@ -153,6 +155,14 @@ internal fun AppTabHost(
                     onPosterLongClick = actions.onPosterLongClick,
                     searchFocusRequestCount = state.searchFocusRequestCount,
                     scrollToTopRequests = requests.searchScrollToTopRequests,
+                )
+            }
+
+            AppScreenTab.Mood -> {
+                MoodDiscoveryScreen(
+                    modifier = Modifier.fillMaxSize(),
+                    shuffleRequests = requests.moodShuffleRequests,
+                    onPosterClick = actions.onPosterClick,
                 )
             }
 

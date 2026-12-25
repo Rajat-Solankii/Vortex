@@ -194,12 +194,6 @@ fun MetaDetailsScreen(
     animatedVisibilityScope: AnimatedVisibilityScope? = null,
     modifier: Modifier = Modifier,
 ) {
-    // Start resolving a movie's stream while the viewer reads the page, so Play starts sooner.
-    androidx.compose.runtime.LaunchedEffect(type, id) {
-        if (!type.equals("series", ignoreCase = true) && !type.equals("tv", ignoreCase = true)) {
-            com.rajatsolankii.vortex.features.streams.PlaybackPrewarm.prewarmPlayback(type, id, season = null, episode = null)
-        }
-    }
     val playbackAvailability = rememberPlaybackAvailability()
     val shuffleProfile by remember {
         EpisodeShuffleRepository.ensureLoaded()

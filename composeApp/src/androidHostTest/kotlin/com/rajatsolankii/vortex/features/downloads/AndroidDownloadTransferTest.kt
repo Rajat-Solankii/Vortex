@@ -127,6 +127,40 @@ class AndroidDownloadTransferTest {
         assertFalse(shouldRetryAndroidDownload(DownloadHttpException(403), 0))
         assertFalse(shouldRetryAndroidDownload(IOException("connection lost"), 4))
     }
+
+    @Test
+    fun rejectsHtmlBlockPageReturnedWithHttp200(): Unit = runBlocking {
+        MockWebServer().use { server ->
+            server.enqueue(
+                MockResponse()
+                    .setHeader("Content-Type", "text/html; charset=utf-8")
+                    .setBody("<html><body>Blocked</body></html>"),
+            )
+            val directory = temporary.newFolder()
+            assertFailsWith<IOException> {
+                transferAndroidDownload(
+                    item = downloadItem(server.url("/movie.mp4").toString()),
+                    directory = directory,
+                    validator = null,
+                    onHeaders = { _, _ -> },
+                    onProgress = { _, _ -> },
+                )
+            }
+            assertFalse(File(directory, "video.mkv.part").exists())
+        }
+    }
+
+    @Test
+    fun movesFinalizedFileFromSeparateWorkDirectory() {
+        val workDir = temporary.newFolder("work")
+        val destDir = temporary.newFolder("dest")
+        val source = File(workDir, "video.mp4.part").apply { writeText("payload") }
+        val target = File(destDir, "video.mp4")
+
+        assertTrue(moveDownloadFile(source, target))
+        assertFalse(source.exists())
+        assertEquals("payload", target.readText())
+    }
 }
 
 internal fun downloadItem(url: String = "https://example.com/video.mkv", id: String = "test-download") = DownloadItem(
