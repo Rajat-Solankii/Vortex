@@ -51,7 +51,7 @@ import com.rajatsolankii.vortex.features.home.components.HomeTop10Section
 import com.rajatsolankii.vortex.features.home.components.PosterRatingRow
 import com.rajatsolankii.vortex.features.home.components.ShowcaseSectionHeader
 import com.rajatsolankii.vortex.features.vortex.AnilumosAnimeBackend
-import com.rajatsolankii.vortex.features.vortex.TmdbGenres
+import com.rajatsolankii.vortex.features.vortex.CinemetaApi
 import com.rajatsolankii.vortex.features.vortex.VortexBuiltinAddon
 import com.rajatsolankii.vortex.generated.resources.*
 import kotlinx.coroutines.sync.Mutex
@@ -60,8 +60,8 @@ import org.jetbrains.compose.resources.stringResource
 
 /** Genres offered as tiles and chips for a Home mode. */
 internal fun homeGenresFor(mode: HomeContentMode): List<String> = when (mode) {
-    HomeContentMode.Movies -> TmdbGenres.MOVIE.values.toList()
-    HomeContentMode.Series -> TmdbGenres.TV.values.toList()
+    HomeContentMode.Movies -> CinemetaApi.MOVIE_GENRES
+    HomeContentMode.Series -> CinemetaApi.SERIES_GENRES
     HomeContentMode.Anime -> AnilumosAnimeBackend.GENRES.filterNot { it == "Ecchi" }
 }
 

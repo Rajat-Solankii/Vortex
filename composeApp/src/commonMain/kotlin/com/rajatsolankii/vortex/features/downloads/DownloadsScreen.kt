@@ -74,10 +74,10 @@ fun DownloadsScreen(
     onNavigateToShow: ((showId: String, title: String) -> Unit)? = null,
     onBackFromShow: (() -> Unit)? = null,
 ) {
-    val uiState by remember {
-        DownloadsRepository.ensureLoaded()
-        DownloadsRepository.uiState
-    }.collectAsStateWithLifecycle()
+    val uiState by DownloadsRepository.uiState.collectAsStateWithLifecycle()
+    LaunchedEffect(Unit) {
+        DownloadsRepository.ensureLoadedAsync()
+    }
     val watchProgressState by remember {
         WatchProgressRepository.ensureLoaded()
         WatchProgressRepository.uiState

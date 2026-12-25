@@ -5,6 +5,8 @@ import com.rajatsolankii.vortex.features.player.addonSubtitleRequests
 import com.rajatsolankii.vortex.features.streams.StreamItem
 import com.rajatsolankii.vortex.features.vortex.AnilumosAnimeBackend
 import com.rajatsolankii.vortex.features.notifications.EpisodeReleaseNotificationPlatform
+import kotlinx.atomicfu.locks.SynchronizedObject
+import kotlinx.atomicfu.locks.synchronized
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.SupervisorJob
@@ -23,6 +25,8 @@ import org.jetbrains.compose.resources.getString
 
 object DownloadsRepository {
     private val permissionScope = CoroutineScope(SupervisorJob() + Dispatchers.Main)
+    private val loadScope = CoroutineScope(SupervisorJob() + Dispatchers.Default)
+    private val loadLock = SynchronizedObject()
 
     /** Download progress is shown as a notification, which Android 13+ only allows after asking. */
     private fun requestNotificationPermissionForDownloads() {
@@ -42,8 +46,18 @@ object DownloadsRepository {
     private var nextDownloadOrdinal = 0L
 
     fun ensureLoaded() {
+        synchronized(loadLock) {
+            if (hasLoaded) return
+            loadFromDisk()
+        }
+    }
+
+    /** Off-main-thread load for UI headers/buttons so file existence checks never stall frames. */
+    fun ensureLoadedAsync() {
         if (hasLoaded) return
-        loadFromDisk()
+        loadScope.launch {
+            ensureLoaded()
+        }
     }
 
     fun onProfileChanged() {

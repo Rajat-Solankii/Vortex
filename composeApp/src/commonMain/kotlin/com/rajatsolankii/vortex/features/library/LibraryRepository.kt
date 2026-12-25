@@ -127,6 +127,19 @@ object LibraryRepository {
         activeLibraryProvider()?.let(::refreshLibraryProviderAsync)
     }
 
+    /**
+     * Non-blocking variant for UI entry points so opening the Library tab never parses
+     * local storage JSON or prepares tracking providers on the main thread.
+     */
+    fun ensureLoadedAsync() {
+        val activeProfileId = ProfileRepository.activeProfileId
+        val snapshot = localState.snapshot()
+        if (snapshot.hasLoaded && snapshot.token.profileId == activeProfileId) return
+        syncScope.launch {
+            ensureLoaded()
+        }
+    }
+
     fun onProfileChanged(profileId: Int) {
         val current = localState.snapshot()
         if (profileId == current.token.profileId && current.hasLoaded) return

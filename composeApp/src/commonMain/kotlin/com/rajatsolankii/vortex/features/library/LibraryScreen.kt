@@ -128,10 +128,10 @@ fun LibraryScreen(
             )
         }
     }
-    val uiState by remember {
-        LibraryRepository.ensureLoaded()
-        LibraryRepository.uiState
-    }.collectAsStateWithLifecycle()
+    val uiState by LibraryRepository.uiState.collectAsStateWithLifecycle()
+    LaunchedEffect(ProfileRepository.activeProfileId) {
+        LibraryRepository.ensureLoadedAsync()
+    }
     val libraryPosterPattern by remember {
         CustomPosterUrlRepository.ensureLoaded()
         CustomPosterUrlRepository.pattern

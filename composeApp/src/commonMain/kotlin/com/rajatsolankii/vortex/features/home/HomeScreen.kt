@@ -1349,6 +1349,14 @@ fun HomeScreen(
                         }
                     }
 
+                    homeMultiRecommendationItems(
+                        mode = homeMode,
+                        tasteProfile = tasteProfile,
+                        sectionPadding = homeSectionPadding,
+                        onPosterClick = onPosterClick,
+                        onCatalogClick = onCatalogClick,
+                    )
+
                     homeBrowseByGenreItem(
                         mode = homeMode,
                         preferredGenres = when (homeMode) {

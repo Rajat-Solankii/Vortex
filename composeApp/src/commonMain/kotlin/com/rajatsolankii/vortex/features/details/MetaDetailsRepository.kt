@@ -147,7 +147,11 @@ object MetaDetailsRepository {
                 if (base != null) {
                     if (activeRequestKey != requestKey) return@launch
                     _uiState.value = MetaDetailsUiState(isLoading = true, meta = base.withUnreleasedFilter())
-                    val result = if (metaLookupId.startsWith("anilist:", ignoreCase = true)) {
+                    val skipTmdbEnrich = metaLookupId.startsWith("anilist:", ignoreCase = true) ||
+                        ((metaLookupId.startsWith("tt", ignoreCase = true) || base.id.startsWith("tt", ignoreCase = true)) &&
+                            base.poster != null &&
+                            (!base.description.isNullOrBlank() || !base.background.isNullOrBlank()))
+                    val result = if (skipTmdbEnrich) {
                         base
                     } else {
                         withContext(Dispatchers.Default) { enrichWithTmdb(base, metaLookupId) }
@@ -273,6 +277,7 @@ object MetaDetailsRepository {
     private const val FETCH_TIMEOUT_MS = 5_000L
     private const val METADATA_PROVIDER_READY_TIMEOUT_MS = 10_000L
     private const val TMDB_ENRICH_TIMEOUT_MS = 5_000L
+    private const val LEGACY_TMDB_LOOKUP_TIMEOUT_MS = 3_000L
 
     private suspend fun enrichWithTmdb(meta: MetaDetails, fallbackItemId: String): MetaDetails =
         withTimeoutOrNull(TMDB_ENRICH_TIMEOUT_MS) {
@@ -361,7 +366,7 @@ object MetaDetailsRepository {
             ?.toIntOrNull()
             ?: return itemId
 
-        return withTimeoutOrNull(FETCH_TIMEOUT_MS) {
+        return withTimeoutOrNull(LEGACY_TMDB_LOOKUP_TIMEOUT_MS) {
             TmdbService.tmdbToImdb(tmdbId = tmdbId, mediaType = itemType)
         }
             ?.takeIf { it.isNotBlank() }

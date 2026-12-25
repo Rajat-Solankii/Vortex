@@ -11,6 +11,7 @@ import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.remember
 import androidx.compose.ui.Modifier
@@ -35,10 +36,10 @@ import org.jetbrains.compose.resources.stringResource
 
 @Composable
 internal fun LibraryDownloadsButton(onClick: () -> Unit) {
-    val downloads by remember {
-        DownloadsRepository.ensureLoaded()
-        DownloadsRepository.uiState
-    }.collectAsStateWithLifecycle()
+    val downloads by DownloadsRepository.uiState.collectAsStateWithLifecycle()
+    LaunchedEffect(Unit) {
+        DownloadsRepository.ensureLoadedAsync()
+    }
     val hasUnseenCompleted by DownloadsRepository.hasUnseenCompleted.collectAsStateWithLifecycle()
 
     IconButton(onClick = onClick) {
