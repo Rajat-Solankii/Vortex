@@ -64,6 +64,7 @@ import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.material.icons.automirrored.rounded.Toc
 import androidx.compose.ui.draw.drawWithContent
+import androidx.compose.ui.geometry.CornerRadius
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.Color
@@ -84,6 +85,7 @@ import com.rajatsolankii.vortex.core.ui.accentBrush
 import com.rajatsolankii.vortex.core.ui.appIconPainter
 import com.rajatsolankii.vortex.core.ui.gradientMask
 import com.rajatsolankii.vortex.core.ui.nuvioTypeScale
+import com.rajatsolankii.vortex.features.player.skip.SkipInterval
 import com.rajatsolankii.vortex.features.streams.StreamBadge
 import com.rajatsolankii.vortex.generated.resources.*
 import org.jetbrains.compose.resources.stringResource
@@ -130,6 +132,7 @@ internal fun PlayerControlsShell(
     onEpisodesClick: (() -> Unit)? = null,
     chapters: List<PlayerChapter> = emptyList(),
     onChaptersClick: (() -> Unit)? = null,
+    skipIntervals: List<SkipInterval> = emptyList(),
     onOpenInExternalPlayer: (() -> Unit)? = null,
     onSubmitIntroClick: (() -> Unit)? = null,
     onSwitchEngineClick: (() -> Unit)? = null,
@@ -179,6 +182,7 @@ internal fun PlayerControlsShell(
             onEpisodesClick = onEpisodesClick,
             onChaptersClick = onChaptersClick,
             chapters = chapters,
+            skipIntervals = skipIntervals,
             onSpeedClick = onSpeedClick,
             onResizeModeClick = onResizeModeClick,
             onVideoSettingsClick = onVideoSettingsClick,
@@ -355,6 +359,7 @@ internal fun PlayerControlsShell(
                     onSourcesClick = onSourcesClick,
                     onEpisodesClick = onEpisodesClick,
                     chapters = chapters,
+                    skipIntervals = skipIntervals,
                     onChaptersClick = onChaptersClick,
                     modifier = Modifier
                         .align(Alignment.BottomCenter)
@@ -398,6 +403,7 @@ internal fun PlayerControlsShell(
                             onScrubFinished(it)
                         },
                         chapters = chapters,
+                        skipIntervals = skipIntervals,
                         compact = compactPortraitLayout,
                     )
                     PlayerControlActions(
@@ -830,6 +836,7 @@ private fun ProgressControls(
     onEpisodesClick: (() -> Unit)? = null,
     chapters: List<PlayerChapter> = emptyList(),
     onChaptersClick: (() -> Unit)? = null,
+    skipIntervals: List<SkipInterval> = emptyList(),
     modifier: Modifier = Modifier,
 ) {
     val aspectRatioPainter = appIconPainter(AppIconResource.PlayerAspectRatio)
@@ -851,6 +858,7 @@ private fun ProgressControls(
             onScrubChange = onScrubChange,
             onScrubFinished = onScrubFinished,
             chapters = chapters,
+            skipIntervals = skipIntervals,
         )
         Row(
             modifier = Modifier.fillMaxWidth(),
@@ -926,6 +934,7 @@ internal fun PlayerSeekBar(
     onScrubFinished: (Long) -> Unit,
     modifier: Modifier = Modifier,
     chapters: List<PlayerChapter> = emptyList(),
+    skipIntervals: List<SkipInterval> = emptyList(),
 ) {
     val seekDurationMs = durationMs.coerceAtLeast(1L)
     val seekDescription = stringResource(Res.string.player_seek_position)
@@ -942,7 +951,7 @@ internal fun PlayerSeekBar(
             onValueChange = { value -> onScrubChange(value.toLong()) },
             onValueChangeFinished = { onScrubFinished(displayedPositionMs.coerceIn(0L, seekDurationMs)) },
             enabled = durationMs > 0L,
-            track = { sliderState -> PlayerProgressTrack(sliderState, chapters, durationMs) },
+            track = { sliderState -> PlayerProgressTrack(sliderState, chapters, durationMs, skipIntervals) },
         )
         Row(
             modifier = Modifier
@@ -963,8 +972,12 @@ private fun PlayerProgressTrack(
     sliderState: SliderState,
     chapters: List<PlayerChapter> = emptyList(),
     durationMs: Long = 0L,
+    skipIntervals: List<SkipInterval> = emptyList(),
 ) {
     val palette = MaterialTheme.themePalette
+    val highlightSegments = remember(skipIntervals, durationMs) {
+        resolveTimelineHighlightSegments(skipIntervals, durationMs)
+    }
     val inactiveTrackColors = SliderDefaults.colors(
         activeTrackColor = Color.Transparent,
         disabledActiveTrackColor = Color.Transparent,
@@ -980,6 +993,25 @@ private fun PlayerProgressTrack(
         modifier = Modifier.drawWithContent {
             drawContent()
             if (durationMs <= 0L) return@drawWithContent
+            if (highlightSegments.isNotEmpty()) {
+                val trackHeight = 4.dp.toPx().coerceAtMost(size.height)
+                val topY = (size.height - trackHeight) / 2f
+                val corner = CornerRadius(trackHeight / 2f)
+                val minWidth = 3.dp.toPx()
+                highlightSegments.forEach { segment ->
+                    val startX = size.width * segment.startFraction
+                    val segWidth = (size.width * (segment.endFraction - segment.startFraction))
+                        .coerceAtLeast(minWidth)
+                        .coerceAtMost((size.width - startX).coerceAtLeast(0f))
+                    if (segWidth <= 0f) return@forEach
+                    drawRoundRect(
+                        color = segment.color.copy(alpha = 0.88f),
+                        topLeft = Offset(startX, topY),
+                        size = Size(segWidth, trackHeight),
+                        cornerRadius = corner,
+                    )
+                }
+            }
             val markWidth = 2.dp.toPx()
             chapters.forEach { chapter ->
                 val fraction = chapter.startMs.toFloat() / durationMs

@@ -43,6 +43,8 @@ import androidx.compose.ui.unit.sp
 import com.rajatsolankii.vortex.core.ui.accentBrush
 import com.rajatsolankii.vortex.core.ui.themePalette
 import com.rajatsolankii.vortex.core.ui.nuvioTypeScale
+import com.rajatsolankii.vortex.features.player.skip.AutoSkipSegmentType
+import com.rajatsolankii.vortex.features.player.skip.SkipInterval
 import com.rajatsolankii.vortex.features.streams.StreamBadge
 import com.rajatsolankii.vortex.generated.resources.*
 import org.jetbrains.compose.resources.stringResource
@@ -115,6 +117,41 @@ internal fun PlayerTimelineDetails(
     }
 }
 
+internal val IntroTimelineHighlightColor = Color(0xFFFBBF24)
+internal val OutroTimelineHighlightColor = Color(0xFF38BDF8)
+
+internal data class TimelineHighlightSegment(
+    val startFraction: Float,
+    val endFraction: Float,
+    val color: Color,
+)
+
+internal fun resolveTimelineHighlightSegments(
+    skipIntervals: List<SkipInterval>,
+    durationMs: Long,
+): List<TimelineHighlightSegment> {
+    if (durationMs <= 0L || skipIntervals.isEmpty()) return emptyList()
+    val durationSeconds = durationMs / 1000.0
+    return skipIntervals.mapNotNull { interval ->
+        val color = when (AutoSkipSegmentType.fromSkipIntervalType(interval.type)) {
+            AutoSkipSegmentType.INTRO -> IntroTimelineHighlightColor
+            AutoSkipSegmentType.OUTRO, AutoSkipSegmentType.MOVIE_CREDITS -> OutroTimelineHighlightColor
+            else -> return@mapNotNull null
+        }
+        val startSec = interval.startTime
+        val rawEndSec = if (interval.endTime == Double.MAX_VALUE) durationSeconds else interval.endTime
+        if (!startSec.isFinite() || !rawEndSec.isFinite()) return@mapNotNull null
+        val clampedStart = startSec.coerceIn(0.0, durationSeconds)
+        val clampedEnd = rawEndSec.coerceIn(0.0, durationSeconds)
+        if (clampedEnd <= clampedStart) return@mapNotNull null
+        TimelineHighlightSegment(
+            startFraction = (clampedStart / durationSeconds).toFloat().coerceIn(0f, 1f),
+            endFraction = (clampedEnd / durationSeconds).toFloat().coerceIn(0f, 1f),
+            color = color,
+        )
+    }.distinct()
+}
+
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
 internal fun PlayerTimeline(
@@ -126,11 +163,15 @@ internal fun PlayerTimeline(
     enabled: Boolean = true,
     /** Each chapter after the first gets a mark where it starts. */
     chapters: List<PlayerChapter> = emptyList(),
+    skipIntervals: List<SkipInterval> = emptyList(),
     compact: Boolean = false,
 ) {
     val durationMs = snapshot.durationMs.coerceAtLeast(0L)
     val rangeEnd = durationMs.coerceAtLeast(1L).toFloat()
     val bufferedFraction = (snapshot.bufferedPositionMs.toFloat() / rangeEnd).coerceIn(0f, 1f)
+    val highlightSegments = remember(skipIntervals, durationMs) {
+        resolveTimelineHighlightSegments(skipIntervals, durationMs)
+    }
     val accent = MaterialTheme.colorScheme.primary
     val accentBrush = MaterialTheme.themePalette.accentBrush()
     val description = stringResource(Res.string.player_seek_position)
@@ -193,6 +234,22 @@ internal fun PlayerTimeline(
                                 size = Size(size.width * (state.value / rangeEnd).coerceIn(0f, 1f), trackHeight),
                                 cornerRadius = radius,
                             )
+                            if (highlightSegments.isNotEmpty()) {
+                                val minWidth = 3.dp.toPx()
+                                highlightSegments.forEach { segment ->
+                                    val startX = size.width * segment.startFraction
+                                    val segWidth = (size.width * (segment.endFraction - segment.startFraction))
+                                        .coerceAtLeast(minWidth)
+                                        .coerceAtMost((size.width - startX).coerceAtLeast(0f))
+                                    if (segWidth <= 0f) return@forEach
+                                    drawRoundRect(
+                                        color = segment.color.copy(alpha = 0.88f),
+                                        topLeft = Offset(startX, trackOrigin.y),
+                                        size = Size(segWidth, trackHeight),
+                                        cornerRadius = radius,
+                                    )
+                                }
+                            }
                             if (durationMs > 0L && !compact) {
                                 val progressX = size.width * (state.value / rangeEnd).coerceIn(0f, 1f)
                                 val thumbRadius = trackHeight * (if (isInteracting) 1.25f else 1.05f)

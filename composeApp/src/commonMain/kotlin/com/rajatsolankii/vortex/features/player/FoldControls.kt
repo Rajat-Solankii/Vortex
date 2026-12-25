@@ -70,6 +70,7 @@ import com.rajatsolankii.vortex.core.ui.accentBrush
 import com.rajatsolankii.vortex.core.ui.appIconPainter
 import com.rajatsolankii.vortex.core.ui.nuvioTypeScale
 import com.rajatsolankii.vortex.core.ui.themePalette
+import com.rajatsolankii.vortex.features.player.skip.SkipInterval
 import com.rajatsolankii.vortex.features.streams.StreamBadge
 import com.rajatsolankii.vortex.generated.resources.*
 import org.jetbrains.compose.resources.stringResource
@@ -129,6 +130,7 @@ internal fun FoldControls(
     onEpisodesClick: (() -> Unit)?,
     onChaptersClick: (() -> Unit)?,
     chapters: List<PlayerChapter>,
+    skipIntervals: List<SkipInterval> = emptyList(),
     onSpeedClick: () -> Unit,
     onResizeModeClick: () -> Unit,
     onVideoSettingsClick: (() -> Unit)?,
@@ -302,6 +304,7 @@ internal fun FoldControls(
                 PlayerChapterTitle(chapters = chapters, positionMs = displayedPositionMs)
                 TimelineRow(
                     chapters = chapters,
+                    skipIntervals = skipIntervals,
                     playbackSnapshot = playbackSnapshot,
                     displayedPositionMs = displayedPositionMs,
                     showRemainingTime = showRemainingTime,
@@ -492,6 +495,7 @@ internal fun FoldLockedControls(
 @Composable
 private fun TimelineRow(
     chapters: List<PlayerChapter>,
+    skipIntervals: List<SkipInterval> = emptyList(),
     playbackSnapshot: PlayerPlaybackSnapshot,
     displayedPositionMs: Long,
     showRemainingTime: Boolean,
@@ -506,6 +510,7 @@ private fun TimelineRow(
         TimeLabel(formatPlaybackTime(displayedPositionMs))
         PlayerTimeline(
             chapters = chapters,
+            skipIntervals = skipIntervals,
             snapshot = playbackSnapshot,
             displayedPositionMs = displayedPositionMs,
             onScrubChange = onScrubChange,

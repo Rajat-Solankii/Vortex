@@ -995,6 +995,7 @@ private fun PlayerScreenRuntime.RenderPlayerControls(
                 })
             ) { { openEpisodesPanel() } } else null,
             chapters = chapters,
+            skipIntervals = skipIntervals,
             onChaptersClick = if (chapters.isNotEmpty()) { { openChaptersPanel() } } else null,
             onOpenInExternalPlayer = args.onOpenInExternalPlayer
                 ?.takeUnless { ServerStreams.isServerSourceId(activeProviderAddonId) }
