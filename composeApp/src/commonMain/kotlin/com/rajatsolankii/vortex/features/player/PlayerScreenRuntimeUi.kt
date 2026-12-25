@@ -374,8 +374,9 @@ internal fun PlayerScreenRuntime.RenderPlayerRuntimeUi(
                                 .background(Color.Black.copy(alpha = 0.58f))
                                 .border(0.75.dp, Color.White.copy(alpha = 0.18f), CircleShape)
                                 .clickable {
-                                    if (isPlayerFullscreen) {
+                                    if (isPlayerFullscreen || !isPortraitViewport) {
                                         isPlayerFullscreen = false
+                                        forcePortraitMode = true
                                     } else {
                                         flushWatchProgress()
                                         args.onBack()
@@ -451,22 +452,31 @@ internal fun PlayerScreenRuntime.RenderPlayerRuntimeUi(
                             )
                         }
                         if (fold == null) {
+                            val webIsLandscape = !isPortraitViewport
                             Box(
                                 modifier = Modifier
                                     .size(34.dp)
                                     .clip(CircleShape)
                                     .background(Color.Black.copy(alpha = 0.58f))
                                     .border(0.75.dp, Color.White.copy(alpha = 0.18f), CircleShape)
-                                    .clickable { isPlayerFullscreen = !isPlayerFullscreen },
+                                    .clickable {
+                                        if (isPlayerFullscreen || webIsLandscape) {
+                                            isPlayerFullscreen = false
+                                            forcePortraitMode = true
+                                        } else {
+                                            forcePortraitMode = false
+                                            isPlayerFullscreen = true
+                                        }
+                                    },
                                 contentAlignment = Alignment.Center,
                             ) {
                                 Icon(
-                                    imageVector = if (isPlayerFullscreen) {
+                                    imageVector = if (webIsLandscape) {
                                         Icons.Rounded.FullscreenExit
                                     } else {
                                         Icons.Rounded.Fullscreen
                                     },
-                                    contentDescription = if (isPlayerFullscreen) "Exit fullscreen" else "Fullscreen",
+                                    contentDescription = if (webIsLandscape) "Exit fullscreen" else "Fullscreen",
                                     tint = Color.White,
                                     modifier = Modifier.size(18.dp),
                                 )
@@ -596,7 +606,15 @@ internal fun PlayerScreenRuntime.RenderPlayerRuntimeUi(
                     compactPortraitLayout = isPortraitViewport,
                     isFullscreen = !isPortraitViewport && !isInPip && fold == null,
                     onToggleFullscreen = if (!isInPip && fold == null) {
-                        { isPlayerFullscreen = !isPlayerFullscreen }
+                        {
+                            if (isPlayerFullscreen || !isPortraitViewport) {
+                                isPlayerFullscreen = false
+                                forcePortraitMode = true
+                            } else {
+                                forcePortraitMode = false
+                                isPlayerFullscreen = true
+                            }
+                        }
                     } else {
                         null
                     },
@@ -679,9 +697,10 @@ internal fun PlayerScreenRuntime.RenderPlayerRuntimeUi(
                     downloadedLabel.ifBlank { "Downloaded" }
                 } else {
                     extractionServerLabel
+                        ?: activeStreamTitle.takeIf { it.isNotBlank() }
                         ?: AnilumosAnimeBackend.displayNameForStreamUrl(activeVortexEmbedUrl ?: activeSourceUrl)
                         ?: VortexServers.serverFor(activeVortexEmbedUrl ?: activeSourceUrl)?.displayName
-                        ?: activeStreamTitle.ifBlank { activeProviderName }
+                        ?: activeProviderName
                 },
                 isExtractingStream = isExtractingStream,
                 isLocalPlayback = isLocalPlaybackUrl(activeSourceUrl),
@@ -788,6 +807,9 @@ private fun PlayerScreenRuntime.rememberMergedAllServers(): List<StreamItem> {
                 seenLabels += stream.displayServerLabel().lowercase()
             }
             addonStreams.forEach { stream ->
+                if (com.rajatsolankii.vortex.features.addons.PenguPlaySource.isPromoStream(stream.addonId, stream)) {
+                    return@forEach
+                }
                 val urlKey = stream.playableDirectUrl ?: stream.externalUrl
                 val labelKey = stream.displayServerLabel().lowercase()
                 val isDuplicateBuiltin = stream.addonId == VortexBuiltinAddon.ADDON_ID &&
@@ -910,7 +932,18 @@ private fun PlayerScreenRuntime.RenderPlayerControls(
             releaseInfo = metaUiState.meta?.takeIf { it.id == parentMetaId }?.releaseInfo,
             badges = playerBadges,
             hideDetails = activeSkipInterval != null && !skipIntervalDismissed,
-            onNextEpisodeClick = if (nextEpisodeInfo?.hasAired == true && !nextEpisodeAutoPlaySearching && nextEpisodeAutoPlayCountdown == null) {
+            onPreviousEpisodeClick = if (isSeries) {
+                com.rajatsolankii.vortex.features.player.skip.PlayerNextEpisodeRules.resolvePreviousEpisode(
+                    videos = playerMetaVideos,
+                    currentSeason = activeSeasonNumber,
+                    currentEpisode = activeEpisodeNumber,
+                )?.let { prevVideo ->
+                    {
+                        if (!partyBlocksControl()) switchToPortraitEpisode(prevVideo)
+                    }
+                }
+            } else null,
+            onNextEpisodeClick = if (isSeries && nextEpisodeInfo?.hasAired == true && !nextEpisodeAutoPlaySearching && nextEpisodeAutoPlayCountdown == null) {
                 {
                     if (!partyBlocksControl()) playNextEpisode()
                 }
@@ -953,7 +986,13 @@ private fun PlayerScreenRuntime.RenderPlayerControls(
                 null
             },
             onSourcesClick = if (activeVideoId != null) { { openSourcesPanel() } } else null,
-            onEpisodesClick = if (isSeries) { { openEpisodesPanel() } } else null,
+            onEpisodesClick = if (
+                isSeries &&
+                (playerMetaVideos.isEmpty() || playerMetaVideos.any {
+                    it.season != null && it.episode != null &&
+                        com.rajatsolankii.vortex.features.player.skip.PlayerNextEpisodeRules.hasEpisodeAired(it.released)
+                })
+            ) { { openEpisodesPanel() } } else null,
             chapters = chapters,
             onChaptersClick = if (chapters.isNotEmpty()) { { openChaptersPanel() } } else null,
             onOpenInExternalPlayer = args.onOpenInExternalPlayer

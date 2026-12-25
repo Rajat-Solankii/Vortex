@@ -80,23 +80,56 @@ object PenguPlaySource {
 
     const val ADDON_ID = "com.penguplay"
     private val PROMO_WORDS = listOf(
-        "support the project", "donate", "donating", "/donate", "ko-fi", "kofi", "patreon", "buy me a coffee",
+        "support the project",
+        "support us",
+        "donate",
+        "donating",
+        "/donate",
+        "/support",
+        "ko-fi",
+        "kofi",
+        "patreon",
+        "buy me a coffee",
+        "tip jar",
+        "become a member",
+        "membership",
+        "join our discord",
+        "join discord",
+        "discord.gg",
+        "t.me/",
+        "telegram",
+        "you must sign in",
+        "sign in to",
+        "not signed in",
+        "account required",
+        "upgrade to",
+        "subscribe",
     )
+    private val PROMO_PATH_SEGMENTS = listOf("/donate", "/support", "/signin", "/sign-in", "/login", "/discord", "/patreon", "/kofi", "/ko-fi")
+
+    fun isPenguPlayStream(addonId: String, stream: com.rajatsolankii.vortex.features.streams.StreamItem): Boolean =
+        addonId.equals(ADDON_ID, ignoreCase = true) ||
+            stream.addonId.equals(ADDON_ID, ignoreCase = true) ||
+            stream.addonName.contains(NAME, ignoreCase = true) ||
+            addonId.contains(HOST, ignoreCase = true) ||
+            stream.addonId.contains(HOST, ignoreCase = true)
 
     /**
-     * True for PenguPlay entries that aren't videos of the title: its "support the project" entry
-     * and placeholder clips such as the sign-in notice.
+     * True for PenguPlay entries that aren't playable videos of the title: external promo buttons
+     * (donate/support/discord/sign-in) and root placeholder clips such as `https://pengu.uk/signin.mp4`.
      */
     fun isPromoStream(addonId: String, stream: com.rajatsolankii.vortex.features.streams.StreamItem): Boolean {
-        val fromPenguPlay = addonId.equals(ADDON_ID, ignoreCase = true) ||
-            stream.addonName.contains(NAME, ignoreCase = true) ||
-            addonId.contains(HOST, ignoreCase = true)
-        if (!fromPenguPlay) return false
+        if (!isPenguPlayStream(addonId, stream)) return false
+        // External-only PenguPlay entries are promo/support/account buttons, not video servers.
+        if (stream.url.isNullOrBlank() && stream.infoHash.isNullOrBlank() && stream.clientResolve == null) {
+            return true
+        }
         val text = listOfNotNull(stream.name, stream.title, stream.description).joinToString(" ").lowercase()
         if (PROMO_WORDS.any { it in text }) return true
         val url = stream.url.orEmpty()
         val host = url.substringAfter("://").substringBefore('/').lowercase()
         val path = url.substringAfter("://").substringAfter('/', "").substringBefore('?').lowercase()
+        if (PROMO_PATH_SEGMENTS.any { path.contains(it.trimStart('/')) && host.endsWith(HOST) }) return true
         // Placeholder clips live at the site root, e.g. https://pengu.uk/signin.mp4.
         return host == HOST && !path.contains('/') && path.endsWith(".mp4")
     }

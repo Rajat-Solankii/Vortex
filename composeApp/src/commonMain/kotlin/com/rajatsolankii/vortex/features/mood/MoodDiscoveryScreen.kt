@@ -212,155 +212,295 @@ fun MoodDiscoveryScreen(
             }
         }
 
-        Column(
+        BoxWithConstraints(
             modifier = Modifier
                 .fillMaxSize()
-                .padding(top = topInset + 10.dp, bottom = bottomClearance),
-            horizontalAlignment = Alignment.CenterHorizontally,
+                .padding(top = topInset + 8.dp, bottom = bottomClearance),
         ) {
-            // Centered Vortex HomeModeSwitcher — matches Home 1:1 and never clips "Anime".
-            HomeModeSwitcher(
-                mode = state.mode,
-                onModeSelected = { mode ->
-                    if (mode != state.mode) {
-                        // Update the shared Home mode so Home, Search, and Pick all stay in sync.
-                        HomeContentModeRepository.setMode(mode)
-                    }
-                },
-            )
-
-            Spacer(modifier = Modifier.height(14.dp))
-
-            // Source / Mood chips with matching glass styling
-            Row(
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .horizontalScroll(rememberScrollState())
-                    .padding(horizontal = 20.dp),
-                horizontalArrangement = Arrangement.spacedBy(8.dp),
-            ) {
-                state.sources.forEach { source ->
-                    val selected = state.selectedSource.key == source.key
-                    Surface(
-                        onClick = { scope.launch { MoodDiscoveryRepository.selectSource(source) } },
-                        shape = CircleShape,
-                        color = if (selected) {
-                            Color.White
-                        } else {
-                            Color.White.copy(alpha = 0.08f)
-                        },
-                        border = if (selected) null else BorderStroke(
-                            1.dp,
-                            Color.White.copy(alpha = 0.12f),
-                        ),
+            val isCompactLandscape = maxWidth > maxHeight && maxHeight < 600.dp
+            val containerW = maxWidth
+            val containerH = maxHeight
+            if (isCompactLandscape) {
+                Row(
+                    modifier = Modifier
+                        .fillMaxSize()
+                        .padding(horizontal = 24.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(20.dp),
+                ) {
+                    Box(
+                        modifier = Modifier
+                            .weight(1f)
+                            .fillMaxSize(),
+                        contentAlignment = Alignment.Center,
                     ) {
+                        val maxCardH = (containerH - 8.dp).coerceAtLeast(210.dp)
+                        val maxCardW = min(containerW * 0.44f, maxCardH / CardAspect).coerceAtLeast(160.dp)
+                        val cardH = min(maxCardH, maxCardW * CardAspect).coerceAtLeast(210.dp)
+                        SwipeCardStack(
+                            state = state,
+                            swipe = swipe,
+                            onSkip = onSkip,
+                            onOpen = onOpen,
+                            onRetry = { scope.launch { MoodDiscoveryRepository.retry() } },
+                            modifier = Modifier.size(width = maxCardW, height = cardH),
+                        )
+                    }
+                    Column(
+                        modifier = Modifier.weight(1f),
+                        horizontalAlignment = Alignment.CenterHorizontally,
+                        verticalArrangement = Arrangement.spacedBy(12.dp),
+                    ) {
+                        HomeModeSwitcher(
+                            mode = state.mode,
+                            onModeSelected = { mode ->
+                                if (mode != state.mode) {
+                                    HomeContentModeRepository.setMode(mode)
+                                }
+                            },
+                        )
+                        Row(
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .horizontalScroll(rememberScrollState()),
+                            horizontalArrangement = Arrangement.spacedBy(8.dp, Alignment.CenterHorizontally),
+                        ) {
+                            state.sources.forEach { source ->
+                                val selected = state.selectedSource.key == source.key
+                                Surface(
+                                    onClick = { scope.launch { MoodDiscoveryRepository.selectSource(source) } },
+                                    shape = CircleShape,
+                                    color = if (selected) Color.White else Color.White.copy(alpha = 0.08f),
+                                    border = if (selected) null else BorderStroke(1.dp, Color.White.copy(alpha = 0.12f)),
+                                ) {
+                                    Text(
+                                        text = source.label,
+                                        style = MaterialTheme.typography.labelMedium.copy(
+                                            fontWeight = if (selected) FontWeight.Bold else FontWeight.Medium,
+                                        ),
+                                        color = if (selected) Color.Black else Color.White.copy(alpha = 0.82f),
+                                        maxLines = 1,
+                                        softWrap = false,
+                                        modifier = Modifier.padding(horizontal = 12.dp, vertical = 6.dp),
+                                    )
+                                }
+                            }
+                        }
                         Text(
-                            text = source.label,
-                            style = MaterialTheme.typography.labelMedium.copy(
-                                fontWeight = if (selected) FontWeight.Bold else FontWeight.Medium,
-                            ),
-                            color = if (selected) Color.Black else Color.White.copy(alpha = 0.82f),
-                            maxLines = 1,
-                            softWrap = false,
-                            modifier = Modifier.padding(horizontal = 14.dp, vertical = 7.dp),
+                            text = buildAnnotatedString {
+                                append("Swipe ")
+                                withStyle(SpanStyle(color = SkipAccent, fontWeight = FontWeight.SemiBold)) {
+                                    append("left to skip")
+                                }
+                                append("  ·  ")
+                                withStyle(SpanStyle(color = WatchAccent, fontWeight = FontWeight.SemiBold)) {
+                                    append(if (state.mode.isManga) "right to read" else "right to watch")
+                                }
+                            },
+                            style = MaterialTheme.typography.labelSmall,
+                            color = Color.White.copy(alpha = 0.65f),
+                            textAlign = TextAlign.Center,
+                        )
+                        Row(
+                            horizontalArrangement = Arrangement.spacedBy(14.dp, Alignment.CenterHorizontally),
+                            verticalAlignment = Alignment.CenterVertically,
+                        ) {
+                            GlassActionButton(
+                                icon = Icons.AutoMirrored.Rounded.Undo,
+                                contentDescription = "Undo last skip",
+                                iconTint = Color.White.copy(alpha = 0.85f),
+                                containerColor = Color.White.copy(alpha = 0.09f),
+                                borderColor = Color.White.copy(alpha = 0.14f),
+                                enabled = state.canUndo && !state.isLoading,
+                                sizeDp = 40,
+                                onClick = { MoodDiscoveryRepository.undo() },
+                            )
+                            GlassActionButton(
+                                icon = Icons.Rounded.Close,
+                                contentDescription = "Skip",
+                                iconTint = SkipAccent,
+                                containerColor = SkipAccent.copy(alpha = 0.14f),
+                                borderColor = SkipAccent.copy(alpha = 0.42f),
+                                enabled = state.current != null && !state.isLoading,
+                                sizeDp = 48,
+                                onClick = { scope.launch { swipe.leanAndThrow(-1, onSkip) } },
+                            )
+                            GlassActionButton(
+                                icon = Icons.Rounded.PlayArrow,
+                                contentDescription = if (state.mode.isManga) "Read" else "Watch",
+                                iconTint = Color.Black,
+                                containerColor = WatchAccent,
+                                borderColor = WatchAccent,
+                                enabled = state.current != null && !state.isLoading,
+                                sizeDp = 48,
+                                onClick = {
+                                    val card = state.current ?: return@GlassActionButton
+                                    scope.launch { swipe.leanAndThrow(1) { onOpen(card) } }
+                                },
+                            )
+                            GlassActionButton(
+                                icon = Icons.Rounded.Refresh,
+                                contentDescription = "Shuffle",
+                                iconTint = Color.White.copy(alpha = 0.85f),
+                                containerColor = Color.White.copy(alpha = 0.09f),
+                                borderColor = Color.White.copy(alpha = 0.14f),
+                                enabled = !state.isLoading,
+                                sizeDp = 40,
+                                onClick = { scope.launch { MoodDiscoveryRepository.retry() } },
+                            )
+                        }
+                    }
+                }
+            } else {
+                Column(
+                    modifier = Modifier.fillMaxSize(),
+                    horizontalAlignment = Alignment.CenterHorizontally,
+                ) {
+                    // Centered Vortex HomeModeSwitcher — matches Home 1:1 and never clips "Anime".
+                    HomeModeSwitcher(
+                        mode = state.mode,
+                        onModeSelected = { mode ->
+                            if (mode != state.mode) {
+                                // Update the shared Home mode so Home, Search, and Pick all stay in sync.
+                                HomeContentModeRepository.setMode(mode)
+                            }
+                        },
+                    )
+
+                    Spacer(modifier = Modifier.height(14.dp))
+
+                    // Source / Mood chips with matching glass styling
+                    Row(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .horizontalScroll(rememberScrollState())
+                            .padding(horizontal = 20.dp),
+                        horizontalArrangement = Arrangement.spacedBy(8.dp),
+                    ) {
+                        state.sources.forEach { source ->
+                            val selected = state.selectedSource.key == source.key
+                            Surface(
+                                onClick = { scope.launch { MoodDiscoveryRepository.selectSource(source) } },
+                                shape = CircleShape,
+                                color = if (selected) {
+                                    Color.White
+                                } else {
+                                    Color.White.copy(alpha = 0.08f)
+                                },
+                                border = if (selected) null else BorderStroke(
+                                    1.dp,
+                                    Color.White.copy(alpha = 0.12f),
+                                ),
+                            ) {
+                                Text(
+                                    text = source.label,
+                                    style = MaterialTheme.typography.labelMedium.copy(
+                                        fontWeight = if (selected) FontWeight.Bold else FontWeight.Medium,
+                                    ),
+                                    color = if (selected) Color.Black else Color.White.copy(alpha = 0.82f),
+                                    maxLines = 1,
+                                    softWrap = false,
+                                    modifier = Modifier.padding(horizontal = 14.dp, vertical = 7.dp),
+                                )
+                            }
+                        }
+                    }
+
+                    Spacer(modifier = Modifier.height(16.dp))
+
+                    // Tactile swipe card stack
+                    BoxWithConstraints(
+                        modifier = Modifier
+                            .weight(1f)
+                            .fillMaxWidth()
+                            .padding(horizontal = 24.dp),
+                        contentAlignment = Alignment.Center,
+                    ) {
+                        val maxCardW = min(maxWidth, 356.dp)
+                        val maxCardH = min(maxCardW * CardAspect, maxHeight).coerceAtLeast(220.dp)
+                        val cardW = min(maxCardW, maxCardH / CardAspect).coerceAtLeast(180.dp)
+
+                        SwipeCardStack(
+                            state = state,
+                            swipe = swipe,
+                            onSkip = onSkip,
+                            onOpen = onOpen,
+                            onRetry = { scope.launch { MoodDiscoveryRepository.retry() } },
+                            modifier = Modifier.size(width = cardW, height = maxCardH),
+                        )
+                    }
+
+                    Spacer(modifier = Modifier.height(10.dp))
+
+                    // Color-coded swipe hint matching AniLumos
+                    Text(
+                        text = buildAnnotatedString {
+                            append("Swipe ")
+                            withStyle(SpanStyle(color = SkipAccent, fontWeight = FontWeight.SemiBold)) {
+                                append("left to skip")
+                            }
+                            append("  ·  ")
+                            withStyle(SpanStyle(color = WatchAccent, fontWeight = FontWeight.SemiBold)) {
+                                append("right to watch")
+                            }
+                        },
+                        style = MaterialTheme.typography.labelSmall,
+                        color = Color.White.copy(alpha = 0.65f),
+                        textAlign = TextAlign.Center,
+                    )
+
+                    Spacer(modifier = Modifier.height(12.dp))
+
+                    // Refined action controls clearly separated above the floating pill nav bar
+                    Row(
+                        horizontalArrangement = Arrangement.spacedBy(18.dp, Alignment.CenterHorizontally),
+                        verticalAlignment = Alignment.CenterVertically,
+                    ) {
+                        GlassActionButton(
+                            icon = Icons.AutoMirrored.Rounded.Undo,
+                            contentDescription = "Undo last skip",
+                            iconTint = Color.White.copy(alpha = 0.85f),
+                            containerColor = Color.White.copy(alpha = 0.09f),
+                            borderColor = Color.White.copy(alpha = 0.14f),
+                            enabled = state.canUndo && !state.isLoading,
+                            sizeDp = 44,
+                            onClick = { MoodDiscoveryRepository.undo() },
+                        )
+                        GlassActionButton(
+                            icon = Icons.Rounded.Close,
+                            contentDescription = "Skip",
+                            iconTint = SkipAccent,
+                            containerColor = SkipAccent.copy(alpha = 0.14f),
+                            borderColor = SkipAccent.copy(alpha = 0.42f),
+                            enabled = state.current != null && !state.isLoading,
+                            sizeDp = 56,
+                            onClick = { scope.launch { swipe.leanAndThrow(-1, onSkip) } },
+                        )
+                        GlassActionButton(
+                            icon = Icons.Rounded.PlayArrow,
+                            contentDescription = "Watch",
+                            iconTint = Color.Black,
+                            containerColor = WatchAccent,
+                            borderColor = WatchAccent,
+                            enabled = state.current != null && !state.isLoading,
+                            sizeDp = 56,
+                            onClick = {
+                                val card = state.current ?: return@GlassActionButton
+                                scope.launch { swipe.leanAndThrow(1) { onOpen(card) } }
+                            },
+                        )
+                        GlassActionButton(
+                            icon = Icons.Rounded.Refresh,
+                            contentDescription = "Shuffle",
+                            iconTint = Color.White.copy(alpha = 0.85f),
+                            containerColor = Color.White.copy(alpha = 0.09f),
+                            borderColor = Color.White.copy(alpha = 0.14f),
+                            enabled = !state.isLoading,
+                            sizeDp = 44,
+                            onClick = { scope.launch { MoodDiscoveryRepository.retry() } },
                         )
                     }
                 }
-            }
-
-            Spacer(modifier = Modifier.height(16.dp))
-
-            // Tactile swipe card stack
-            BoxWithConstraints(
-                modifier = Modifier
-                    .weight(1f)
-                    .fillMaxWidth()
-                    .padding(horizontal = 24.dp),
-                contentAlignment = Alignment.Center,
-            ) {
-                val maxCardW = min(maxWidth, 356.dp)
-                val maxCardH = min(maxCardW * CardAspect, maxHeight).coerceAtLeast(220.dp)
-                val cardW = min(maxCardW, maxCardH / CardAspect).coerceAtLeast(180.dp)
-
-                SwipeCardStack(
-                    state = state,
-                    swipe = swipe,
-                    onSkip = onSkip,
-                    onOpen = onOpen,
-                    onRetry = { scope.launch { MoodDiscoveryRepository.retry() } },
-                    modifier = Modifier.size(width = cardW, height = maxCardH),
-                )
-            }
-
-            Spacer(modifier = Modifier.height(10.dp))
-
-            // Color-coded swipe hint matching AniLumos
-            Text(
-                text = buildAnnotatedString {
-                    append("Swipe ")
-                    withStyle(SpanStyle(color = SkipAccent, fontWeight = FontWeight.SemiBold)) {
-                        append("left to skip")
-                    }
-                    append("  ·  ")
-                    withStyle(SpanStyle(color = WatchAccent, fontWeight = FontWeight.SemiBold)) {
-                        append("right to watch")
-                    }
-                },
-                style = MaterialTheme.typography.labelSmall,
-                color = Color.White.copy(alpha = 0.65f),
-                textAlign = TextAlign.Center,
-            )
-
-            Spacer(modifier = Modifier.height(12.dp))
-
-            // Refined action controls clearly separated above the floating pill nav bar
-            Row(
-                horizontalArrangement = Arrangement.spacedBy(18.dp, Alignment.CenterHorizontally),
-                verticalAlignment = Alignment.CenterVertically,
-            ) {
-                GlassActionButton(
-                    icon = Icons.AutoMirrored.Rounded.Undo,
-                    contentDescription = "Undo last skip",
-                    iconTint = Color.White.copy(alpha = 0.85f),
-                    containerColor = Color.White.copy(alpha = 0.09f),
-                    borderColor = Color.White.copy(alpha = 0.14f),
-                    enabled = state.canUndo && !state.isLoading,
-                    sizeDp = 44,
-                    onClick = { MoodDiscoveryRepository.undo() },
-                )
-                GlassActionButton(
-                    icon = Icons.Rounded.Close,
-                    contentDescription = "Skip",
-                    iconTint = SkipAccent,
-                    containerColor = SkipAccent.copy(alpha = 0.14f),
-                    borderColor = SkipAccent.copy(alpha = 0.42f),
-                    enabled = state.current != null && !state.isLoading,
-                    sizeDp = 56,
-                    onClick = { scope.launch { swipe.leanAndThrow(-1, onSkip) } },
-                )
-                GlassActionButton(
-                    icon = Icons.Rounded.PlayArrow,
-                    contentDescription = "Watch",
-                    iconTint = Color.Black,
-                    containerColor = WatchAccent,
-                    borderColor = WatchAccent,
-                    enabled = state.current != null && !state.isLoading,
-                    sizeDp = 56,
-                    onClick = {
-                        val card = state.current ?: return@GlassActionButton
-                        scope.launch { swipe.leanAndThrow(1) { onOpen(card) } }
-                    },
-                )
-                GlassActionButton(
-                    icon = Icons.Rounded.Refresh,
-                    contentDescription = "Shuffle",
-                    iconTint = Color.White.copy(alpha = 0.85f),
-                    containerColor = Color.White.copy(alpha = 0.09f),
-                    borderColor = Color.White.copy(alpha = 0.14f),
-                    enabled = !state.isLoading,
-                    sizeDp = 44,
-                    onClick = { scope.launch { MoodDiscoveryRepository.retry() } },
-                )
             }
         }
     }

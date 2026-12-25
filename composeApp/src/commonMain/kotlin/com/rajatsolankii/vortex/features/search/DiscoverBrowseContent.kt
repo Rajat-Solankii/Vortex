@@ -20,6 +20,7 @@ import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.rounded.FilterList
+import androidx.compose.material.icons.rounded.Info
 import androidx.compose.material.icons.rounded.Shuffle
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
@@ -30,6 +31,7 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
@@ -82,6 +84,49 @@ internal fun DiscoverTitleRow(onSurprise: () -> Unit, modifier: Modifier = Modif
     }
 }
 
+/** Centered 4-category switcher with a subtle hint guiding users to pick the right category. */
+@Composable
+internal fun DiscoverCategoryBar(
+    mode: HomeContentMode,
+    onModeSelected: (HomeContentMode) -> Unit,
+    sectionPadding: Dp,
+    compactLandscape: Boolean = false,
+) {
+    val colors = MaterialTheme.nuvio.colors
+    Column(
+        modifier = Modifier
+            .fillMaxWidth()
+            .padding(horizontal = sectionPadding, vertical = if (compactLandscape) 4.dp else 6.dp),
+        horizontalAlignment = Alignment.CenterHorizontally,
+        verticalArrangement = Arrangement.spacedBy(if (compactLandscape) 4.dp else 8.dp),
+    ) {
+        HomeModeSwitcher(
+            mode = mode,
+            onModeSelected = onModeSelected,
+        )
+        Row(
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.spacedBy(6.dp, Alignment.CenterHorizontally),
+            modifier = Modifier.padding(horizontal = 8.dp),
+        ) {
+            Icon(
+                imageVector = Icons.Rounded.Info,
+                contentDescription = null,
+                tint = colors.accent.copy(alpha = 0.85f),
+                modifier = Modifier.size(14.dp),
+            )
+            Text(
+                text = "Select Movies, Series, Anime, or Manga for more relevant results.",
+                style = MaterialTheme.typography.labelSmall,
+                color = colors.textMuted,
+                textAlign = TextAlign.Center,
+                maxLines = if (compactLandscape) 1 else 2,
+                overflow = TextOverflow.Ellipsis,
+            )
+        }
+    }
+}
+
 /**
  * Discover body for an empty search box: mode switch, genre tiles, sort and year chips, then a
  * grid of the matching titles with ratings, loading more as it scrolls.
@@ -92,28 +137,42 @@ internal fun LazyListScope.discoverBrowseContent(
     sectionPadding: Dp,
     onModeSelected: (HomeContentMode) -> Unit,
     onPosterClick: ((MetaPreview) -> Unit)?,
+    compactLandscape: Boolean = false,
 ) {
     val mode = state.mode
     item(key = "discover_mode") {
-        Box(modifier = Modifier.fillMaxWidth().padding(horizontal = sectionPadding, vertical = 4.dp)) {
-            HomeModeSwitcher(mode = mode, onModeSelected = onModeSelected, modifier = Modifier.align(Alignment.CenterStart))
-        }
+        DiscoverCategoryBar(
+            mode = mode,
+            onModeSelected = onModeSelected,
+            sectionPadding = sectionPadding,
+            compactLandscape = compactLandscape,
+        )
     }
     item(key = "discover_genres_${mode.key}") {
         val genres = homeGenresFor(mode)
         LazyRow(
-            modifier = Modifier.fillMaxWidth().padding(top = 12.dp),
+            modifier = Modifier.fillMaxWidth().padding(top = if (compactLandscape) 6.dp else 12.dp),
             contentPadding = PaddingValues(horizontal = sectionPadding),
             horizontalArrangement = Arrangement.spacedBy(10.dp),
         ) {
-            items(genres.chunked(2), key = { it.joinToString("|") }) { pair ->
-                Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
-                    pair.forEach { genre ->
-                        GenreTile(
-                            genre = genre,
-                            selected = genre == state.genre,
-                            onClick = { DiscoverBrowseRepository.selectGenre(genre) },
-                        )
+            if (compactLandscape) {
+                items(genres, key = { it }) { genre ->
+                    GenreTile(
+                        genre = genre,
+                        selected = genre == state.genre,
+                        onClick = { DiscoverBrowseRepository.selectGenre(genre) },
+                    )
+                }
+            } else {
+                items(genres.chunked(2), key = { it.joinToString("|") }) { pair ->
+                    Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                        pair.forEach { genre ->
+                            GenreTile(
+                                genre = genre,
+                                selected = genre == state.genre,
+                                onClick = { DiscoverBrowseRepository.selectGenre(genre) },
+                            )
+                        }
                     }
                 }
             }
@@ -128,6 +187,7 @@ internal fun LazyListScope.discoverBrowseContent(
                 HomeContentMode.Movies -> Res.string.discover_popular_movies
                 HomeContentMode.Series -> Res.string.discover_popular_series
                 HomeContentMode.Anime -> Res.string.discover_popular_anime
+                HomeContentMode.Manga -> Res.string.discover_popular_manga
             },
         )
         ShowcaseSectionHeader(

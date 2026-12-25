@@ -30,12 +30,15 @@
     <string name="taste_tab_movies">Movies (%1$d/%2$d)</string>
     <string name="taste_tab_series">Series (%1$d/%2$d)</string>
     <string name="taste_tab_anime">Anime (%1$d)</string>
+    <string name="taste_tab_manga">Manga (%1$d)</string>
     <string name="taste_tab_movies_done">Movies ✓</string>
     <string name="taste_tab_series_done">Series ✓</string>
     <string name="taste_tab_anime_done">Anime (%1$d) ✓</string>
+    <string name="taste_tab_manga_done">Manga (%1$d) ✓</string>
     <string name="taste_search_movies">Search for a movie…</string>
     <string name="taste_search_series">Search for a series…</string>
     <string name="taste_search_anime">Search for an anime…</string>
+    <string name="taste_search_manga">Search for a manga…</string>
     <string name="taste_pick_more">Pick %1$d movies &amp; series to continue</string>
     <string name="taste_skip">Skip for now</string>
     <string name="taste_your_picks">Your picks</string>
@@ -52,6 +55,7 @@
     <string name="home_tab_movies">Movies</string>
     <string name="home_tab_series">Series</string>
     <string name="home_tab_anime">Anime</string>
+    <string name="home_tab_manga">Manga</string>
     <string name="home_hero_view_details">View Details</string>
     <string name="home_hero_counter">%1$02d / %2$02d</string>
     <string name="home_for_you_subtitle">Personalised picks based on your taste</string>
@@ -68,7 +72,7 @@
     <!-- Discover -->
     <string name="discover_title">Discover</string>
     <string name="discover_surprise_me">Surprise me</string>
-    <string name="discover_search_hint">Search movies, series, anime…</string>
+    <string name="discover_search_hint">Search movies, series, anime, manga…</string>
     <string name="discover_sort_popularity">Popularity</string>
     <string name="discover_sort_rating">Top rated</string>
     <string name="discover_sort_newest">Newest</string>
@@ -76,6 +80,7 @@
     <string name="discover_popular_movies">Popular Movies</string>
     <string name="discover_popular_series">Popular Series</string>
     <string name="discover_popular_anime">Popular Anime</string>
+    <string name="discover_popular_manga">Popular Manga</string>
 
     <!-- Calendar -->
     <string name="calendar_title">Episode calendar</string>

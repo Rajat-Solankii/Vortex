@@ -114,12 +114,24 @@ class CinemetaApiTest {
                 }
             },
             type = "series",
+            moreLikeThis = listOf(
+                buildJsonObject {
+                    put("id", "tt0903747")
+                    put("name", "Breaking Bad")
+                    put("poster", "https://images.metahub.space/poster/small/tt0903747/img")
+                    put("imdbRating", "9.5")
+                    putJsonArray("genres") { add("Drama") }
+                },
+            ),
         )["meta"] as JsonObject
         assertFalse(metaJson.containsKey("imdbRating"))
         val ep = (metaJson["videos"] as JsonArray).first() as JsonObject
         assertEquals("Winter Is Coming", (ep["title"] as JsonPrimitive).contentOrNull)
         assertEquals("Pilot episode.", (ep["overview"] as JsonPrimitive).contentOrNull)
         assertEquals("2011-04-18T05:00:00.000Z", (ep["released"] as JsonPrimitive).contentOrNull)
+        val recs = metaJson["moreLikeThis"] as JsonArray
+        assertEquals(1, recs.size)
+        assertEquals("Breaking Bad", ((recs.first() as JsonObject)["name"] as JsonPrimitive).contentOrNull)
     }
 
     @Test

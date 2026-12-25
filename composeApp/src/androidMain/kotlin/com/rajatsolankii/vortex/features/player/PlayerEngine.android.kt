@@ -264,6 +264,7 @@ private fun ExoPlayerSurface(
     // Tracks whether an ASS track was actively selected and video effects need activation.
     // When this flips to true, the player remember key changes and player rebuilds with effects.
     var videoEffectsNeeded by remember(playerSourceKey) { mutableStateOf(false) }
+    var hasRenderedFirstFrame by remember(playerSourceKey, videoEffectsNeeded) { mutableStateOf(false) }
     val playbackDiagnostics = remember(playerSourceKey) { PlaybackDiagnostics() }
     var subtitleDelayMs by remember(playerSourceKey) { mutableStateOf(0) }
     var selectedExternalSubtitleMimeType by remember(playerSourceKey) { mutableStateOf<String?>(null) }
@@ -476,10 +477,17 @@ private fun ExoPlayerSurface(
             val selectedMaxHeight = VideoQualitySettings.quality.value.maxHeight
             var parameters = buildUponParameters()
                 .setAllowInvalidateSelectionsOnRendererCapabilitiesChange(true)
-                // Avoid selecting adaptive variants larger than the device screen (e.g., 4K on a 1080p phone).
-                .setViewportSizeToPhysicalDisplaySize(context, true)
             if (selectedMaxHeight != null) {
-                parameters = parameters.setMaxVideoSize(Int.MAX_VALUE, selectedMaxHeight)
+                parameters = if (selectedMaxHeight >= 2160) {
+                    parameters.clearViewportSizeConstraints()
+                        .setMaxVideoSize(Int.MAX_VALUE, selectedMaxHeight)
+                } else {
+                    parameters.setViewportSizeToPhysicalDisplaySize(context, true)
+                        .setMaxVideoSize(Int.MAX_VALUE, selectedMaxHeight)
+                }
+            } else {
+                // Avoid selecting adaptive variants larger than the device screen in Auto mode.
+                parameters = parameters.setViewportSizeToPhysicalDisplaySize(context, true)
             }
             if (playerSettings.tunnelingEnabled) {
                 parameters = parameters.setTunnelingEnabled(true)
@@ -608,8 +616,11 @@ private fun ExoPlayerSurface(
         )
     }
 
+    val lastDispatchedSnapshot = remember(exoPlayer) { AtomicReference<PlayerPlaybackSnapshot?>(null) }
+
     fun dispatchExoPlayerSnapshot() {
         val snapshot = exoPlayer.snapshot()
+        if (lastDispatchedSnapshot.getAndSet(snapshot) == snapshot) return
         latestOnSnapshot.value(snapshot)
         nowPlayingController.syncPlayback(snapshot)
     }
@@ -708,6 +719,11 @@ private fun ExoPlayerSurface(
         val maxHeight = preferredVideoQuality.maxHeight
         val updated = exoPlayer.trackSelectionParameters.buildUpon().apply {
             if (maxHeight != null) {
+                if (maxHeight >= 2160) {
+                    clearViewportSizeConstraints()
+                } else {
+                    setViewportSizeToPhysicalDisplaySize(context, true)
+                }
                 setMaxVideoSize(Int.MAX_VALUE, maxHeight)
             } else {
                 clearVideoSizeConstraints()
@@ -872,6 +888,7 @@ private fun ExoPlayerSurface(
             }
 
             override fun onRenderedFirstFrame() {
+                hasRenderedFirstFrame = true
                 Log.i(
                     PLAYER_DIAGNOSTIC_TAG,
                     "firstFrame attempt=${playbackDiagnostics.attempt} " +
@@ -1317,10 +1334,47 @@ private fun ExoPlayerSurface(
         )
     }
 
+    LaunchedEffect(exoPlayer, hasRenderedFirstFrame, sourceUrl, normalizedStreamType) {
+        if (hasRenderedFirstFrame) return@LaunchedEffect
+        val lowerUrl = sourceUrl.lowercase().substringBefore('?')
+        val isPureAudio = normalizedStreamType == "audio" ||
+            lowerUrl.endsWith(".mp3") || lowerUrl.endsWith(".m4a") ||
+            lowerUrl.endsWith(".flac") || lowerUrl.endsWith(".ogg") || lowerUrl.endsWith(".opus")
+        if (isPureAudio) return@LaunchedEffect
+        var playingStartPosMs: Long? = null
+        var playingElapsedMs = 0L
+        while (isActive && !hasRenderedFirstFrame) {
+            delay(500L)
+            if (exoPlayer.playbackState == Player.STATE_READY && exoPlayer.isPlaying) {
+                val pos = exoPlayer.currentPosition.coerceAtLeast(0L)
+                if (playingStartPosMs == null) playingStartPosMs = pos
+                playingElapsedMs += 500L
+                val advancedMs = pos - (playingStartPosMs ?: pos)
+                // Catch broken/mis-muxed HLS streams where audio plays over a black shutter forever
+                // (e.g. PesReader dropping all video packets without triggering onPlayerError).
+                if (advancedMs >= 5_000L || playingElapsedMs >= 8_000L) {
+                    val vSize = exoPlayer.videoSize
+                    val videoGroups = exoPlayer.currentTracks.groups.count { it.type == C.TRACK_TYPE_VIDEO }
+                    Log.w(
+                        PLAYER_DIAGNOSTIC_TAG,
+                        "videoMissingNoFirstFrame posMs=$pos advancedMs=$advancedMs " +
+                            "videoSize=${vSize.width}x${vSize.height} videoGroups=$videoGroups",
+                    )
+                    latestOnError.value("Video could not be rendered (audio only)")
+                    return@LaunchedEffect
+                }
+            } else {
+                playingStartPosMs = null
+                playingElapsedMs = 0L
+            }
+        }
+    }
+
     LaunchedEffect(exoPlayer) {
         while (isActive) {
             dispatchExoPlayerSnapshot()
-            delay(250L)
+            val delayMs = if (exoPlayer.isPlaying || exoPlayer.playbackState == Player.STATE_BUFFERING) 350L else 1_000L
+            delay(delayMs)
         }
     }
 
@@ -1358,7 +1412,9 @@ private fun ExoPlayerSurface(
                 }
             },
             update = { playerView ->
-                playerView.player = exoPlayer
+                if (playerView.player !== exoPlayer) {
+                    playerView.player = exoPlayer
+                }
                 playerView.useController = useNativeController
                 playerView.applyExoResizeMode(resizeMode, exoPlayer)
                 playerViewRef = playerView

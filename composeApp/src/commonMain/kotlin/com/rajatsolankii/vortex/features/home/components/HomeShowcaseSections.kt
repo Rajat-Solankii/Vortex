@@ -97,7 +97,7 @@ fun HomeModeSwitcher(
                     .clip(CircleShape)
                     .background(bg)
                     .clickable { onModeSelected(entry) }
-                    .padding(horizontal = 18.dp, vertical = 9.dp),
+                    .padding(horizontal = 13.dp, vertical = 8.dp),
                 contentAlignment = Alignment.Center,
             ) {
                 Text(
@@ -106,11 +106,14 @@ fun HomeModeSwitcher(
                             HomeContentMode.Movies -> Res.string.home_tab_movies
                             HomeContentMode.Series -> Res.string.home_tab_series
                             HomeContentMode.Anime -> Res.string.home_tab_anime
+                            HomeContentMode.Manga -> Res.string.home_tab_manga
                         },
                     ),
                     color = fg,
                     style = MaterialTheme.typography.titleSmall,
                     fontWeight = FontWeight.Bold,
+                    maxLines = 1,
+                    softWrap = false,
                 )
             }
         }
@@ -318,17 +321,23 @@ fun HomeTop10Section(
             horizontalArrangement = Arrangement.spacedBy(4.dp),
         ) {
             itemsIndexed(items, key = { _, item -> item.stableKey() }) { index, item ->
-                Box(modifier = Modifier.width(196.dp).height(210.dp)) {
+                val rank = index + 1
+                val isDoubleDigit = rank >= 10
+                Box(modifier = Modifier.width(if (isDoubleDigit) 242.dp else 188.dp).height(210.dp)) {
                     Text(
-                        text = (index + 1).toString(),
+                        text = rank.toString(),
                         style = TextStyle(
-                            fontSize = 150.sp,
+                            fontSize = 118.sp,
                             fontWeight = FontWeight.Black,
                             drawStyle = Stroke(width = 5f),
-                            letterSpacing = (-8).sp,
+                            letterSpacing = if (isDoubleDigit) (-8).sp else (-4).sp,
                         ),
-                        color = colors.textSecondary.copy(alpha = 0.75f),
-                        modifier = Modifier.align(Alignment.BottomStart).offset(y = 30.dp),
+                        color = colors.textSecondary.copy(alpha = 0.78f),
+                        maxLines = 1,
+                        softWrap = false,
+                        modifier = Modifier
+                            .align(Alignment.BottomStart)
+                            .offset(y = 14.dp),
                     )
                     Column(modifier = Modifier.align(Alignment.TopEnd).width(124.dp)) {
                         ArtworkTile(

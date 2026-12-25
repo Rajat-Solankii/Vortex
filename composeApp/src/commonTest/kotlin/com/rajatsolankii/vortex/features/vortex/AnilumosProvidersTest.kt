@@ -166,4 +166,168 @@ class AnilumosProvidersTest {
         assertTrue(sorted720.indexOfFirst { it.playableDirectUrl?.contains("/bee/") == true } <
             sorted720.indexOfFirst { it.playableDirectUrl?.contains("/animeheaven/") == true })
     }
+
+    @Test
+    fun filtersPenguPlayPromoButtonsAndSortsByQuality() {
+        val addonId = com.rajatsolankii.vortex.features.addons.PenguPlaySource.ADDON_ID
+        val promoExternal = com.rajatsolankii.vortex.features.streams.StreamItem(
+            name = "Support PenguPlay",
+            title = "Visit site",
+            externalUrl = "https://pengu.uk/support",
+            addonName = "PenguPlay",
+            addonId = addonId,
+        )
+        val promoDiscord = com.rajatsolankii.vortex.features.streams.StreamItem(
+            name = "PenguPlay",
+            title = "Join our Discord server",
+            url = "https://cdn.example/notice.mp4",
+            addonName = "PenguPlay",
+            addonId = addonId,
+        )
+        val placeholderMp4 = com.rajatsolankii.vortex.features.streams.StreamItem(
+            name = "PenguPlay",
+            title = "Stream",
+            url = "https://pengu.uk/signin.mp4",
+            addonName = "PenguPlay",
+            addonId = addonId,
+        )
+        val s1080 = com.rajatsolankii.vortex.features.streams.StreamItem(
+            name = "PenguPlay 1080p",
+            title = "Server A · 1080p HLS",
+            url = "https://stream.pengu.uk/media/1080/master.m3u8",
+            addonName = "PenguPlay",
+            addonId = addonId,
+        )
+        val s720 = com.rajatsolankii.vortex.features.streams.StreamItem(
+            name = "PenguPlay 720p",
+            title = "Server B · 720p HLS",
+            url = "https://stream.pengu.uk/media/720/master.m3u8",
+            addonName = "PenguPlay",
+            addonId = addonId,
+        )
+        val s480 = com.rajatsolankii.vortex.features.streams.StreamItem(
+            name = "PenguPlay 480p",
+            title = "Server C · 480p MP4",
+            url = "https://stream.pengu.uk/media/480/video.mp4",
+            addonName = "PenguPlay",
+            addonId = addonId,
+        )
+        val s4k = com.rajatsolankii.vortex.features.streams.StreamItem(
+            name = "PenguPlay 4K",
+            title = "Server 0 · 2160p UHD HDR",
+            url = "https://stream.pengu.uk/media/2160/master.m3u8",
+            addonName = "PenguPlay",
+            addonId = addonId,
+        )
+        assertTrue(com.rajatsolankii.vortex.features.addons.PenguPlaySource.isPromoStream(addonId, promoExternal))
+        assertTrue(com.rajatsolankii.vortex.features.addons.PenguPlaySource.isPromoStream(addonId, promoDiscord))
+        assertTrue(com.rajatsolankii.vortex.features.addons.PenguPlaySource.isPromoStream(addonId, placeholderMp4))
+        assertFalse(com.rajatsolankii.vortex.features.addons.PenguPlaySource.isPromoStream(addonId, s1080))
+        assertEquals("4K", com.rajatsolankii.vortex.features.player.detectStreamQualityLabel(s4k))
+        assertEquals("1080p", com.rajatsolankii.vortex.features.player.detectStreamQualityLabel(s1080))
+        assertEquals("720p", com.rajatsolankii.vortex.features.player.detectStreamQualityLabel(s720))
+
+        val sorted4k = com.rajatsolankii.vortex.features.player.sortStreamsByQuality(
+            listOf(s1080, s480, s4k, s720),
+            com.rajatsolankii.vortex.features.player.VideoQualityOption.Q2160,
+        )
+        assertEquals(listOf(s4k, s1080, s720, s480), sorted4k)
+
+        val sorted720 = com.rajatsolankii.vortex.features.player.sortStreamsByQuality(
+            listOf(s1080, s480, s720),
+            com.rajatsolankii.vortex.features.player.VideoQualityOption.Q720,
+        )
+        assertEquals(listOf(s720, s480, s1080), sorted720)
+
+        val sortedAuto = com.rajatsolankii.vortex.features.player.sortStreamsByQuality(
+            listOf(s480, s1080, s720),
+            com.rajatsolankii.vortex.features.player.VideoQualityOption.AUTO,
+        )
+        assertEquals(listOf(s1080, s720, s480), sortedAuto)
+    }
+
+    @Test
+    fun parsesYenimePlayResponseSubtitlesAndSkipWindow() {
+        val payload = json.parseToJsonElement(
+            """
+            {
+              "sources": [
+                {
+                  "url": "https://proxy2.neonflix.st/h/abc/master.m3u8",
+                  "type": "hls",
+                  "audio": "sub",
+                  "tracks": [
+                    {"file": "https://proxy2.neonflix.st/proxy?url=ar.vtt", "label": "Arabic", "default": false},
+                    {"file": "https://proxy2.neonflix.st/proxy?url=en.vtt", "label": "English", "default": true},
+                    {"file": "https://proxy2.neonflix.st/proxy?url=es.vtt", "label": "Spanish (- Espanol)", "default": false}
+                  ]
+                },
+                {
+                  "url": "https://proxy2.neonflix.st/h/def/master.m3u8",
+                  "type": "hls",
+                  "audio": "dub",
+                  "tracks": [
+                    {"file": "https://proxy2.neonflix.st/proxy?url=dub-en.vtt", "label": "English", "default": true}
+                  ]
+                }
+              ],
+              "intro": {"start": 55, "end": 143},
+              "outro": {"start": 0, "end": 0}
+            }
+            """.trimIndent(),
+        ) as JsonObject
+
+        val subMedia = AnilumosHttpProviders.parseYenimePlay(
+            play = payload,
+            audio = "sub",
+            descriptorUrl = "anilumos://yenime/113415/1/sub",
+            displayName = "Yenime (Sub)",
+        )
+        assertNotNull(subMedia)
+        assertEquals("https://proxy2.neonflix.st/h/abc/master.m3u8", subMedia.url)
+        assertEquals("hls", subMedia.streamType)
+        assertEquals("https://player.yenime.net/", subMedia.headers["Referer"])
+        assertEquals("https://player.yenime.net", subMedia.headers["Origin"])
+        assertEquals(listOf("en", "ar", "es"), subMedia.subtitles.map { it.language })
+
+        val dubMedia = AnilumosHttpProviders.parseYenimePlay(
+            play = payload,
+            audio = "dub",
+            descriptorUrl = "anilumos://yenime/113415/1/dub",
+            displayName = "Yenime (Dub)",
+        )
+        assertNotNull(dubMedia)
+        assertEquals("https://proxy2.neonflix.st/h/def/master.m3u8", dubMedia.url)
+        assertEquals(1, dubMedia.subtitles.size)
+
+        // Sub-only payload must not silently return sub when dub is requested.
+        val subOnly = json.parseToJsonElement(
+            """{"sources":[{"url":"https://proxy2.neonflix.st/h/only/master.m3u8","type":"hls","audio":"sub","tracks":[]}]}""",
+        ) as JsonObject
+        assertNull(AnilumosHttpProviders.parseYenimePlay(subOnly, "dub", "anilumos://yenime/1/1/dub", "Yenime (Dub)"))
+
+        val skip = AnilumosHttpProviders.parseYenimeSkipWindow(payload)
+        assertNotNull(skip)
+        assertEquals(55.0, skip.introStart)
+        assertEquals(143.0, skip.introEnd)
+        assertNull(skip.outroStart)
+        assertNull(skip.outroEnd)
+        assertNull(AnilumosHttpProviders.parseYenimeSkipWindow(subOnly))
+
+        // Registry wiring & audio bucketing.
+        val all = AnilumosAnimeBackend.instantStreamsFor(113415, 1)
+        val subs = AnilumosServerRegistry.filterByAudioBucket(all, dubSelected = false)
+        val dubs = AnilumosServerRegistry.filterByAudioBucket(all, dubSelected = true)
+        val yenimeSub = subs.firstOrNull { it.playableDirectUrl == "anilumos://yenime/113415/1/sub" }
+        val yenimeDub = dubs.firstOrNull { it.playableDirectUrl == "anilumos://yenime/113415/1/dub" }
+        assertNotNull(yenimeSub)
+        assertNotNull(yenimeDub)
+        assertEquals("Yenime", AnilumosServerRegistry.compactLabelFor(yenimeSub))
+        assertFalse(subs.any { it.playableDirectUrl == "anilumos://yenime/113415/1/dub" })
+        assertFalse(dubs.any { it.playableDirectUrl == "anilumos://yenime/113415/1/sub" })
+        val def = AnilumosServerRegistry.find("yenime", "sub")
+        assertNotNull(def)
+        assertEquals(AnimeServerDef.Tier.FAST, def.tier)
+        assertFalse(def.supportsMultiQuality)
+    }
 }

@@ -9,9 +9,11 @@ import com.rajatsolankii.vortex.features.catalog.CatalogScreen
 import com.rajatsolankii.vortex.features.catalog.CatalogTarget
 import com.rajatsolankii.vortex.features.home.MetaPreview
 import com.rajatsolankii.vortex.features.library.toLibraryItem
+import com.rajatsolankii.vortex.features.manga.MangaDiscoveryBackend
 import com.rajatsolankii.vortex.features.servers.ServerCatalog
 import com.rajatsolankii.vortex.navigation.CatalogRoute
 import com.rajatsolankii.vortex.navigation.DetailRoute
+import com.rajatsolankii.vortex.navigation.MangaDetailRoute
 import com.rajatsolankii.vortex.navigation.NuvioNavigator
 
 internal data class CatalogLaunch(
@@ -38,6 +40,10 @@ internal object CatalogLaunchStore {
 }
 
 internal fun NuvioNavigator.openPreview(meta: MetaPreview) {
+    if (meta.type == "manga" || MangaDiscoveryBackend.isAnilistMangaId(meta.id)) {
+        navigate(MangaDetailRoute(id = meta.id, title = meta.name, coverUrl = meta.poster))
+        return
+    }
     val collection = ServerCatalog.collectionTarget(meta)
     if (collection == null) {
         navigate(DetailRoute(type = meta.type, id = meta.id, title = meta.name))

@@ -35,9 +35,11 @@ import androidx.compose.ui.platform.LocalLayoutDirection
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.LayoutDirection
 import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
 import com.rajatsolankii.vortex.core.ui.accentBrush
 import com.rajatsolankii.vortex.core.ui.themePalette
 import com.rajatsolankii.vortex.core.ui.nuvioTypeScale
@@ -59,15 +61,25 @@ internal fun PlayerTimelineDetails(
     badges: List<StreamBadge> = emptyList(),
 ) {
     val typeScale = MaterialTheme.nuvioTypeScale
-    Column(Modifier.padding(horizontal = PlayerTimelineContentInset)) {
+    val compactTitleSp = minOf(metrics.titleSize.value, 16f).sp
+    val compactEpisodeSp = minOf(metrics.episodeInfoSize.value, 12.5f).sp
+    val compactMetaSp = minOf(metrics.metadataSize.value, 11f).sp
+    Column(
+        modifier = Modifier
+            .fillMaxWidth()
+            .padding(horizontal = PlayerTimelineContentInset),
+        horizontalAlignment = Alignment.CenterHorizontally,
+    ) {
         Text(
             text = title,
+            modifier = Modifier.fillMaxWidth(0.76f),
             style = typeScale.titleLg.copy(
-                fontSize = metrics.titleSize,
-                lineHeight = metrics.titleSize * 1.16f,
-                fontWeight = FontWeight.SemiBold,
+                fontSize = compactTitleSp,
+                lineHeight = compactTitleSp * 1.18f,
+                fontWeight = FontWeight.Medium,
             ),
-            color = Color.White,
+            color = Color.White.copy(alpha = 0.94f),
+            textAlign = TextAlign.Center,
             maxLines = 1,
             overflow = TextOverflow.Ellipsis,
         )
@@ -76,20 +88,26 @@ internal fun PlayerTimelineDetails(
             val displayEpisodeTitle = localizedEpisodeTitle(episodeTitle, episodeNumber)
             Text(
                 text = if (displayEpisodeTitle.isNullOrBlank()) episodeCode else "$episodeCode • $displayEpisodeTitle",
-                style = typeScale.bodyMd.copy(fontSize = metrics.episodeInfoSize),
-                color = Color.White.copy(alpha = 0.9f),
+                modifier = Modifier.fillMaxWidth(0.76f),
+                style = typeScale.bodyMd.copy(
+                    fontSize = compactEpisodeSp,
+                    fontWeight = FontWeight.Normal,
+                ),
+                color = Color.White.copy(alpha = 0.72f),
+                textAlign = TextAlign.Center,
                 maxLines = 1,
                 overflow = TextOverflow.Ellipsis,
             )
         }
         if (badges.isNotEmpty()) {
-            PlayerBadges(badges = badges, modifier = Modifier.padding(vertical = 4.dp))
+            PlayerBadges(badges = badges, modifier = Modifier.padding(vertical = 3.dp))
         }
         if (!releaseInfo.isNullOrBlank()) {
             Text(
                 text = releaseInfo,
-                style = typeScale.labelSm.copy(fontSize = metrics.metadataSize),
-                color = Color.White.copy(alpha = 0.68f),
+                style = typeScale.labelSm.copy(fontSize = compactMetaSp),
+                color = Color.White.copy(alpha = 0.56f),
+                textAlign = TextAlign.Center,
                 maxLines = 1,
                 overflow = TextOverflow.Ellipsis,
             )

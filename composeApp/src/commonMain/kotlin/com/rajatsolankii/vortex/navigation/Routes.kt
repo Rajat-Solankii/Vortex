@@ -41,6 +41,30 @@ data class DetailRoute(
 ) : AppRoute
 
 @Serializable
+data class MangaDetailRoute(
+    val id: String,
+    override val title: String? = null,
+    val coverUrl: String? = null,
+) : AppRoute
+
+@Serializable
+data class MangaReaderRoute(
+    val mangaId: String,
+    val mangaTitle: String,
+    val coverUrl: String? = null,
+    val sourceId: String,
+    val sourceMangaId: String,
+    val chapterId: String,
+    val chapterNumber: String? = null,
+    val initialPage: Int = 0,
+) : AppRoute {
+    override val title: String
+        get() = mangaTitle
+    override val hidesNavigationBar: Boolean
+        get() = true
+}
+
+@Serializable
 data class PersonDetailRoute(
     val personId: Int,
     val personName: String,

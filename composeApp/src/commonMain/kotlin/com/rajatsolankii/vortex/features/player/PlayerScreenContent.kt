@@ -200,11 +200,14 @@ internal fun PlayerScreenContent(args: PlayerScreenArgs) {
         if (runtime.isPlayerFullscreen) {
             LockPlayerToLandscape()
             HidePlayerSystemBars()
+        } else if (runtime.forcePortraitMode && !isInPip) {
+            LockPlayerToPortrait()
         } else if (!isPortraitViewport && !isInPip) {
             HidePlayerSystemBars()
         }
-        PlatformBackHandler(enabled = runtime.isPlayerFullscreen) {
+        PlatformBackHandler(enabled = runtime.isPlayerFullscreen || (!isPortraitViewport && fold == null && !isInPip)) {
             runtime.isPlayerFullscreen = false
+            runtime.forcePortraitMode = true
         }
 
         EnterImmersivePlayerMode(keepScreenAwake = keepScreenAwake)

@@ -1768,6 +1768,52 @@ internal fun MainAppContent(
                         animatedVisibilityScope = LocalNavAnimatedContentScope.current,
                     )
                 }
+                entry<MangaDetailRoute> { route ->
+                    val onBack = rememberGuardedPopBackStack(navController, route)
+                    com.rajatsolankii.vortex.features.manga.MangaDetailScreen(
+                        mangaId = route.id,
+                        initialTitle = route.title,
+                        initialCoverUrl = route.coverUrl,
+                        onBack = onBack,
+                        onOpenManga = { next ->
+                            navController.navigate(
+                                MangaDetailRoute(
+                                    id = next.stableId,
+                                    title = next.title,
+                                    coverUrl = next.bestCover,
+                                ),
+                            )
+                        },
+                        onOpenReader = { mangaId, mangaTitle, coverUrl, sourceId, sourceMangaId, chapterId, chapterNumber, initialPage ->
+                            navController.navigate(
+                                MangaReaderRoute(
+                                    mangaId = mangaId,
+                                    mangaTitle = mangaTitle,
+                                    coverUrl = coverUrl,
+                                    sourceId = sourceId,
+                                    sourceMangaId = sourceMangaId,
+                                    chapterId = chapterId,
+                                    chapterNumber = chapterNumber,
+                                    initialPage = initialPage,
+                                ),
+                            )
+                        },
+                    )
+                }
+                entry<MangaReaderRoute> { route ->
+                    val onBack = rememberGuardedPopBackStack(navController, route)
+                    com.rajatsolankii.vortex.features.manga.MangaReaderScreen(
+                        mangaId = route.mangaId,
+                        mangaTitle = route.mangaTitle,
+                        coverUrl = route.coverUrl,
+                        sourceId = route.sourceId,
+                        sourceMangaId = route.sourceMangaId,
+                        initialChapterId = route.chapterId,
+                        initialChapterNumber = route.chapterNumber,
+                        initialPage = route.initialPage,
+                        onBack = onBack,
+                    )
+                }
                 entry<PersonDetailRoute> { route ->
                     PersonDestination(
                         route = route,
@@ -1819,13 +1865,23 @@ internal fun MainAppContent(
                         openExternalStreamUrl = ::openExternalStreamUrl,
                         onOpenPartyMedia = ::openPartyMedia,
                         onOpenMeta = { preview ->
-                            navController.navigate(
-                                DetailRoute(
-                                    type = preview.type,
-                                    id = preview.id,
-                                    title = preview.name,
-                                ),
-                            )
+                            if (preview.type == "manga" || com.rajatsolankii.vortex.features.manga.MangaDiscoveryBackend.isAnilistMangaId(preview.id)) {
+                                navController.navigate(
+                                    MangaDetailRoute(
+                                        id = preview.id,
+                                        title = preview.name,
+                                        coverUrl = preview.poster,
+                                    ),
+                                )
+                            } else {
+                                navController.navigate(
+                                    DetailRoute(
+                                        type = preview.type,
+                                        id = preview.id,
+                                        title = preview.name,
+                                    ),
+                                )
+                            }
                         },
                     )
                 }

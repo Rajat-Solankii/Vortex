@@ -4,8 +4,10 @@ import android.app.Application
 import android.os.Build
 import coil3.ImageLoader
 import coil3.SingletonImageLoader
+import coil3.disk.DiskCache
 import coil3.gif.AnimatedImageDecoder
 import coil3.gif.GifDecoder
+import coil3.memory.MemoryCache
 import coil3.network.cachecontrol.CacheControlCacheStrategy
 import coil3.network.ktor3.KtorNetworkFetcherFactory
 import coil3.request.CachePolicy
@@ -17,6 +19,10 @@ import com.rajatsolankii.vortex.features.servers.plex.PlexArtworkInterceptor
 import com.rajatsolankii.vortex.features.servers.silo.SiloArtworkInterceptor
 import io.ktor.client.HttpClient
 import io.ktor.client.engine.okhttp.OkHttp
+import okhttp3.ConnectionPool
+import okhttp3.Dispatcher
+import okio.Path.Companion.toOkioPath
+import java.util.concurrent.TimeUnit
 
 /**
  * Custom Application class that implements [SingletonImageLoader.Factory] to guarantee
@@ -27,10 +33,28 @@ import io.ktor.client.engine.okhttp.OkHttp
 class NuvioApplication : Application(), SingletonImageLoader.Factory {
 
     override fun newImageLoader(context: android.content.Context): ImageLoader {
+        val imageDispatcher = Dispatcher().apply {
+            maxRequests = 24
+            maxRequestsPerHost = 8
+        }
+        val imagePool = ConnectionPool(16, 5, TimeUnit.MINUTES)
         return ImageLoader.Builder(context)
-            .crossfade(true)
-            .diskCachePolicy(CachePolicy.ENABLED)
+            // Disable global crossfade alpha animations so fast scrolling through posters never stalls.
+            .crossfade(false)
             .memoryCachePolicy(CachePolicy.ENABLED)
+            .diskCachePolicy(CachePolicy.ENABLED)
+            .networkCachePolicy(CachePolicy.ENABLED)
+            .memoryCache {
+                MemoryCache.Builder()
+                    .maxSizePercent(context, 0.25)
+                    .build()
+            }
+            .diskCache {
+                DiskCache.Builder()
+                    .directory(context.cacheDir.resolve("image_cache").toOkioPath())
+                    .maxSizeBytes(250L * 1024 * 1024)
+                    .build()
+            }
             .components {
                 add(CustomPosterFallbackInterceptor())
                 add(PlexArtworkInterceptor())
@@ -41,6 +65,13 @@ class NuvioApplication : Application(), SingletonImageLoader.Factory {
                         httpClient = {
                             HttpClient(OkHttp) {
                                 engine {
+                                    config {
+                                        dispatcher(imageDispatcher)
+                                        connectionPool(imagePool)
+                                        connectTimeout(8, TimeUnit.SECONDS)
+                                        readTimeout(15, TimeUnit.SECONDS)
+                                        retryOnConnectionFailure(true)
+                                    }
                                     addInterceptor(NetworkErrorInterceptor())
                                 }
                             }

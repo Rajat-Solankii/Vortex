@@ -3,6 +3,7 @@ package com.rajatsolankii.vortex.features.home
 import com.rajatsolankii.vortex.core.storage.ProfileScopedKey
 import com.rajatsolankii.vortex.features.catalog.CatalogTarget
 import com.rajatsolankii.vortex.features.taste.TasteStorage
+import com.rajatsolankii.vortex.features.manga.MangaDiscoveryBackend
 import com.rajatsolankii.vortex.features.vortex.AnilumosAnimeBackend
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
@@ -16,9 +17,11 @@ enum class HomeContentMode(val key: String) {
     Movies("movies"),
     Series("series"),
     Anime("anime"),
+    Manga("manga"),
     ;
 
     val isAnime: Boolean get() = this == Anime
+    val isManga: Boolean get() = this == Manga
 
     /** The catalog content type Discover and genre rows use for this mode. */
     val catalogType: String
@@ -26,6 +29,7 @@ enum class HomeContentMode(val key: String) {
             Movies -> "movie"
             Series -> "series"
             Anime -> "anime"
+            Manga -> "manga"
         }
 
     companion object {
@@ -64,6 +68,7 @@ internal fun homeModeForCatalogKey(key: String): HomeContentMode? {
 }
 
 internal fun homeModeFor(type: String, catalogId: String): HomeContentMode? = when {
+    type == "manga" || catalogId.startsWith("vortex.manga") -> HomeContentMode.Manga
     type == "anime" || catalogId == "vortex.anime" || catalogId.startsWith("vortex.anime_") -> HomeContentMode.Anime
     type == "movie" -> HomeContentMode.Movies
     type == "series" -> HomeContentMode.Series
@@ -73,6 +78,7 @@ internal fun homeModeFor(type: String, catalogId: String): HomeContentMode? = wh
 internal fun HomeCatalogSection.catalogIdOrNull(): String? = (target as? CatalogTarget.Addon)?.catalogId
 
 internal fun MetaPreview.homeMode(): HomeContentMode = when {
+    type == "manga" || MangaDiscoveryBackend.isAnilistMangaId(id) -> HomeContentMode.Manga
     AnilumosAnimeBackend.isAnilistId(id) -> HomeContentMode.Anime
     type == "series" -> HomeContentMode.Series
     else -> HomeContentMode.Movies

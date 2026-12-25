@@ -12,13 +12,17 @@ import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.statusBarsPadding
+import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.lazy.LazyListState
 import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.rounded.Close
+import androidx.compose.material.icons.rounded.Shuffle
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
@@ -36,6 +40,7 @@ import androidx.compose.runtime.snapshotFlow
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.Alignment
+import androidx.compose.ui.draw.clip
 import androidx.compose.ui.focus.FocusRequester
 import androidx.compose.ui.focus.focusRequester
 import androidx.compose.ui.focus.onFocusChanged
@@ -51,6 +56,7 @@ import com.rajatsolankii.vortex.core.ui.NuvioTokens
 import com.rajatsolankii.vortex.core.ui.NuvioScreen
 import com.rajatsolankii.vortex.core.ui.NuvioNetworkOfflineCard
 import com.rajatsolankii.vortex.core.ui.NuvioScreenHeader
+import com.rajatsolankii.vortex.core.ui.nuvio
 import com.rajatsolankii.vortex.core.ui.nuvioConsumePointerEvents
 import com.rajatsolankii.vortex.core.ui.withDuplicateSafeLazyKeys
 import com.rajatsolankii.vortex.core.ui.ScreenActivityEffect
@@ -70,6 +76,7 @@ import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 import com.rajatsolankii.vortex.features.home.HomeContentModeRepository
 import com.rajatsolankii.vortex.generated.resources.discover_search_hint
+import com.rajatsolankii.vortex.generated.resources.discover_title
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.distinctUntilChanged
 import kotlinx.coroutines.flow.emptyFlow
@@ -174,6 +181,10 @@ fun SearchScreen(
             lastRequestedQuery = null
             SearchRepository.clear()
             DiscoverBrowseRepository.searchAnime("")
+        } else if (contentMode.isManga) {
+            delay(350)
+            lastRequestedQuery = normalizedQuery
+            DiscoverBrowseRepository.searchManga(normalizedQuery)
         } else if (contentMode.isAnime) {
             delay(350)
             lastRequestedQuery = normalizedQuery
@@ -246,6 +257,7 @@ fun SearchScreen(
     BoxWithConstraints(
         modifier = modifier.fillMaxSize(),
     ) {
+        val isCompactLandscape = maxWidth > maxHeight && maxHeight < 600.dp
         val discoverColumns = remember(maxWidth) {
             posterGridColumnCountForWidth(maxWidth)
         }
@@ -274,44 +286,108 @@ fun SearchScreen(
                 androidx.compose.foundation.layout.Column(
                     modifier = Modifier.fillMaxWidth(),
                 ) {
-                    DiscoverTitleRow(
-                        onSurprise = {
-                            surpriseScope.launch {
-                                DiscoverBrowseRepository.surprise(contentMode)?.let { onPosterClick?.invoke(it) }
-                            }
-                        },
-                        modifier = Modifier
-                            .statusBarsPadding()
-                            .padding(horizontal = 16.dp)
-                            .padding(top = 8.dp, bottom = 6.dp),
-                    )
-                    androidx.compose.foundation.layout.Spacer(modifier = Modifier.height(6.dp))
-                    androidx.compose.foundation.layout.Box(modifier = Modifier.padding(horizontal = 16.dp)) {
-                        NuvioInputField(
-                            value = query,
-                            onValueChange = { query = it },
-                            placeholder = stringResource(Res.string.discover_search_hint),
-                            textStyle = MaterialTheme.typography.bodyLarge.copy(textDirection = TextDirection.Content),
-                            shape = RoundedCornerShape(NuvioTokens.Radius.xl),
+                    if (isCompactLandscape) {
+                        Row(
                             modifier = Modifier
-                                .focusRequester(focusRequester)
-                                .onFocusChanged { isSearchFocused = it.isFocused },
-                            trailingContent = if (query.isNotBlank()) {
-                                {
-                                    IconButton(onClick = { query = "" }) {
-                                        Icon(
-                                            imageVector = Icons.Rounded.Close,
-                                            contentDescription = stringResource(Res.string.compose_search_clear),
-                                            tint = MaterialTheme.colorScheme.onSurfaceVariant,
-                                        )
-                                    }
+                                .fillMaxWidth()
+                                .statusBarsPadding()
+                                .padding(horizontal = 16.dp, vertical = 6.dp),
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.spacedBy(12.dp),
+                        ) {
+                            Text(
+                                text = stringResource(Res.string.discover_title),
+                                style = MaterialTheme.typography.titleLarge,
+                                fontWeight = FontWeight.Black,
+                                color = MaterialTheme.nuvio.colors.textPrimary,
+                                maxLines = 1,
+                            )
+                            Box(modifier = Modifier.weight(1f)) {
+                                NuvioInputField(
+                                    value = query,
+                                    onValueChange = { query = it },
+                                    placeholder = stringResource(Res.string.discover_search_hint),
+                                    textStyle = MaterialTheme.typography.bodyMedium.copy(textDirection = TextDirection.Content),
+                                    shape = RoundedCornerShape(NuvioTokens.Radius.xl),
+                                    modifier = Modifier
+                                        .focusRequester(focusRequester)
+                                        .onFocusChanged { isSearchFocused = it.isFocused },
+                                    trailingContent = if (query.isNotBlank()) {
+                                        {
+                                            IconButton(onClick = { query = "" }) {
+                                                Icon(
+                                                    imageVector = Icons.Rounded.Close,
+                                                    contentDescription = stringResource(Res.string.compose_search_clear),
+                                                    tint = MaterialTheme.colorScheme.onSurfaceVariant,
+                                                )
+                                            }
+                                        }
+                                    } else {
+                                        null
+                                    },
+                                )
+                            }
+                            val colors = MaterialTheme.nuvio.colors
+                            Box(
+                                modifier = Modifier
+                                    .size(40.dp)
+                                    .clip(CircleShape)
+                                    .background(colors.accent)
+                                    .clickable {
+                                        surpriseScope.launch {
+                                            DiscoverBrowseRepository.surprise(contentMode)?.let { onPosterClick?.invoke(it) }
+                                        }
+                                    },
+                                contentAlignment = Alignment.Center,
+                            ) {
+                                Icon(
+                                    imageVector = Icons.Rounded.Shuffle,
+                                    contentDescription = "Surprise me",
+                                    tint = colors.onAccent,
+                                    modifier = Modifier.size(18.dp),
+                                )
+                            }
+                        }
+                    } else {
+                        DiscoverTitleRow(
+                            onSurprise = {
+                                surpriseScope.launch {
+                                    DiscoverBrowseRepository.surprise(contentMode)?.let { onPosterClick?.invoke(it) }
                                 }
-                            } else {
-                                null
                             },
+                            modifier = Modifier
+                                .statusBarsPadding()
+                                .padding(horizontal = 16.dp)
+                                .padding(top = 8.dp, bottom = 6.dp),
                         )
+                        androidx.compose.foundation.layout.Spacer(modifier = Modifier.height(6.dp))
+                        androidx.compose.foundation.layout.Box(modifier = Modifier.padding(horizontal = 16.dp)) {
+                            NuvioInputField(
+                                value = query,
+                                onValueChange = { query = it },
+                                placeholder = stringResource(Res.string.discover_search_hint),
+                                textStyle = MaterialTheme.typography.bodyLarge.copy(textDirection = TextDirection.Content),
+                                shape = RoundedCornerShape(NuvioTokens.Radius.xl),
+                                modifier = Modifier
+                                    .focusRequester(focusRequester)
+                                    .onFocusChanged { isSearchFocused = it.isFocused },
+                                trailingContent = if (query.isNotBlank()) {
+                                    {
+                                        IconButton(onClick = { query = "" }) {
+                                            Icon(
+                                                imageVector = Icons.Rounded.Close,
+                                                contentDescription = stringResource(Res.string.compose_search_clear),
+                                                tint = MaterialTheme.colorScheme.onSurfaceVariant,
+                                            )
+                                        }
+                                    }
+                                } else {
+                                    null
+                                },
+                            )
+                        }
+                        androidx.compose.foundation.layout.Spacer(modifier = Modifier.height(14.dp))
                     }
-                    androidx.compose.foundation.layout.Spacer(modifier = Modifier.height(14.dp))
                 }
             }
         }
@@ -332,13 +408,22 @@ fun SearchScreen(
                     sectionPadding = homeSectionPadding,
                     onModeSelected = HomeContentModeRepository::setMode,
                     onPosterClick = onPosterClick,
+                    compactLandscape = isCompactLandscape,
                 )
             } else {
                 val normalizedQuery = query.trim()
                 val isWaitingForSearch = normalizedQuery.isNotBlank() && lastRequestedQuery != normalizedQuery
                 val visibleSections = uiState.sections.filterNot { section -> section.target.contentType == "anime" }
+                item(key = "search_mode_bar") {
+                    DiscoverCategoryBar(
+                        mode = contentMode,
+                        onModeSelected = HomeContentModeRepository::setMode,
+                        sectionPadding = homeSectionPadding,
+                        compactLandscape = isCompactLandscape,
+                    )
+                }
                 when {
-                    contentMode.isAnime -> {
+                    contentMode.isAnime || contentMode.isManga -> {
                         discoverAnimeSearchContent(
                             state = browseState,
                             columns = discoverColumns.coerceAtLeast(3),

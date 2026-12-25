@@ -258,6 +258,32 @@ internal fun settingsSearchEntries(
         description = stringResource(Res.string.compose_settings_root_streams_description),
     )
     addPage(
+        page = SettingsPage.Sources,
+        key = "sources",
+        title = stringResource(Res.string.settings_sources_title),
+        description = "Vortex built-in servers and optional PenguPlay source",
+    )
+    addRow(
+        page = SettingsPage.Sources,
+        key = "sources-penguplay",
+        title = "PenguPlay",
+        description = "Optional extra stream source (pengu.uk) link and toggle",
+        pageLabel = stringResource(Res.string.settings_sources_title),
+        section = "PenguPlay",
+    )
+    addPage(
+        page = SettingsPage.Taste,
+        key = "taste",
+        title = stringResource(Res.string.taste_settings_title),
+        description = stringResource(Res.string.taste_settings_description) + " Movies, Series & Anime recommendations",
+    )
+    addPage(
+        page = SettingsPage.GenreRows,
+        key = "genre-rows",
+        title = pageTitles.getValue(SettingsPage.GenreRows),
+        description = "Choose which genre rows appear on Home for movies, series, and anime",
+    )
+    addPage(
         page = SettingsPage.Notifications,
         key = "notifications",
         title = notificationsPage,
@@ -283,6 +309,7 @@ internal fun settingsSearchEntries(
         PlaybackSearchRow("nuvio-license", stringResource(Res.string.settings_licenses_attributions_nuvio_title), stringResource(Res.string.settings_licenses_attributions_nuvio_license)),
         PlaybackSearchRow("nuvio-upstream", stringResource(Res.string.settings_licenses_attributions_upstream_title), stringResource(Res.string.settings_licenses_attributions_upstream_body)),
         PlaybackSearchRow("introdb-attribution", stringResource(Res.string.settings_licenses_attributions_introdb_title), stringResource(Res.string.settings_licenses_attributions_introdb_body)),
+        PlaybackSearchRow("theintrodb-attribution", stringResource(Res.string.settings_licenses_attributions_theintrodb_title), stringResource(Res.string.settings_licenses_attributions_theintrodb_body)),
         PlaybackSearchRow("imdb-datasets", stringResource(Res.string.settings_licenses_attributions_imdb_title), stringResource(Res.string.settings_licenses_attributions_imdb_body)),
         PlaybackSearchRow(
             if (isIos) "mpvkit-license" else "exoplayer-license",
@@ -636,6 +663,7 @@ internal fun settingsSearchEntries(
             rows = listOf(
                 PlaybackSearchRow("auto-switch-engine", stringResource(Res.string.settings_playback_auto_switch_engine_on_error), stringResource(Res.string.settings_playback_auto_switch_engine_on_error_description), page = SettingsPage.PlaybackPlayer),
                 PlaybackSearchRow("decoder-priority", stringResource(Res.string.settings_playback_decoder_priority)),
+                PlaybackSearchRow("video-quality", "Video quality", "Auto, 4K, 1080p, 720p, 480p, 360p playback quality cap"),
                 PlaybackSearchRow("dv7-hevc", stringResource(Res.string.settings_playback_map_dv7_to_hevc), stringResource(Res.string.settings_playback_map_dv7_to_hevc_description)),
                 PlaybackSearchRow("tunneled-playback", stringResource(Res.string.settings_playback_tunneled_playback), stringResource(Res.string.settings_playback_tunneled_playback_description)),
                 PlaybackSearchRow("exo-native-memory", stringResource(Res.string.settings_playback_exo_native_memory), stringResource(Res.string.settings_playback_exo_native_memory_description), page = SettingsPage.PlaybackBuffer),
@@ -663,7 +691,7 @@ internal fun settingsSearchEntries(
         section = playbackSkipSegments,
         page = SettingsPage.PlaybackSkipSegments,
         rows = listOf(
-            PlaybackSearchRow("skip-intro", stringResource(Res.string.settings_playback_skip_intro_outro_recap), stringResource(Res.string.settings_playback_skip_intro_outro_recap_description)),
+            PlaybackSearchRow("skip-intro", stringResource(Res.string.settings_playback_skip_intro_outro_recap), stringResource(Res.string.settings_playback_skip_intro_outro_recap_description) + " IntroDB & TheIntroDB"),
             PlaybackSearchRow("anime-skip", stringResource(Res.string.settings_playback_anime_skip), stringResource(Res.string.settings_playback_anime_skip_description)),
             PlaybackSearchRow("anime-skip-client", stringResource(Res.string.settings_playback_anime_skip_client_id), stringResource(Res.string.settings_playback_anime_skip_client_id_description)),
             PlaybackSearchRow("intro-submit", stringResource(Res.string.settings_playback_intro_submit_enabled), stringResource(Res.string.settings_playback_intro_submit_enabled_description)),

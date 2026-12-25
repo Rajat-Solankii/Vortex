@@ -1,5 +1,7 @@
 package com.rajatsolankii.vortex.features.mood
 
+import kotlinx.atomicfu.locks.SynchronizedObject
+import kotlinx.atomicfu.locks.synchronized
 import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
 import kotlin.random.Random
@@ -10,6 +12,7 @@ import kotlin.random.Random
  * - Never deals the same title twice until the entire pool has been cycled.
  * - Skips already-started/watched items unless that would leave a page empty.
  * - Exposes [upNext] so the screen can render the card behind & preload only that one poster.
+ * - Supports lossless [pushBack] so Undo restores the exact previous forward sequence.
  */
 class MoodDiscoveryDeck(
     private val fetchPage: suspend (page: Int) -> List<MoodDiscoveryCard>,
@@ -20,16 +23,32 @@ class MoodDiscoveryDeck(
     private val prioritizeFirstPage: Boolean = false,
 ) {
     private val lock = Mutex()
+    private val undoLock = SynchronizedObject()
     private var pageCount = pageCount.coerceAtLeast(1)
     private val dealtPages = mutableSetOf<Int>()
     private val shownIds = mutableSetOf<String>()
     private val pile = ArrayDeque<MoodDiscoveryCard>()
+    private val pendingUndo = ArrayDeque<MoodDiscoveryCard>()
     private var lastDealtId: String? = null
 
     /** The next card in the pile, for rendering the underneath stack card & single-image preload. */
-    val upNext: MoodDiscoveryCard? get() = pile.firstOrNull()
+    val upNext: MoodDiscoveryCard?
+        get() = synchronized(undoLock) { pendingUndo.firstOrNull() } ?: pile.firstOrNull()
+
+    /** Puts a card displaced by Undo back at the exact front of the draw queue. */
+    fun pushBack(card: MoodDiscoveryCard) {
+        synchronized(undoLock) {
+            if (pendingUndo.firstOrNull()?.id != card.id) {
+                pendingUndo.addFirst(card)
+            }
+        }
+    }
 
     suspend fun draw(): MoodDiscoveryCard? = lock.withLock {
+        synchronized(undoLock) { pendingUndo.removeFirstOrNull() }?.let { card ->
+            lastDealtId = card.id
+            return@withLock card
+        }
         val maxAttempts = if (sparsePages) pageCount.coerceAtMost(8) else MAX_FETCHES_PER_DRAW
         repeat(maxAttempts) {
             if (pile.isEmpty()) refill()
@@ -43,6 +62,7 @@ class MoodDiscoveryDeck(
     }
 
     suspend fun peekOrRefill(): MoodDiscoveryCard? = lock.withLock {
+        synchronized(undoLock) { pendingUndo.firstOrNull() }?.let { return@withLock it }
         if (pile.isEmpty()) refill()
         pile.firstOrNull()
     }

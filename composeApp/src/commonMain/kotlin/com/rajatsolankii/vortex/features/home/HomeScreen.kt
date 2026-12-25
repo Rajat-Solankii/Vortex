@@ -35,6 +35,8 @@ import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.snapshotFlow
 import androidx.compose.runtime.setValue
+import androidx.compose.runtime.saveable.rememberSaveable
+import com.rajatsolankii.vortex.features.manga.mangaHomeItems
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.input.nestedscroll.nestedScroll
 import androidx.compose.ui.unit.Dp
@@ -152,6 +154,7 @@ fun HomeScreen(
     continueWatchingDisintegrationRequest: DisintegrationRequest<String>? = null,
     onFolderClick: ((collectionId: String, folderId: String) -> Unit)? = null,
     onFirstCatalogRendered: (() -> Unit)? = null,
+    onResumeManga: ((com.rajatsolankii.vortex.features.manga.MangaSavedEntry) -> Unit)? = null,
 ) {
     LaunchedEffect(Unit) {
         AddonRepository.initialize()
@@ -177,10 +180,50 @@ fun HomeScreen(
         HomeContentModeRepository.ensureLoaded()
         HomeContentModeRepository.mode
     }.collectAsStateWithLifecycle()
+    var mangaKind by rememberSaveable { mutableStateOf(com.rajatsolankii.vortex.features.manga.MangaKind.ALL) }
+    var mangaGenre by rememberSaveable { mutableStateOf<String?>(null) }
+    var mangaRetryNonce by remember { mutableStateOf(0) }
+    val mangaEntries by remember {
+        com.rajatsolankii.vortex.features.manga.MangaReadingStore.ensureLoaded()
+        com.rajatsolankii.vortex.features.manga.MangaReadingStore.entries
+    }.collectAsStateWithLifecycle()
+    val mangaContinueReading = remember(mangaEntries) {
+        mangaEntries.values
+            .filter { it.hasProgress && !it.hiddenFromContinue }
+            .sortedByDescending { it.updatedAtMs }
+    }
+    val mangaHomeState = if (homeMode.isManga) {
+        androidx.compose.runtime.key(mangaRetryNonce) {
+            com.rajatsolankii.vortex.features.manga.rememberMangaHomeState(
+                kind = mangaKind,
+                selectedGenre = mangaGenre,
+            )
+        }
+    } else {
+        null
+    }
     val tasteProfile by remember {
         com.rajatsolankii.vortex.features.taste.TasteRepository.ensureLoaded()
         com.rajatsolankii.vortex.features.taste.TasteRepository.taste
     }.collectAsStateWithLifecycle()
+    // Pre-warm multi-recommendation shelves off the main thread so rows exist before the user scrolls to them.
+    var recommendationShelves by remember(homeMode, tasteProfile.picksSignature) {
+        mutableStateOf(
+            if (homeMode.isManga) emptyList()
+            else HomeRecommendationCache.peek(homeMode, tasteProfile).orEmpty(),
+        )
+    }
+    LaunchedEffect(homeMode, tasteProfile.picksSignature) {
+        if (homeMode.isManga) return@LaunchedEffect
+        val cached = HomeRecommendationCache.peek(homeMode, tasteProfile)
+        if (cached != null) {
+            recommendationShelves = cached
+            return@LaunchedEffect
+        }
+        recommendationShelves = runCatching {
+            HomeRecommendationCache.shelves(homeMode, tasteProfile)
+        }.getOrDefault(emptyList())
+    }
     val homeModeScope = rememberCoroutineScope()
     val homeListState = rememberLazyListState()
     val continueWatchingListState = rememberLazyListState()
@@ -585,6 +628,7 @@ fun HomeScreen(
                 HomeContentMode.Anime -> isAnime
                 HomeContentMode.Series -> !isAnime && isSeries
                 HomeContentMode.Movies -> !isAnime && !isSeries
+                HomeContentMode.Manga -> false
             }
         }
         splitUpcomingItems(
@@ -1115,9 +1159,37 @@ fun HomeScreen(
         NuvioScreen(
             modifier = Modifier.fillMaxSize().then(heroStretchModifier),
             horizontalPadding = 0.dp,
-            topPadding = if (showHeroSlot) 0.dp else null,
+            topPadding = if (showHeroSlot || homeMode.isManga) 0.dp else null,
             listState = homeListState,
         ) {
+            if (homeMode.isManga && mangaHomeState != null) {
+                mangaHomeItems(
+                    state = mangaHomeState,
+                    savedEntries = mangaContinueReading,
+                    sectionPadding = homeSectionPadding,
+                    topInset = modeSwitcherInset,
+                    isCompactLandscape = maxWidth > maxHeight && maxHeight < 600.dp,
+                    onSelectKind = { mangaKind = it },
+                    onSelectGenre = { mangaGenre = it },
+                    onOpenManga = { title -> onPosterClick?.invoke(title.toMetaPreview()) },
+                    onResumeReading = { entry ->
+                        if (onResumeManga != null) {
+                            onResumeManga(entry)
+                        } else {
+                            onPosterClick?.invoke(
+                                MetaPreview(
+                                    id = entry.mangaId,
+                                    type = "manga",
+                                    name = entry.title,
+                                    poster = entry.coverUrl,
+                                ),
+                            )
+                        }
+                    },
+                    onRetry = { mangaRetryNonce++ },
+                )
+                return@NuvioScreen
+            }
             if (showHeroSlot) {
                 item(key = "home_hero", contentType = "hero") {
                     val homeHeroState = rememberHomeHeroState(modeHeroItems)
@@ -1351,7 +1423,7 @@ fun HomeScreen(
 
                     homeMultiRecommendationItems(
                         mode = homeMode,
-                        tasteProfile = tasteProfile,
+                        shelves = recommendationShelves,
                         sectionPadding = homeSectionPadding,
                         onPosterClick = onPosterClick,
                         onCatalogClick = onCatalogClick,
@@ -1363,9 +1435,11 @@ fun HomeScreen(
                             HomeContentMode.Series -> tasteProfile.seriesGenreRows
                             HomeContentMode.Anime -> tasteAnimeGenres
                             HomeContentMode.Movies -> tasteProfile.movieGenreRows
+                            HomeContentMode.Manga -> com.rajatsolankii.vortex.features.manga.MangaDiscoveryBackend.GENRES.take(5)
                         },
                         sectionPadding = homeSectionPadding,
                         onPosterClick = onPosterClick,
+                        listState = homeListState,
                     )
                     homeGenreRowItems(
                         mode = homeMode,
@@ -1373,10 +1447,12 @@ fun HomeScreen(
                             HomeContentMode.Movies -> tasteProfile.movieGenreRows
                             HomeContentMode.Series -> tasteProfile.seriesGenreRows
                             HomeContentMode.Anime -> tasteAnimeGenres
+                            HomeContentMode.Manga -> com.rajatsolankii.vortex.features.manga.MangaDiscoveryBackend.GENRES.take(4)
                         },
                         sectionPadding = homeSectionPadding,
                         onPosterClick = onPosterClick,
                         onCatalogClick = onCatalogClick,
+                        listState = homeListState,
                     )
                     item(key = "home_bottom_space", contentType = "spacer") {
                         Spacer(Modifier.height(24.dp))

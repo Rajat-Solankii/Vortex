@@ -99,22 +99,22 @@ internal object AnilumosBufferPolicy {
         val constrained = isTv || isLowRam || memoryClassMb <= 256
 
         return if (constrained) {
-            val minMs = if (isProgressive) 18_000 else 12_000
-            val maxMs = if (isProgressive) 40_000 else 28_000
+            val minMs = if (isProgressive) 22_000 else 16_000
+            val maxMs = if (isProgressive) 50_000 else 40_000
             DefaultLoadControl.Builder()
                 .setAllocator(DefaultAllocator(true, C.DEFAULT_BUFFER_SEGMENT_SIZE))
-                .setBufferDurationsMs(minMs, maxMs, 1_200, 2_500)
+                .setBufferDurationsMs(minMs, maxMs, 2_000, 4_000)
                 .setPrioritizeTimeOverSizeThresholds(true)
-                .setBackBuffer(10_000, true)
+                .setBackBuffer(12_000, true)
                 .build()
         } else {
-            val minMs = if (isProgressive) 20_000 else 15_000
-            val maxMs = if (isProgressive) 50_000 else 35_000
+            val minMs = if (isProgressive) 30_000 else 25_000
+            val maxMs = if (isProgressive) 75_000 else 60_000
             DefaultLoadControl.Builder()
                 .setAllocator(DefaultAllocator(true, C.DEFAULT_BUFFER_SEGMENT_SIZE))
-                .setBufferDurationsMs(minMs, maxMs, 1_200, 2_500)
+                .setBufferDurationsMs(minMs, maxMs, 2_500, 5_000)
                 .setPrioritizeTimeOverSizeThresholds(true)
-                .setBackBuffer(15_000, true)
+                .setBackBuffer(20_000, true)
                 .build()
         }
     }

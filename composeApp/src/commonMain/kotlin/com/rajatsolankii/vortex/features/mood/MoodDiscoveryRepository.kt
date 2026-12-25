@@ -6,6 +6,10 @@ import com.rajatsolankii.vortex.features.details.formatNextAiringEpisode
 import com.rajatsolankii.vortex.features.home.HomeContentMode
 import com.rajatsolankii.vortex.features.home.HomeContentModeRepository
 import com.rajatsolankii.vortex.features.library.LibraryRepository
+import com.rajatsolankii.vortex.features.manga.MangaDiscoveryBackend
+import com.rajatsolankii.vortex.features.manga.MangaOrder
+import com.rajatsolankii.vortex.features.manga.MangaReadingStore
+import com.rajatsolankii.vortex.features.manga.MangaTitle
 import com.rajatsolankii.vortex.features.taste.TasteAnime
 import com.rajatsolankii.vortex.features.taste.TasteRepository
 import com.rajatsolankii.vortex.features.taste.TasteTmdb
@@ -177,9 +181,15 @@ object MoodDiscoveryRepository {
 
     fun undo() {
         val previous = undoStack.removeLastOrNull() ?: return
+        val displaced = _uiState.value.current
+        if (displaced != null) {
+            // Put the card we just stepped back from at the front of the deck so forward
+            // swipes replay the exact same next slide instead of skipping ahead.
+            activeDeck?.pushBack(displaced)
+        }
         _uiState.update {
             it.copy(
-                upNext = it.current,
+                upNext = displaced,
                 current = previous,
                 errorMessage = null,
                 canUndo = undoStack.isNotEmpty(),
@@ -203,6 +213,23 @@ object MoodDiscoveryRepository {
     }
 
     private fun libraryItemsFor(mode: HomeContentMode): List<MoodDiscoveryCard> {
+        if (mode.isManga) {
+            MangaReadingStore.ensureLoaded()
+            return MangaReadingStore.bookmarked().map { entry ->
+                MoodDiscoveryCard(
+                    id = entry.mangaId,
+                    type = "manga",
+                    title = entry.title,
+                    poster = entry.coverUrl,
+                    banner = entry.coverUrl,
+                    year = null,
+                    rating = null,
+                    genres = listOfNotNull(entry.kind.label.takeIf { it != "All" && it != "Other" }),
+                    description = entry.readLabel,
+                    isAnime = false,
+                )
+            }
+        }
         val items = LibraryRepository.uiState.value.items
         return items.filter { item ->
             val isAnime = AnilumosAnimeBackend.isAnilistId(item.id) ||
@@ -211,6 +238,7 @@ object MoodDiscoveryRepository {
                 HomeContentMode.Anime -> isAnime
                 HomeContentMode.Series -> !isAnime && (item.type == "series" || item.type == "tv")
                 HomeContentMode.Movies -> !isAnime && item.type == "movie"
+                HomeContentMode.Manga -> false
             }
         }.map { item ->
             MoodDiscoveryCard(
@@ -270,6 +298,27 @@ object MoodDiscoveryRepository {
                     },
                     pageCount = 1,
                     skip = { it.id in excluded },
+                )
+            }
+            mode.isManga -> {
+                val moodGenre = source.anilistGenre
+                MoodDiscoveryDeck(
+                    fetchPage = { page ->
+                        if (page == 1 && hasTaste && moodGenre == null) {
+                            MangaDiscoveryBackend.tasteRecommendations(taste.picks, 24).map { it.toMoodCard() }
+                        } else {
+                            MangaDiscoveryBackend.discover(
+                                genre = moodGenre,
+                                order = if (page % 2 == 1) MangaOrder.POPULAR else MangaOrder.TRENDING,
+                                page = page,
+                                perPage = 24,
+                            ).items.map { it.toMoodCard() }
+                        }
+                    },
+                    pageCount = if (source.isMood) 8 else 15,
+                    skip = { it.id in excluded },
+                    sparsePages = source.isMood,
+                    prioritizeFirstPage = hasTaste,
                 )
             }
             mode.isAnime -> {
@@ -374,12 +423,21 @@ object MoodDiscoveryRepository {
         excludedIds: Set<String>,
     ): List<MoodDiscoveryCard> {
         val picks = TasteRepository.snapshot().picks
-        return if (mode.isAnime) {
-            val moodGenre = source.anilistGenre
-            TasteAnime.recommendedRaw(picks)
-                .mapNotNull { m -> aniListMediaToCard(m, moodGenre) }
-                .filterNot { it.id in excludedIds }
-        } else {
+        return when {
+            mode.isManga -> {
+                val moodGenre = source.anilistGenre
+                MangaDiscoveryBackend.tasteRecommendations(picks, 24)
+                    .filter { moodGenre == null || it.genres.any { g -> g.equals(moodGenre, ignoreCase = true) } }
+                    .map { it.toMoodCard() }
+                    .filterNot { it.id in excludedIds }
+            }
+            mode.isAnime -> {
+                val moodGenre = source.anilistGenre
+                TasteAnime.recommendedRaw(picks)
+                    .mapNotNull { m -> aniListMediaToCard(m, moodGenre) }
+                    .filterNot { it.id in excludedIds }
+            }
+            else -> {
             val isSeries = mode == HomeContentMode.Series
             val type = if (isSeries) "series" else "movie"
             val wantedGenre = cinemetaGenreForSource(source, isSeries)
@@ -396,6 +454,7 @@ object MoodDiscoveryRepository {
                     cinemetaJsonToCard(obj, isSeries)
                 }
                 .filterNot { it.id in excludedIds }
+            }
         }
     }
 
@@ -570,6 +629,19 @@ object MoodDiscoveryRepository {
     private fun JsonObject.int(name: String): Int? = (this[name] as? JsonPrimitive)?.intOrNull
     private fun JsonObject.dbl(name: String): Double? = (this[name] as? JsonPrimitive)?.doubleOrNull
     private fun JsonObject.long(name: String): Long? = (this[name] as? JsonPrimitive)?.contentOrNull?.toLongOrNull()
+
+    private fun MangaTitle.toMoodCard(): MoodDiscoveryCard = MoodDiscoveryCard(
+        id = stableId,
+        type = "manga",
+        title = title,
+        poster = bestCover,
+        banner = bannerUrl ?: bestCover,
+        year = year?.toString(),
+        rating = scoreLabel,
+        genres = genres,
+        description = description.takeIf(String::isNotBlank),
+        isAnime = false,
+    )
 
     private val HTML_TAGS = Regex("<[^>]+>")
 }

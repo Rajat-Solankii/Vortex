@@ -11,6 +11,7 @@ internal object SkipIntroApi {
 
     private const val ANISKIP_BASE = "https://api.aniskip.com/v2/"
     private const val ANIMESKIP_BASE = "https://api.anime-skip.com/"
+    private const val THEINTRODB_BASE = "https://api.theintrodb.org/v4/"
 
     // --- IntroDb ---
 
@@ -96,6 +97,38 @@ internal object SkipIntroApi {
             false
         } catch (_: Exception) {
             false
+        }
+    }
+
+    // --- TheIntroDB ---
+
+    suspend fun getTheIntroDbMovieSegments(imdbId: String): TheIntroDbMediaResponse? {
+        if (imdbId.isBlank()) return null
+        val url = "${THEINTRODB_BASE}media?imdb_id=$imdbId"
+        return try {
+            val text = httpGetText(url)
+            json.decodeFromString<TheIntroDbMediaResponse>(text)
+        } catch (cancelled: CancellationException) {
+            throw cancelled
+        } catch (_: Exception) {
+            null
+        }
+    }
+
+    suspend fun getTheIntroDbSegments(
+        imdbId: String,
+        season: Int,
+        episode: Int,
+    ): TheIntroDbMediaResponse? {
+        if (imdbId.isBlank()) return null
+        val url = "${THEINTRODB_BASE}media?imdb_id=$imdbId&season=$season&episode=$episode"
+        return try {
+            val text = httpGetText(url)
+            json.decodeFromString<TheIntroDbMediaResponse>(text)
+        } catch (cancelled: CancellationException) {
+            throw cancelled
+        } catch (_: Exception) {
+            null
         }
     }
 

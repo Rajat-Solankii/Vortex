@@ -45,8 +45,10 @@ import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.produceState
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
+import com.rajatsolankii.vortex.features.vortex.CinemetaApi
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.alpha
@@ -288,7 +290,10 @@ internal fun PlayerPortraitCompanion(
 
     val groupedEpisodes = remember(episodes) {
         episodes
-            .filter { it.season != null || it.episode != null }
+            .filter {
+                (it.season != null || it.episode != null) &&
+                    com.rajatsolankii.vortex.features.player.skip.PlayerNextEpisodeRules.hasEpisodeAired(it.released)
+            }
             .groupBy { it.season?.coerceAtLeast(0) ?: 0 }
     }
     val availableSeasons = remember(groupedEpisodes) {
@@ -329,13 +334,31 @@ internal fun PlayerPortraitCompanion(
                 .navigationBarsPadding(),
             contentPadding = PaddingValues(bottom = 28.dp),
         ) {
-            // 1. Now Playing Header & Synopsis
-            item(key = "header") {
-                Column(
-                    horizontalAlignment = Alignment.CenterHorizontally,
+            // Subtle hairline glow separating the video frame from the companion sheet
+            item(key = "top_divider") {
+                Box(
                     modifier = Modifier
                         .fillMaxWidth()
-                        .padding(horizontal = 16.dp, vertical = 14.dp)
+                        .height(1.dp)
+                        .background(
+                            Brush.horizontalGradient(
+                                listOf(
+                                    Color.Transparent,
+                                    Color.White.copy(alpha = 0.16f),
+                                    Color.Transparent,
+                                ),
+                            ),
+                        ),
+                )
+            }
+
+            // 1. Now Playing Header, Status Pills & Quick Actions (compact, editorial left-aligned)
+            item(key = "header") {
+                Column(
+                    horizontalAlignment = Alignment.Start,
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .padding(start = 16.dp, end = 16.dp, top = 14.dp, bottom = 12.dp)
                         .animateContentSize(
                             animationSpec = tween(
                                 durationMillis = NuvioTokens.Motion.normalMillis,
@@ -344,31 +367,38 @@ internal fun PlayerPortraitCompanion(
                         ),
                 ) {
                     var logoFailed by remember(logoUrl) { mutableStateOf(false) }
-                    if (!logoUrl.isNullOrBlank() && !logoFailed) {
-                        AsyncImage(
-                            model = logoUrl,
-                            contentDescription = title,
-                            contentScale = ContentScale.Fit,
-                            alignment = Alignment.Center,
-                            onError = { logoFailed = true },
-                            modifier = Modifier
-                                .fillMaxWidth(0.5f)
-                                .height(46.dp),
-                        )
-                    } else {
-                        Text(
-                            text = title,
-                            color = tokens.colors.textPrimary,
-                            style = MaterialTheme.typography.titleMedium.copy(fontWeight = FontWeight.Bold),
-                            maxLines = 2,
-                            overflow = TextOverflow.Ellipsis,
-                            textAlign = androidx.compose.ui.text.style.TextAlign.Center,
-                        )
+                    Box(
+                        modifier = Modifier.fillMaxWidth(),
+                        contentAlignment = Alignment.Center,
+                    ) {
+                        if (!logoUrl.isNullOrBlank() && !logoFailed) {
+                            AsyncImage(
+                                model = logoUrl,
+                                contentDescription = title,
+                                contentScale = ContentScale.Fit,
+                                alignment = Alignment.Center,
+                                onError = { logoFailed = true },
+                                modifier = Modifier
+                                    .fillMaxWidth(0.56f)
+                                    .height(42.dp),
+                            )
+                        } else {
+                            Text(
+                                text = title,
+                                color = tokens.colors.textPrimary,
+                                style = MaterialTheme.typography.titleMedium.copy(fontWeight = FontWeight.SemiBold),
+                                textAlign = androidx.compose.ui.text.style.TextAlign.Center,
+                                maxLines = 1,
+                                overflow = TextOverflow.Ellipsis,
+                                modifier = Modifier.fillMaxWidth(),
+                            )
+                        }
                     }
 
-                    Spacer(Modifier.height(8.dp))
+                    Spacer(Modifier.height(10.dp))
 
                     Row(
+                        modifier = Modifier.fillMaxWidth(),
                         verticalAlignment = Alignment.CenterVertically,
                         horizontalArrangement = Arrangement.spacedBy(8.dp),
                     ) {
@@ -377,135 +407,156 @@ internal fun PlayerPortraitCompanion(
                                 modifier = Modifier.nuvioGlassSurface(
                                     shape = RoundedCornerShape(NuvioTokens.Radius.full),
                                     hazeState = glassHazeState,
-                                    fillColor = tokens.colors.surfaceElevated.copy(alpha = 0.56f),
-                                    borderColor = Color.White.copy(alpha = 0.22f),
+                                    fillColor = tokens.colors.accent.copy(alpha = 0.22f),
+                                    borderColor = tokens.colors.accent.copy(alpha = 0.48f),
                                     borderWidth = tokens.borders.hairline,
                                 ).padding(horizontal = 10.dp, vertical = 4.dp),
                             ) {
                                 Text(
                                     text = "S$activeSeasonNumber E$activeEpisodeNumber",
-                                    color = tokens.colors.textPrimary,
+                                    color = tokens.colors.accent,
                                     fontSize = 11.sp,
-                                    fontWeight = FontWeight.SemiBold,
+                                    fontWeight = FontWeight.ExtraBold,
                                 )
                             }
                         }
 
-                        Box(
+                        Row(
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.spacedBy(5.dp),
                             modifier = Modifier.nuvioGlassSurface(
                                 shape = RoundedCornerShape(NuvioTokens.Radius.full),
                                 hazeState = glassHazeState,
-                                fillColor = Color(0xFF1C1C1E).copy(alpha = 0.52f),
+                                fillColor = Color(0xFF1C1C1E).copy(alpha = 0.62f),
                                 borderColor = Color.White.copy(alpha = 0.14f),
                                 borderWidth = tokens.borders.hairline,
                             ).padding(horizontal = 10.dp, vertical = 4.dp),
                         ) {
+                            Box(
+                                modifier = Modifier
+                                    .size(6.dp)
+                                    .clip(CircleShape)
+                                    .background(if (isLocalPlayback) tokens.colors.success else tokens.colors.accent),
+                            )
                             Text(
                                 text = activeServerLabel,
-                                color = tokens.colors.textSecondary,
+                                color = tokens.colors.textPrimary.copy(alpha = 0.9f),
                                 fontSize = 11.sp,
-                                fontWeight = FontWeight.Medium,
+                                fontWeight = FontWeight.SemiBold,
                                 maxLines = 1,
                                 overflow = TextOverflow.Ellipsis,
                             )
                         }
 
-                        if (!activeEpisodeTitle.isNullOrBlank() && isSeries) {
-                            Text(
-                                text = activeEpisodeTitle,
-                                color = tokens.colors.textSecondary,
-                                style = MaterialTheme.typography.bodySmall,
-                                maxLines = 1,
-                                overflow = TextOverflow.Ellipsis,
-                                modifier = Modifier.weight(1f, fill = false),
-                            )
-                        } else if (genres.isNotEmpty()) {
-                            Text(
-                                text = genres.take(3).joinToString(" · "),
-                                color = tokens.colors.textMuted,
-                                style = MaterialTheme.typography.bodySmall,
-                                maxLines = 1,
-                                overflow = TextOverflow.Ellipsis,
-                                modifier = Modifier.weight(1f, fill = false),
-                            )
+                        Spacer(Modifier.weight(1f))
+
+                        if (onDownload != null && !isLocalPlayback) {
+                            Box(
+                                modifier = Modifier
+                                    .size(34.dp)
+                                    .nuvioGlassSurface(
+                                        shape = CircleShape,
+                                        hazeState = glassHazeState,
+                                        fillColor = Color.White.copy(alpha = 0.08f),
+                                        borderColor = Color.White.copy(alpha = 0.14f),
+                                    )
+                                    .clickable(onClick = onDownload),
+                                contentAlignment = Alignment.Center,
+                            ) {
+                                Icon(
+                                    imageVector = Icons.Rounded.Download,
+                                    contentDescription = "Download",
+                                    tint = tokens.colors.textPrimary,
+                                    modifier = Modifier.size(17.dp),
+                                )
+                            }
                         }
+                        if (onShare != null) {
+                            Box(
+                                modifier = Modifier
+                                    .size(34.dp)
+                                    .nuvioGlassSurface(
+                                        shape = CircleShape,
+                                        hazeState = glassHazeState,
+                                        fillColor = Color.White.copy(alpha = 0.08f),
+                                        borderColor = Color.White.copy(alpha = 0.14f),
+                                    )
+                                    .clickable(onClick = onShare),
+                                contentAlignment = Alignment.Center,
+                            ) {
+                                Icon(
+                                    imageVector = Icons.Rounded.Share,
+                                    contentDescription = "Share",
+                                    tint = tokens.colors.textPrimary,
+                                    modifier = Modifier.size(16.dp),
+                                )
+                            }
+                        }
+                    }
+
+                    val secondaryLine = when {
+                        isSeries && !activeEpisodeTitle.isNullOrBlank() -> activeEpisodeTitle
+                        genres.isNotEmpty() -> genres.take(3).joinToString(" · ")
+                        else -> null
+                    }
+                    if (!secondaryLine.isNullOrBlank()) {
+                        Spacer(Modifier.height(8.dp))
+                        Text(
+                            text = secondaryLine,
+                            color = tokens.colors.textSecondary,
+                            style = MaterialTheme.typography.bodySmall.copy(fontWeight = FontWeight.SemiBold),
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis,
+                        )
                     }
 
                     if (!overview.isNullOrBlank()) {
-                        Spacer(Modifier.height(10.dp))
-                        Text(
-                            text = overview,
-                            color = tokens.colors.textSecondary,
-                            style = MaterialTheme.typography.bodySmall,
-                            textAlign = androidx.compose.ui.text.style.TextAlign.Center,
-                            lineHeight = 18.sp,
-                            maxLines = if (descriptionExpanded) 8 else 2,
-                            overflow = TextOverflow.Ellipsis,
-                            modifier = Modifier.clickable { descriptionExpanded = !descriptionExpanded },
-                        )
+                        Spacer(Modifier.height(6.dp))
+                        Column(modifier = Modifier.clickable { descriptionExpanded = !descriptionExpanded }) {
+                            Text(
+                                text = overview,
+                                color = tokens.colors.textSecondary.copy(alpha = 0.85f),
+                                style = MaterialTheme.typography.bodySmall,
+                                lineHeight = 18.sp,
+                                maxLines = if (descriptionExpanded) 10 else 2,
+                                overflow = TextOverflow.Ellipsis,
+                            )
+                            if (overview.length > 100) {
+                                Spacer(Modifier.height(2.dp))
+                                Text(
+                                    text = if (descriptionExpanded) "Show less" else "Read more",
+                                    color = tokens.colors.accent,
+                                    fontSize = 11.sp,
+                                    fontWeight = FontWeight.Bold,
+                                )
+                            }
+                        }
                     }
                 }
             }
 
-            // 2. Quick Glass Action Pills
-            item(key = "quick_actions") {
-                val selectedQuality by VideoQualitySettings.quality.collectAsState()
-                LaunchedEffect(Unit) { VideoQualitySettings.ensureLoaded() }
-                LazyRow(
-                    contentPadding = PaddingValues(horizontal = 16.dp),
-                    horizontalArrangement = Arrangement.spacedBy(8.dp),
-                ) {
-                    item("servers") {
-                        QuickActionPill(
-                            label = if (isLocalPlayback && allServers.isEmpty()) {
-                                "Offline"
-                            } else {
-                                "Servers (${allServers.size})"
-                            },
-                            painter = appIconPainter(AppIconResource.PlayerSource),
-                            hazeState = glassHazeState,
-                            onClick = onOpenSourcesPanel,
-                        )
-                    }
-                    item("quality") {
-                        QuickActionPill(
-                            label = "Quality: ${selectedQuality.label}",
-                            hazeState = glassHazeState,
-                            onClick = {
-                                val options = VideoQualityOption.entries
-                                val next = options[(options.indexOf(selectedQuality) + 1) % options.size]
-                                VideoQualitySettings.setQuality(next)
-                            },
-                        )
-                    }
-                    if (onShare != null) {
-                        item("share") {
-                            QuickActionPill(
-                                label = "Share",
-                                icon = Icons.Rounded.Share,
-                                hazeState = glassHazeState,
-                                onClick = onShare,
-                            )
-                        }
-                    }
-                    if (onDownload != null && !isLocalPlayback) {
-                        item("download") {
-                            QuickActionPill(
-                                label = "Download",
-                                icon = Icons.Rounded.Download,
-                                hazeState = glassHazeState,
-                                onClick = onDownload,
-                            )
-                        }
-                    }
-                }
-                Spacer(Modifier.height(16.dp))
+            // Clean divider before Servers
+            item(key = "header_divider") {
+                Spacer(Modifier.height(2.dp))
+                Box(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .padding(horizontal = 16.dp)
+                        .height(0.75.dp)
+                        .background(Color.White.copy(alpha = 0.07f)),
+                )
+                Spacer(Modifier.height(14.dp))
             }
 
-            // 3. All Servers Strip (with clean AniLumos-style SUB / DUB toggle for anime)
+            // 3. All Servers Strip (with clean AniLumos-style SUB / DUB toggle for anime & provider/quality ordering)
             item(key = "servers_section") {
-                val isAnimeServers = remember(allServers) {
-                    com.rajatsolankii.vortex.features.vortex.AnilumosServerRegistry.hasAnimeStreams(allServers)
+                val cleanServers = remember(allServers) {
+                    allServers.filterNot { stream ->
+                        com.rajatsolankii.vortex.features.addons.PenguPlaySource.isPromoStream(stream.addonId, stream)
+                    }
+                }
+                val isAnimeServers = remember(cleanServers) {
+                    com.rajatsolankii.vortex.features.vortex.AnilumosServerRegistry.hasAnimeStreams(cleanServers)
                 }
                 val initialDub = remember(activeVortexEmbedUrl, activeSourceUrl) {
                     val activeSpec = com.rajatsolankii.vortex.features.vortex.AnilumosAnimeBackend.parseStreamUrl(
@@ -516,26 +567,47 @@ internal fun PlayerPortraitCompanion(
                 var dubSelected by remember(parentMetaId, activeSeasonNumber, activeEpisodeNumber) {
                     mutableStateOf(initialDub)
                 }
+                var selectedAddonFilter by remember(parentMetaId, activeSeasonNumber, activeEpisodeNumber) {
+                    mutableStateOf<String?>(null)
+                }
                 val selectedQuality by VideoQualitySettings.quality.collectAsState()
-                val visibleServers = remember(allServers, isAnimeServers, dubSelected, selectedQuality) {
+                LaunchedEffect(Unit) { VideoQualitySettings.ensureLoaded() }
+                val providerTabs = remember(cleanServers) {
+                    cleanServers
+                        .groupBy { it.addonId }
+                        .map { (addonId, list) ->
+                            val label = list.firstOrNull()?.addonName?.takeIf { it.isNotBlank() } ?: addonId
+                            addonId to label
+                        }
+                }
+                val visibleServers = remember(cleanServers, isAnimeServers, dubSelected, selectedQuality, selectedAddonFilter) {
+                    val byAddon = if (selectedAddonFilter != null && cleanServers.any { it.addonId == selectedAddonFilter }) {
+                        cleanServers.filter { it.addonId == selectedAddonFilter }
+                    } else {
+                        cleanServers
+                    }
                     if (isAnimeServers) {
                         val bucketed = com.rajatsolankii.vortex.features.vortex.AnilumosServerRegistry.filterByAudioBucket(
-                            allServers,
+                            byAddon,
                             dubSelected = dubSelected,
                         )
-                        com.rajatsolankii.vortex.features.vortex.AnilumosServerRegistry.sortByQuality(
+                        val animeSorted = com.rajatsolankii.vortex.features.vortex.AnilumosServerRegistry.sortByQuality(
                             bucketed,
                             selectedQuality,
                         )
+                        val (animeList, externalList) = animeSorted.partition {
+                            com.rajatsolankii.vortex.features.vortex.AnilumosAnimeBackend.isAnilumosStreamUrl(it.playableDirectUrl)
+                        }
+                        animeList + sortStreamsByQuality(externalList, selectedQuality)
                     } else {
-                        allServers
+                        sortStreamsByQuality(byAddon, selectedQuality)
                     }
                 }
-                val subCount = remember(allServers, isAnimeServers) {
-                    if (isAnimeServers) com.rajatsolankii.vortex.features.vortex.AnilumosServerRegistry.filterByAudioBucket(allServers, false).size else 0
+                val subCount = remember(cleanServers, isAnimeServers) {
+                    if (isAnimeServers) com.rajatsolankii.vortex.features.vortex.AnilumosServerRegistry.filterByAudioBucket(cleanServers, false).size else 0
                 }
-                val dubCount = remember(allServers, isAnimeServers) {
-                    if (isAnimeServers) com.rajatsolankii.vortex.features.vortex.AnilumosServerRegistry.filterByAudioBucket(allServers, true).size else 0
+                val dubCount = remember(cleanServers, isAnimeServers) {
+                    if (isAnimeServers) com.rajatsolankii.vortex.features.vortex.AnilumosServerRegistry.filterByAudioBucket(cleanServers, true).size else 0
                 }
 
                 Row(
@@ -544,10 +616,18 @@ internal fun PlayerPortraitCompanion(
                         .padding(horizontal = 16.dp),
                     verticalAlignment = Alignment.CenterVertically,
                 ) {
+                    Box(
+                        modifier = Modifier
+                            .width(3.dp)
+                            .height(16.dp)
+                            .clip(CircleShape)
+                            .background(tokens.colors.accent),
+                    )
+                    Spacer(Modifier.width(8.dp))
                     Text(
                         text = "Servers",
                         color = tokens.colors.textPrimary,
-                        style = MaterialTheme.typography.titleMedium,
+                        style = MaterialTheme.typography.titleMedium.copy(fontWeight = FontWeight.ExtraBold),
                     )
                     Spacer(Modifier.width(8.dp))
                     if (isAnimeServers) {
@@ -590,17 +670,66 @@ internal fun PlayerPortraitCompanion(
                     }
                 }
 
-                if (!isLocalPlayback || visibleServers.isNotEmpty()) {
-                    Spacer(Modifier.height(8.dp))
-
-                    VideoQualityChipRow(
-                        selected = selectedQuality,
-                        onSelect = { VideoQualitySettings.setQuality(it) },
-                        modifier = Modifier.padding(horizontal = 16.dp),
-                    )
-                }
-
                 Spacer(Modifier.height(10.dp))
+
+                if (providerTabs.size > 1) {
+                    LazyRow(
+                        contentPadding = PaddingValues(horizontal = 16.dp),
+                        horizontalArrangement = Arrangement.spacedBy(6.dp),
+                        verticalAlignment = Alignment.CenterVertically,
+                    ) {
+                        item(key = "provider_all") {
+                            val active = selectedAddonFilter == null
+                            Box(
+                                modifier = Modifier
+                                    .clip(RoundedCornerShape(NuvioTokens.Radius.full))
+                                    .background(if (active) Color.White.copy(alpha = 0.22f) else Color.White.copy(alpha = 0.06f))
+                                    .border(
+                                        0.75.dp,
+                                        if (active) Color.White.copy(alpha = 0.55f) else Color.White.copy(alpha = 0.12f),
+                                        RoundedCornerShape(NuvioTokens.Radius.full),
+                                    )
+                                    .clickable { selectedAddonFilter = null }
+                                    .padding(horizontal = 10.dp, vertical = 4.dp),
+                            ) {
+                                Text(
+                                    text = "All (${cleanServers.size})",
+                                    color = if (active) Color.White else Color.White.copy(alpha = 0.72f),
+                                    fontSize = 11.sp,
+                                    fontWeight = if (active) FontWeight.Bold else FontWeight.Medium,
+                                    maxLines = 1,
+                                    softWrap = false,
+                                )
+                            }
+                        }
+                        items(providerTabs, key = { it.first }) { (addonId, addonLabel) ->
+                            val active = selectedAddonFilter == addonId
+                            val count = cleanServers.count { it.addonId == addonId }
+                            Box(
+                                modifier = Modifier
+                                    .clip(RoundedCornerShape(NuvioTokens.Radius.full))
+                                    .background(if (active) Color.White.copy(alpha = 0.22f) else Color.White.copy(alpha = 0.06f))
+                                    .border(
+                                        0.75.dp,
+                                        if (active) Color.White.copy(alpha = 0.55f) else Color.White.copy(alpha = 0.12f),
+                                        RoundedCornerShape(NuvioTokens.Radius.full),
+                                    )
+                                    .clickable { selectedAddonFilter = if (active) null else addonId }
+                                    .padding(horizontal = 10.dp, vertical = 4.dp),
+                            ) {
+                                Text(
+                                    text = "$addonLabel ($count)",
+                                    color = if (active) Color.White else Color.White.copy(alpha = 0.72f),
+                                    fontSize = 11.sp,
+                                    fontWeight = if (active) FontWeight.Bold else FontWeight.Medium,
+                                    maxLines = 1,
+                                    softWrap = false,
+                                )
+                            }
+                        }
+                    }
+                    Spacer(Modifier.height(8.dp))
+                }
 
                 if (visibleServers.isEmpty()) {
                     Box(
@@ -650,7 +779,7 @@ internal fun PlayerPortraitCompanion(
                             },
                         ) { idx, stream ->
                             val isSelected = idx == selectedServerIndex
-                            val chipStream = if (isAnimeServers) {
+                            val chipStream = if (com.rajatsolankii.vortex.features.vortex.AnilumosAnimeBackend.isAnilumosStreamUrl(stream.playableDirectUrl)) {
                                 val compact = com.rajatsolankii.vortex.features.vortex.AnilumosServerRegistry.compactLabelFor(stream)
                                 stream.copy(name = compact, title = compact)
                             } else {
@@ -735,15 +864,23 @@ internal fun PlayerPortraitCompanion(
                             .padding(horizontal = 16.dp),
                         verticalAlignment = Alignment.CenterVertically,
                     ) {
+                        Box(
+                            modifier = Modifier
+                                .width(3.dp)
+                                .height(16.dp)
+                                .clip(CircleShape)
+                                .background(tokens.colors.accent),
+                        )
+                        Spacer(Modifier.width(8.dp))
                         Text(
                             text = "Episodes",
                             color = tokens.colors.textPrimary,
-                            style = MaterialTheme.typography.titleMedium,
+                            style = MaterialTheme.typography.titleMedium.copy(fontWeight = FontWeight.ExtraBold),
                         )
                         if (seasonEpisodes.isNotEmpty()) {
                             Spacer(Modifier.width(8.dp))
                             Text(
-                                text = "${seasonEpisodes.size} in season",
+                                text = "${seasonEpisodes.size}",
                                 color = tokens.colors.textMuted,
                                 style = MaterialTheme.typography.labelMedium,
                             )
@@ -864,17 +1001,18 @@ internal fun PlayerPortraitCompanion(
                 }
             }
 
-            // 6. Cast
+            // 6. Cast (shows circular photos when available, sleek monogram pills when no photo URLs exist)
             if (cast.isNotEmpty()) {
+                val hasCastPhotos = cast.any { !it.photo.isNullOrBlank() }
                 item(key = "cast_section") {
                     CompanionSectionHeader(title = "Cast", count = "${cast.size}")
                     Spacer(Modifier.height(10.dp))
                     LazyRow(
                         contentPadding = PaddingValues(horizontal = 16.dp),
-                        horizontalArrangement = Arrangement.spacedBy(14.dp),
+                        horizontalArrangement = Arrangement.spacedBy(if (hasCastPhotos) 14.dp else 8.dp),
                     ) {
                         itemsIndexed(cast.take(30), key = { idx, person -> "cast_${person.name}#$idx" }) { _, person ->
-                            CompanionCastCard(person)
+                            if (hasCastPhotos) CompanionCastCard(person) else CompanionCastPill(person)
                         }
                     }
                     Spacer(Modifier.height(20.dp))
@@ -898,66 +1036,67 @@ internal fun PlayerPortraitCompanion(
                 }
             }
 
-            // 8. Recommendations ("More Like This")
-            item(key = "recommendations_header") {
-                Row(
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .padding(horizontal = 16.dp),
-                    verticalAlignment = Alignment.CenterVertically,
+            // 8. Recommendations ("More Like This") — falls back to cached Cinemeta similar titles when meta lacks them
+            item(key = "recommendations_block") {
+                val fallbackRecs by produceState<List<MetaPreview>>(
+                    initialValue = emptyList(),
+                    parentMetaId,
+                    parentMetaType,
+                    recommendations.isEmpty(),
+                    genres,
+                    isMetaLoading,
                 ) {
-                    Text(
-                        text = "More Like This",
-                        color = tokens.colors.textPrimary,
-                        style = MaterialTheme.typography.titleMedium,
+                    if (recommendations.isNotEmpty() || isMetaLoading || AnilumosAnimeBackend.isAnilistId(parentMetaId)) {
+                        value = emptyList()
+                        return@produceState
+                    }
+                    value = CinemetaApi.similarTitles(
+                        type = parentMetaType,
+                        excludeImdbId = parentMetaId,
+                        genres = genres,
+                        limit = 12,
+                    ).mapNotNull { CinemetaApi.toMetaPreview(it, parentMetaType) }
+                }
+                val resolvedRecs = recommendations.ifEmpty { fallbackRecs }
+                Column {
+                    CompanionSectionHeader(
+                        title = "More Like This",
+                        count = if (resolvedRecs.isNotEmpty()) "${resolvedRecs.size} picks" else null,
                     )
-                    if (recommendations.isNotEmpty()) {
-                        Spacer(Modifier.width(8.dp))
-                        Text(
-                            text = "${recommendations.size} picks",
-                            color = tokens.colors.textMuted,
-                            style = MaterialTheme.typography.labelMedium,
-                        )
-                    }
-                }
-                Spacer(Modifier.height(10.dp))
-            }
-
-            if (recommendations.isEmpty()) {
-                item(key = "recommendations_empty") {
-                    Box(
-                        modifier = Modifier
-                            .fillMaxWidth()
-                            .padding(horizontal = 16.dp)
-                            .nuvioGlassSurface(
-                                shape = RoundedCornerShape(NuvioTokens.Radius.lg),
-                                hazeState = glassHazeState,
-                                fillColor = Color(0xFF1C1C1E).copy(alpha = 0.52f),
-                                borderColor = Color.White.copy(alpha = 0.12f),
+                    Spacer(Modifier.height(10.dp))
+                    if (resolvedRecs.isEmpty()) {
+                        Box(
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .padding(horizontal = 16.dp)
+                                .nuvioGlassSurface(
+                                    shape = RoundedCornerShape(NuvioTokens.Radius.lg),
+                                    hazeState = glassHazeState,
+                                    fillColor = Color(0xFF1C1C1E).copy(alpha = 0.52f),
+                                    borderColor = Color.White.copy(alpha = 0.12f),
+                                )
+                                .padding(14.dp),
+                        ) {
+                            Text(
+                                text = if (isMetaLoading) "Loading recommendations..." else "No recommendations found for this title.",
+                                color = tokens.colors.textSecondary,
+                                style = MaterialTheme.typography.bodySmall,
                             )
-                            .padding(14.dp),
-                    ) {
-                        Text(
-                            text = if (isMetaLoading) "Loading recommendations..." else "No recommendations found for this title.",
-                            color = tokens.colors.textSecondary,
-                            style = MaterialTheme.typography.bodySmall,
-                        )
-                    }
-                }
-            } else {
-                item(key = "recommendations_shelf") {
-                    LazyRow(
-                        contentPadding = PaddingValues(horizontal = 16.dp),
-                        horizontalArrangement = Arrangement.spacedBy(12.dp),
-                    ) {
-                        items(
-                            items = recommendations,
-                            key = { item -> "rec_${item.id}_${item.name}" },
-                        ) { item ->
-                            HomePosterCard(
-                                item = item,
-                                onClick = { onRecommendationClick(item) },
-                            )
+                        }
+                    } else {
+                        LazyRow(
+                            contentPadding = PaddingValues(horizontal = 16.dp),
+                            horizontalArrangement = Arrangement.spacedBy(10.dp),
+                        ) {
+                            items(
+                                items = resolvedRecs,
+                                key = { item -> "rec_${item.id}_${item.name}" },
+                            ) { item ->
+                                PortraitRecommendationCard(
+                                    item = item,
+                                    onClick = { onRecommendationClick(item) },
+                                )
+                            }
                         }
                     }
                 }
@@ -1024,20 +1163,21 @@ private fun ServerChipCard(
 ) {
     val tokens = MaterialTheme.nuvio
     val label = stream.displayServerLabel()
+    val qualityLabel = remember(stream) { detectStreamQualityLabel(stream) }
     val subtitle = stream.streamSubtitle
         ?.lineSequence()
         ?.firstOrNull { it.isNotBlank() && !it.equals(label, ignoreCase = true) }
         ?: stream.addonName
     val badgeText = when {
-        isExtracting -> "Extracting"
+        isExtracting -> "Loading"
         isSelected -> "Playing"
-        else -> "Switch"
+        else -> qualityLabel
     }
     val cardFill by animateColorAsState(
         targetValue = if (isSelected) {
-            Color.White.copy(alpha = 0.14f)
+            Color.White.copy(alpha = 0.16f)
         } else {
-            Color(0xFF1C1C1E).copy(alpha = 0.52f)
+            Color(0xFF1A1A1F).copy(alpha = 0.65f)
         },
         animationSpec = tween(
             durationMillis = NuvioTokens.Motion.normalMillis,
@@ -1047,8 +1187,8 @@ private fun ServerChipCard(
     )
     val borderColor by animateColorAsState(
         targetValue = when {
-            isExtracting || isSelected -> Color.White.copy(alpha = 0.44f)
-            else -> Color.White.copy(alpha = 0.12f)
+            isExtracting || isSelected -> Color.White.copy(alpha = 0.55f)
+            else -> Color.White.copy(alpha = 0.10f)
         },
         animationSpec = tween(
             durationMillis = NuvioTokens.Motion.normalMillis,
@@ -1059,9 +1199,9 @@ private fun ServerChipCard(
 
     Column(
         modifier = Modifier
-            .width(210.dp)
+            .width(168.dp)
             .nuvioGlassSurface(
-                shape = RoundedCornerShape(NuvioTokens.Radius.lg),
+                shape = RoundedCornerShape(14.dp),
                 hazeState = hazeState,
                 fillColor = cardFill,
                 borderColor = borderColor,
@@ -1078,37 +1218,34 @@ private fun ServerChipCard(
             Text(
                 text = label,
                 color = tokens.colors.textPrimary,
-                fontSize = 13.sp,
-                fontWeight = if (isSelected) FontWeight.Bold else FontWeight.SemiBold,
+                fontSize = 12.5.sp,
+                fontWeight = if (isSelected) FontWeight.ExtraBold else FontWeight.SemiBold,
                 maxLines = 1,
                 overflow = TextOverflow.Ellipsis,
                 modifier = Modifier.weight(1f),
             )
-            Spacer(Modifier.width(6.dp))
-            Box(
-                modifier = Modifier
-                    .clip(RoundedCornerShape(NuvioTokens.Radius.full))
-                    .background(
-                        when {
-                            isSelected -> Color.White
-                            else -> Color.White.copy(alpha = 0.10f)
-                        },
+            if (badgeText != null) {
+                Spacer(Modifier.width(6.dp))
+                Box(
+                    modifier = Modifier
+                        .clip(RoundedCornerShape(NuvioTokens.Radius.full))
+                        .background(if (isSelected) Color.White else Color.White.copy(alpha = 0.14f))
+                        .padding(horizontal = 6.dp, vertical = 2.dp),
+                ) {
+                    Text(
+                        text = badgeText,
+                        color = if (isSelected) Color.Black else Color.White,
+                        fontSize = 9.sp,
+                        fontWeight = FontWeight.ExtraBold,
                     )
-                    .padding(horizontal = 7.dp, vertical = 2.dp),
-            ) {
-                Text(
-                    text = badgeText,
-                    color = if (isSelected) Color.Black else tokens.colors.textSecondary,
-                    fontSize = 9.5.sp,
-                    fontWeight = FontWeight.SemiBold,
-                )
+                }
             }
         }
-        Spacer(Modifier.height(4.dp))
+        Spacer(Modifier.height(3.dp))
         Text(
             text = subtitle,
             color = tokens.colors.textMuted,
-            fontSize = 11.sp,
+            fontSize = 10.5.sp,
             maxLines = 1,
             overflow = TextOverflow.Ellipsis,
         )
@@ -1129,12 +1266,12 @@ private fun PortraitEpisodeCard(
     val thumb = episode.thumbnail ?: episode.seasonPoster
     val displayTitle = (localizedEpisodeTitle(episode.title, episode.episode) ?: episode.title)
         .ifBlank { "Episode ${episode.episode ?: 1}" }
-    val cardShape = RoundedCornerShape(NuvioTokens.Radius.lg)
+    val cardShape = RoundedCornerShape(16.dp)
     val cardFill by animateColorAsState(
         targetValue = if (isCurrent) {
-            Color.White.copy(alpha = 0.14f)
+            tokens.colors.accent.copy(alpha = 0.14f)
         } else {
-            Color(0xFF1C1C1E).copy(alpha = 0.50f)
+            Color(0xFF18181D).copy(alpha = 0.72f)
         },
         animationSpec = tween(
             durationMillis = NuvioTokens.Motion.normalMillis,
@@ -1143,7 +1280,7 @@ private fun PortraitEpisodeCard(
         label = "epFill",
     )
     val cardBorder by animateColorAsState(
-        targetValue = if (isCurrent) Color.White.copy(alpha = 0.44f) else Color.White.copy(alpha = 0.12f),
+        targetValue = if (isCurrent) tokens.colors.accent.copy(alpha = 0.70f) else Color.White.copy(alpha = 0.10f),
         animationSpec = tween(
             durationMillis = NuvioTokens.Motion.normalMillis,
             easing = NuvioTokens.Motion.standard,
@@ -1153,13 +1290,13 @@ private fun PortraitEpisodeCard(
 
     Column(
         modifier = Modifier
-            .width(196.dp)
+            .width(214.dp)
             .nuvioGlassSurface(
                 shape = cardShape,
                 hazeState = hazeState,
                 fillColor = cardFill,
                 borderColor = cardBorder,
-                borderWidth = if (isCurrent) 1.dp else 0.7.dp,
+                borderWidth = if (isCurrent) 1.25.dp else 0.75.dp,
             )
             .clickable(onClick = onClick),
     ) {
@@ -1205,13 +1342,10 @@ private fun PortraitEpisodeCard(
                     .padding(horizontal = 8.dp, vertical = 2.dp),
             ) {
                 Text(
-                    text = buildString {
-                        episode.season?.let { append("S$it ") }
-                        append("E${episode.episode ?: 1}")
-                    },
+                    text = "E${episode.episode ?: 1}",
                     color = Color.White,
                     fontSize = 10.5.sp,
-                    fontWeight = FontWeight.SemiBold,
+                    fontWeight = FontWeight.ExtraBold,
                 )
             }
             if (isCurrent) {
@@ -1219,16 +1353,16 @@ private fun PortraitEpisodeCard(
                     modifier = Modifier
                         .align(Alignment.TopEnd)
                         .padding(8.dp)
-                        .size(24.dp)
-                        .clip(CircleShape)
-                        .background(Color.White),
-                    contentAlignment = Alignment.Center,
+                        .clip(RoundedCornerShape(NuvioTokens.Radius.full))
+                        .background(tokens.colors.accent)
+                        .padding(horizontal = 8.dp, vertical = 3.dp),
                 ) {
-                    Icon(
-                        imageVector = Icons.Rounded.PlayArrow,
-                        contentDescription = "Playing",
-                        tint = Color.Black,
-                        modifier = Modifier.size(16.dp),
+                    Text(
+                        text = "PLAYING",
+                        color = tokens.colors.onAccent,
+                        fontSize = 9.sp,
+                        fontWeight = FontWeight.Black,
+                        letterSpacing = 0.6.sp,
                     )
                 }
             } else if (isWatched) {
@@ -1261,24 +1395,27 @@ private fun PortraitEpisodeCard(
                         modifier = Modifier
                             .fillMaxWidth(progressFraction)
                             .height(3.dp)
-                            .background(Color.White.copy(alpha = 0.90f)),
+                            .background(tokens.colors.accent),
                     )
                 }
             }
         }
 
-        Column(modifier = Modifier.padding(horizontal = 10.dp, vertical = 8.dp)) {
+        Column(
+            modifier = Modifier.padding(horizontal = 11.dp, vertical = 9.dp),
+            verticalArrangement = Arrangement.spacedBy(3.dp),
+        ) {
             Text(
                 text = displayTitle,
                 color = tokens.colors.textPrimary,
                 fontSize = 12.5.sp,
-                fontWeight = if (isCurrent) FontWeight.Bold else FontWeight.Medium,
-                maxLines = 1,
+                fontWeight = if (isCurrent) FontWeight.ExtraBold else FontWeight.SemiBold,
+                maxLines = 2,
+                lineHeight = 16.sp,
                 overflow = TextOverflow.Ellipsis,
             )
             val releasedText = episode.released?.take(10) ?: episode.overview
             if (!releasedText.isNullOrBlank()) {
-                Spacer(Modifier.height(2.dp))
                 Text(
                     text = releasedText,
                     color = tokens.colors.textMuted,
@@ -1292,6 +1429,74 @@ private fun PortraitEpisodeCard(
 }
 
 @Composable
+private fun PortraitRecommendationCard(
+    item: MetaPreview,
+    onClick: () -> Unit,
+) {
+    val tokens = MaterialTheme.nuvio
+    val shape = RoundedCornerShape(16.dp)
+    Column(
+        modifier = Modifier
+            .width(132.dp)
+            .clickable(onClick = onClick),
+        verticalArrangement = Arrangement.spacedBy(5.dp),
+    ) {
+        Box(
+            modifier = Modifier
+                .fillMaxWidth()
+                .aspectRatio(2f / 3f)
+                .clip(shape)
+                .background(tokens.colors.surfaceCard)
+                .border(0.75.dp, Color.White.copy(alpha = 0.09f), shape),
+        ) {
+            AsyncImage(
+                model = item.poster ?: item.banner,
+                contentDescription = item.name,
+                contentScale = ContentScale.Crop,
+                modifier = Modifier.fillMaxSize(),
+            )
+            Box(
+                modifier = Modifier
+                    .fillMaxSize()
+                    .background(
+                        Brush.verticalGradient(
+                            0.50f to Color.Transparent,
+                            1f to Color.Black.copy(alpha = 0.88f),
+                        ),
+                    ),
+            )
+            com.rajatsolankii.vortex.features.home.components.RatingBadge(
+                rating = item.imdbRating,
+                modifier = Modifier.align(Alignment.TopEnd).padding(7.dp),
+            )
+            Text(
+                text = item.name,
+                color = Color.White,
+                style = MaterialTheme.typography.labelMedium.copy(fontWeight = FontWeight.Bold),
+                maxLines = 2,
+                lineHeight = 14.sp,
+                overflow = TextOverflow.Ellipsis,
+                modifier = Modifier.align(Alignment.BottomStart).padding(horizontal = 8.dp, vertical = 8.dp),
+            )
+        }
+        val subtitle = listOfNotNull(
+            item.releaseInfo?.take(4)?.takeIf(String::isNotBlank),
+            item.genres.firstOrNull(),
+        ).joinToString(" · ")
+        if (subtitle.isNotBlank()) {
+            Text(
+                text = subtitle,
+                color = tokens.colors.textMuted,
+                style = MaterialTheme.typography.labelSmall,
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis,
+                modifier = Modifier.padding(horizontal = 2.dp),
+            )
+        }
+    }
+}
+
+@Composable
 private fun CompanionSectionHeader(title: String, count: String?) {
     val tokens = MaterialTheme.nuvio
     Row(
@@ -1300,10 +1505,18 @@ private fun CompanionSectionHeader(title: String, count: String?) {
             .padding(horizontal = 16.dp),
         verticalAlignment = Alignment.CenterVertically,
     ) {
+        Box(
+            modifier = Modifier
+                .width(3.dp)
+                .height(16.dp)
+                .clip(CircleShape)
+                .background(tokens.colors.accent),
+        )
+        Spacer(Modifier.width(8.dp))
         Text(
             text = title,
             color = tokens.colors.textPrimary,
-            style = MaterialTheme.typography.titleMedium,
+            style = MaterialTheme.typography.titleMedium.copy(fontWeight = FontWeight.ExtraBold),
         )
         if (count != null) {
             Spacer(Modifier.width(8.dp))
@@ -1336,8 +1549,9 @@ private fun CompanionTrailerCard(trailer: MetaTrailer, onClick: () -> Unit) {
             modifier = Modifier
                 .fillMaxWidth()
                 .height(124.dp)
-                .clip(RoundedCornerShape(NuvioTokens.Radius.lg))
-                .background(Color(0xFF1C1C1E)),
+                .clip(RoundedCornerShape(16.dp))
+                .background(Color(0xFF1A1A1F))
+                .border(0.75.dp, Color.White.copy(alpha = 0.10f), RoundedCornerShape(16.dp)),
             contentAlignment = Alignment.Center,
         ) {
             if (trailer.site.equals("YouTube", ignoreCase = true) && trailer.key.isNotBlank()) {
@@ -1350,12 +1564,12 @@ private fun CompanionTrailerCard(trailer: MetaTrailer, onClick: () -> Unit) {
             }
             Box(
                 modifier = Modifier
-                    .size(40.dp)
+                    .size(44.dp)
                     .clip(CircleShape)
-                    .background(Color.Black.copy(alpha = 0.55f)),
+                    .background(Color.White.copy(alpha = 0.94f)),
                 contentAlignment = Alignment.Center,
             ) {
-                Icon(Icons.Rounded.PlayArrow, contentDescription = null, tint = Color.White)
+                Icon(Icons.Rounded.PlayArrow, contentDescription = null, tint = Color(0xFF0E0E10))
             }
         }
         Spacer(Modifier.height(6.dp))
@@ -1370,6 +1584,58 @@ private fun CompanionTrailerCard(trailer: MetaTrailer, onClick: () -> Unit) {
 }
 
 @Composable
+private fun CompanionCastPill(person: MetaPerson) {
+    val tokens = MaterialTheme.nuvio
+    val initials = remember(person.name) {
+        person.name.trim().split(' ').filter(String::isNotBlank).take(2)
+            .joinToString("") { it.first().uppercase() }
+            .ifBlank { "?" }
+    }
+    Row(
+        modifier = Modifier
+            .clip(CircleShape)
+            .background(Color(0xFF1A1A1F))
+            .border(0.75.dp, Color.White.copy(alpha = 0.12f), CircleShape)
+            .padding(start = 5.dp, end = 12.dp, top = 5.dp, bottom = 5.dp),
+        verticalAlignment = Alignment.CenterVertically,
+        horizontalArrangement = Arrangement.spacedBy(8.dp),
+    ) {
+        Box(
+            modifier = Modifier
+                .size(30.dp)
+                .clip(CircleShape)
+                .background(tokens.colors.accent.copy(alpha = 0.22f)),
+            contentAlignment = Alignment.Center,
+        ) {
+            Text(
+                text = initials,
+                color = tokens.colors.accent,
+                fontSize = 11.sp,
+                fontWeight = FontWeight.ExtraBold,
+            )
+        }
+        Column {
+            Text(
+                text = person.name,
+                color = tokens.colors.textPrimary,
+                style = MaterialTheme.typography.labelMedium.copy(fontWeight = FontWeight.SemiBold),
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis,
+            )
+            if (!person.role.isNullOrBlank()) {
+                Text(
+                    text = person.role,
+                    color = tokens.colors.textMuted,
+                    fontSize = 10.sp,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis,
+                )
+            }
+        }
+    }
+}
+
+@Composable
 private fun CompanionCastCard(person: MetaPerson) {
     val tokens = MaterialTheme.nuvio
     Column(
@@ -1380,7 +1646,8 @@ private fun CompanionCastCard(person: MetaPerson) {
             modifier = Modifier
                 .size(72.dp)
                 .clip(CircleShape)
-                .background(Color(0xFF1C1C1E)),
+                .background(Color(0xFF1C1C1E))
+                .border(1.dp, Color.White.copy(alpha = 0.14f), CircleShape),
             contentAlignment = Alignment.Center,
         ) {
             if (!person.photo.isNullOrBlank()) {
@@ -1424,10 +1691,10 @@ private fun CompanionCastCard(person: MetaPerson) {
 private fun CompanionCompanyCard(company: MetaCompany) {
     Box(
         modifier = Modifier
-            .height(56.dp)
-            .width(120.dp)
-            .clip(RoundedCornerShape(NuvioTokens.Radius.lg))
-            .background(Color.White.copy(alpha = 0.92f))
+            .height(54.dp)
+            .width(116.dp)
+            .clip(RoundedCornerShape(14.dp))
+            .background(Color(0xFFEAEAEF))
             .padding(horizontal = 12.dp, vertical = 10.dp),
         contentAlignment = Alignment.Center,
     ) {

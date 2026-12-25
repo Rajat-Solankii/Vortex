@@ -123,7 +123,9 @@ fun ProfileSelectionScreen(
         modifier = modifier
             .fillMaxSize(),
     ) {
-        val isTabletLayout = maxWidth >= 768.dp
+        val isCompactLandscape = maxWidth > maxHeight && maxHeight < 600.dp
+        val isWideHorizontalRow = maxWidth >= 768.dp
+        val isTabletLayout = maxWidth >= 768.dp && maxHeight >= 600.dp
         ProfileBackgroundBackdrop(
             profile = backgroundProfile,
             modifier = Modifier.fillMaxSize(),
@@ -146,14 +148,18 @@ fun ProfileSelectionScreen(
                             Modifier.verticalScroll(rememberScrollState())
                         },
                     )
-                    .padding(horizontal = 24.dp),
-                verticalArrangement = if (isTabletLayout) Arrangement.Center else Arrangement.Top,
+                    .padding(horizontal = 24.dp, vertical = if (isCompactLandscape) 12.dp else 0.dp),
+                verticalArrangement = if (isTabletLayout || isCompactLandscape) Arrangement.Center else Arrangement.Top,
                 horizontalAlignment = Alignment.CenterHorizontally,
             ) {
-                Spacer(modifier = Modifier.height(if (isTabletLayout) 0.dp else 60.dp))
+                Spacer(modifier = Modifier.height(if (isTabletLayout || isCompactLandscape) 0.dp else 60.dp))
 
                 MemberBrandWordmark(
-                    height = if (isTabletLayout) 48.dp else 40.dp,
+                    height = when {
+                        isCompactLandscape -> 28.dp
+                        isTabletLayout -> 48.dp
+                        else -> 40.dp
+                    },
                     modifier = Modifier.graphicsLayer {
                         alpha = titleAlpha.value
                         translationY = titleOffset.value
@@ -163,7 +169,7 @@ fun ProfileSelectionScreen(
                     },
                 )
 
-                Spacer(modifier = Modifier.height(if (isTabletLayout) 22.dp else 18.dp))
+                Spacer(modifier = Modifier.height(if (isCompactLandscape) 8.dp else if (isTabletLayout) 22.dp else 18.dp))
 
                 val profiles = profileState.profiles
                 val isEmptyOnboarding = profiles.isEmpty()
@@ -175,7 +181,7 @@ fun ProfileSelectionScreen(
                         stringResource(Res.string.profile_who_is_watching)
                     },
                     style = MaterialTheme.typography.headlineLarge.copy(
-                        fontSize = 30.sp,
+                        fontSize = if (isCompactLandscape) 22.sp else 30.sp,
                         letterSpacing = 0.sp,
                     ),
                     color = MaterialTheme.colorScheme.onBackground,
@@ -187,7 +193,7 @@ fun ProfileSelectionScreen(
                 )
 
                 if (isEmptyOnboarding) {
-                    Spacer(modifier = Modifier.height(10.dp))
+                    Spacer(modifier = Modifier.height(if (isCompactLandscape) 6.dp else 10.dp))
                     Text(
                         text = stringResource(Res.string.profile_create_onboarding_subtitle),
                         style = MaterialTheme.typography.bodyMedium,
@@ -200,7 +206,7 @@ fun ProfileSelectionScreen(
                     )
                 }
 
-                Spacer(modifier = Modifier.height(if (isTabletLayout) 28.dp else 44.dp))
+                Spacer(modifier = Modifier.height(if (isCompactLandscape) 16.dp else if (isTabletLayout) 28.dp else 44.dp))
 
                 if (isEmptyOnboarding) {
                     Column(
@@ -224,7 +230,7 @@ fun ProfileSelectionScreen(
                 } else {
                     val items = profiles.size + if (isEditMode && profiles.size < MAX_PROFILES) 1 else 0
 
-                    if (isTabletLayout) {
+                    if (isWideHorizontalRow) {
                         Box(
                             modifier = Modifier.fillMaxWidth(),
                             contentAlignment = Alignment.Center,
@@ -302,7 +308,7 @@ fun ProfileSelectionScreen(
                         }
                     }
 
-                    Spacer(modifier = Modifier.height(if (isTabletLayout) 28.dp else 48.dp))
+                    Spacer(modifier = Modifier.height(if (isCompactLandscape) 16.dp else if (isTabletLayout) 28.dp else 48.dp))
 
                     Box(
                         modifier = Modifier

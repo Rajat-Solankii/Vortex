@@ -281,14 +281,19 @@ object CinemetaApi {
     }
 
     /** Converts a Cinemeta meta payload into the normalized Stremio `{"meta": ...}` response. */
-    fun normalizeMetaResponse(raw: JsonObject, type: String, requestedId: String? = null): JsonObject {
+    fun normalizeMetaResponse(
+        raw: JsonObject,
+        type: String,
+        requestedId: String? = null,
+        moreLikeThis: List<JsonObject> = emptyList(),
+    ): JsonObject {
         val normalizedType = normalizeType(type)
         val isSeries = normalizedType == "series"
         val imdbId = raw.imdbId() ?: requestedId?.substringBefore(':').orEmpty()
         val normalized = buildJsonObject {
             raw.forEach { (key, value) ->
                 when (key) {
-                    "id", "type", "imdbRating", "videos", "behaviorHints", "genres", "releaseInfo" -> Unit
+                    "id", "type", "imdbRating", "videos", "behaviorHints", "genres", "releaseInfo", "moreLikeThis" -> Unit
                     else -> put(key, value)
                 }
             }
@@ -333,8 +338,58 @@ object CinemetaApi {
                     }
                 }
             }
+            if (moreLikeThis.isNotEmpty()) {
+                putJsonArray("moreLikeThis") {
+                    moreLikeThis.take(12).forEach { rec ->
+                        val recId = rec.imdbId() ?: return@forEach
+                        val recName = rec.str("name") ?: return@forEach
+                        add(
+                            buildJsonObject {
+                                put("id", recId)
+                                put("type", normalizedType)
+                                put("name", recName)
+                                rec.str("poster")?.let { put("poster", it) }
+                                rec.str("background")?.let { put("banner", it) }
+                                rec.str("description")?.let { put("description", it) }
+                                rec.releaseInfo()?.let { put("releaseInfo", it) }
+                                rec.ratingString()?.let { put("imdbRating", it) }
+                                val recGenres = rec.genres()
+                                if (recGenres.isNotEmpty()) putJsonArray("genres") { recGenres.forEach { add(it) } }
+                            },
+                        )
+                    }
+                }
+            }
         }
         return buildJsonObject { put("meta", normalized) }
+    }
+
+    /** Picks similar titles from cached Cinemeta catalogs sharing genres with the given title. */
+    suspend fun similarTitles(
+        type: String,
+        excludeImdbId: String,
+        genres: List<String>,
+        limit: Int = 12,
+    ): List<JsonObject> {
+        val normalizedType = normalizeType(type)
+        val wantedGenres = genres.mapNotNull { normalizeGenre(it, normalizedType) }.distinct()
+        val primaryGenre = wantedGenres.firstOrNull()
+        val pool = catalog(type = normalizedType, catalogId = "top", genre = primaryGenre, skip = 0)
+            .ifEmpty { catalog(type = normalizedType, catalogId = "top", skip = 0) }
+        val cleanExclude = excludeImdbId.trim().substringBefore(':').lowercase()
+        val wantedSet = wantedGenres.map { it.lowercase() }.toSet()
+        return pool
+            .filter { item ->
+                val itemId = item.imdbId()?.lowercase() ?: return@filter false
+                itemId != cleanExclude && !isLikelyJapaneseAnime(item) && item.str("poster") != null
+            }
+            .distinctBy { it.imdbId()?.lowercase() }
+            .sortedWith(
+                compareByDescending<JsonObject> { item ->
+                    if (wantedSet.isEmpty()) 0 else item.genres().count { it.lowercase() in wantedSet }
+                }.thenByDescending { it.ratingDouble() ?: 0.0 },
+            )
+            .take(limit)
     }
 
     /** Converts a Cinemeta catalog JSON item into a [MetaPreview] for Discover grids. */

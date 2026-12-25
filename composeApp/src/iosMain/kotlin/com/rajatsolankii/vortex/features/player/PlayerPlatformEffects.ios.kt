@@ -44,6 +44,9 @@ actual fun LockPlayerToLandscape() {
 }
 
 @Composable
+actual fun LockPlayerToPortrait() = Unit
+
+@Composable
 actual fun FullscreenPlayerDialog(onDismiss: () -> Unit, content: @Composable () -> Unit) {
     Dialog(
         onDismissRequest = onDismiss,

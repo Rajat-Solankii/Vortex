@@ -115,4 +115,31 @@ class MoodDiscoveryTest {
         // 1 is already picked, 30 is unreleased, 20 was recommended by both picks so it outranks 10.
         assertEquals(listOf(20, 10), ranked.mapNotNull { (it["id"] as? kotlinx.serialization.json.JsonPrimitive)?.content?.toIntOrNull() })
     }
+
+    @Test
+    fun deckPushBackPreservesExactForwardSequenceAfterUndo() = runTest {
+        val pool = listOf(card("a"), card("b"), card("c"), card("d"))
+        val deck = MoodDiscoveryDeck(
+            fetchPage = { page -> if (page == 1) pool else emptyList() },
+            pageCount = 1,
+            random = Random(123),
+        )
+        val first = deck.draw()!!
+        val second = deck.draw()!!
+        val third = deck.draw()!!
+        val fourth = deck.draw()!!
+
+        // Simulate two consecutive Undo steps: 4 -> 3 -> 2.
+        deck.pushBack(fourth)
+        assertEquals(fourth.id, deck.peekOrRefill()?.id)
+        deck.pushBack(third)
+        assertEquals(third.id, deck.peekOrRefill()?.id)
+
+        // Stepping forward again must replay exact same slides (3, then 4) — not skip ahead.
+        assertEquals(third.id, deck.draw()?.id)
+        assertEquals(fourth.id, deck.peekOrRefill()?.id)
+        assertEquals(fourth.id, deck.draw()?.id)
+        // Sanity check original sequence wasn't lost.
+        assertTrue(setOf(first.id, second.id, third.id, fourth.id).size == 4)
+    }
 }

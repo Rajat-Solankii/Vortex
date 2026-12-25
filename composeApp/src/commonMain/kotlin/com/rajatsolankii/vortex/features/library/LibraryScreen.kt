@@ -305,6 +305,7 @@ fun LibraryScreen(
     }
 
     BoxWithConstraints(modifier = modifier.fillMaxSize()) {
+        val isCompactLandscape = maxWidth > maxHeight && maxHeight < 600.dp
         val gridColumns = remember(maxWidth) { posterGridColumnCountForWidth(maxWidth) }
 
         NuvioScreen(
@@ -329,16 +330,29 @@ fun LibraryScreen(
                             .fillMaxWidth()
                             .padding(LocalVerticalBarPadding.current),
                     ) {
-                        NuvioScreenHeader(
-                            title = if (sourceMode != LibraryViewMode.Saved) {
-                                stringResource(Res.string.library_title)
-                            } else {
-                                when (uiState.sourceMode) {
-                                    LibrarySourceMode.LOCAL -> stringResource(Res.string.library_title)
-                                }
-                            },
-                            modifier = Modifier.padding(horizontal = 16.dp),
-                            actions = {
+                        if (isCompactLandscape) {
+                            Row(
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .padding(horizontal = 16.dp, vertical = 6.dp),
+                                verticalAlignment = Alignment.CenterVertically,
+                                horizontalArrangement = Arrangement.spacedBy(12.dp),
+                            ) {
+                                Text(
+                                    text = stringResource(Res.string.library_title),
+                                    style = MaterialTheme.typography.titleLarge,
+                                    fontWeight = FontWeight.Bold,
+                                    color = MaterialTheme.colorScheme.onBackground,
+                                    maxLines = 1,
+                                )
+                                LibrarySourceSwitch(
+                                    selectedMode = sourceMode,
+                                    showServers = hasServers,
+                                    onModeSelected = { mode ->
+                                        sourceModeName = mode.name
+                                    },
+                                )
+                                Spacer(modifier = Modifier.weight(1f))
                                 IconButton(onClick = { showEpisodeCalendar = true }) {
                                     Icon(
                                         imageVector = Icons.Rounded.CalendarMonth,
@@ -357,41 +371,90 @@ fun LibraryScreen(
                                             LibraryDisplaySettingsRepository.setLayoutMode(targetLayout)
                                         },
                                     ) {
-                                        Crossfade(
-                                            targetState = targetLayout,
-                                            animationSpec = tween(durationMillis = 140),
-                                            label = "libraryLayoutAction",
-                                        ) { animatedTargetLayout ->
-                                            Icon(
-                                                imageVector = if (animatedTargetLayout == LibraryLayoutMode.VERTICAL) {
-                                                    Icons.Rounded.GridView
-                                                } else {
-                                                    Icons.Rounded.ViewAgenda
-                                                },
-                                                contentDescription = if (animatedTargetLayout == LibraryLayoutMode.VERTICAL) {
-                                                    stringResource(Res.string.library_layout_show_vertical)
-                                                } else {
-                                                    stringResource(Res.string.library_layout_show_horizontal)
-                                                },
-                                                tint = MaterialTheme.colorScheme.onSurfaceVariant,
-                                            )
-                                        }
+                                        Icon(
+                                            imageVector = if (targetLayout == LibraryLayoutMode.VERTICAL) {
+                                                Icons.Rounded.GridView
+                                            } else {
+                                                Icons.Rounded.ViewAgenda
+                                            },
+                                            contentDescription = if (targetLayout == LibraryLayoutMode.VERTICAL) {
+                                                stringResource(Res.string.library_layout_show_vertical)
+                                            } else {
+                                                stringResource(Res.string.library_layout_show_horizontal)
+                                            },
+                                            tint = MaterialTheme.colorScheme.onSurfaceVariant,
+                                        )
                                     }
                                 }
                                 if (onDownloadsClick != null) {
                                     LibraryDownloadsButton(onClick = onDownloadsClick)
                                 }
-                            },
-                        )
-                        LibrarySourceSwitch(
-                            selectedMode = sourceMode,
-                            showServers = hasServers,
-                            onModeSelected = { mode ->
-                                sourceModeName = mode.name
-                            },
-                            modifier = Modifier.padding(horizontal = 16.dp),
-                        )
-                        Spacer(modifier = Modifier.height(6.dp))
+                            }
+                        } else {
+                            NuvioScreenHeader(
+                                title = if (sourceMode != LibraryViewMode.Saved) {
+                                    stringResource(Res.string.library_title)
+                                } else {
+                                    when (uiState.sourceMode) {
+                                        LibrarySourceMode.LOCAL -> stringResource(Res.string.library_title)
+                                    }
+                                },
+                                modifier = Modifier.padding(horizontal = 16.dp),
+                                actions = {
+                                    IconButton(onClick = { showEpisodeCalendar = true }) {
+                                        Icon(
+                                            imageVector = Icons.Rounded.CalendarMonth,
+                                            contentDescription = stringResource(Res.string.calendar_open),
+                                            tint = MaterialTheme.colorScheme.onBackground,
+                                        )
+                                    }
+                                    if (sourceMode == LibraryViewMode.Saved) {
+                                        val targetLayout = if (displaySettings.layoutMode == LibraryLayoutMode.HORIZONTAL) {
+                                            LibraryLayoutMode.VERTICAL
+                                        } else {
+                                            LibraryLayoutMode.HORIZONTAL
+                                        }
+                                        IconButton(
+                                            onClick = {
+                                                LibraryDisplaySettingsRepository.setLayoutMode(targetLayout)
+                                            },
+                                        ) {
+                                            Crossfade(
+                                                targetState = targetLayout,
+                                                animationSpec = tween(durationMillis = 140),
+                                                label = "libraryLayoutAction",
+                                            ) { animatedTargetLayout ->
+                                                Icon(
+                                                    imageVector = if (animatedTargetLayout == LibraryLayoutMode.VERTICAL) {
+                                                        Icons.Rounded.GridView
+                                                    } else {
+                                                        Icons.Rounded.ViewAgenda
+                                                    },
+                                                    contentDescription = if (animatedTargetLayout == LibraryLayoutMode.VERTICAL) {
+                                                        stringResource(Res.string.library_layout_show_vertical)
+                                                    } else {
+                                                        stringResource(Res.string.library_layout_show_horizontal)
+                                                    },
+                                                    tint = MaterialTheme.colorScheme.onSurfaceVariant,
+                                                )
+                                            }
+                                        }
+                                    }
+                                    if (onDownloadsClick != null) {
+                                        LibraryDownloadsButton(onClick = onDownloadsClick)
+                                    }
+                                },
+                            )
+                            LibrarySourceSwitch(
+                                selectedMode = sourceMode,
+                                showServers = hasServers,
+                                onModeSelected = { mode ->
+                                    sourceModeName = mode.name
+                                },
+                                modifier = Modifier.padding(horizontal = 16.dp),
+                            )
+                            Spacer(modifier = Modifier.height(6.dp))
+                        }
                     }
                 }
             }
@@ -476,6 +539,53 @@ fun LibraryScreen(
                                 modifier = libraryContentTransitionModifier()
                                     .padding(horizontal = 16.dp),
                             )
+                        }
+                        item(key = "library_manga_shelf") {
+                            val mangaEntries by remember {
+                                com.rajatsolankii.vortex.features.manga.MangaReadingStore.ensureLoaded()
+                                com.rajatsolankii.vortex.features.manga.MangaReadingStore.entries
+                            }.collectAsStateWithLifecycle()
+                            val savedManga = remember(mangaEntries) {
+                                mangaEntries.values
+                                    .filter { it.bookmarked || it.hasProgress }
+                                    .sortedByDescending { it.updatedAtMs }
+                            }
+                            if (savedManga.isNotEmpty()) {
+                                Column(
+                                    modifier = Modifier.fillMaxWidth().padding(bottom = 14.dp),
+                                ) {
+                                    Text(
+                                        text = "Manga",
+                                        style = MaterialTheme.typography.titleMedium,
+                                        fontWeight = FontWeight.ExtraBold,
+                                        color = MaterialTheme.colorScheme.onBackground,
+                                        modifier = Modifier.padding(horizontal = 16.dp, vertical = 8.dp),
+                                    )
+                                    androidx.compose.foundation.lazy.LazyRow(
+                                        contentPadding = PaddingValues(horizontal = 16.dp),
+                                        horizontalArrangement = Arrangement.spacedBy(12.dp),
+                                    ) {
+                                        items(savedManga, key = { it.mangaId }) { entry ->
+                                            val preview = MetaPreview(
+                                                id = entry.mangaId,
+                                                type = "manga",
+                                                name = entry.title,
+                                                poster = entry.coverUrl,
+                                            )
+                                            com.rajatsolankii.vortex.features.manga.MangaPosterCard(
+                                                item = com.rajatsolankii.vortex.features.manga.MangaTitle(
+                                                    sourceId = com.rajatsolankii.vortex.features.manga.MangaDiscoveryBackend.SOURCE_ID,
+                                                    id = entry.mangaId.removePrefix(com.rajatsolankii.vortex.features.manga.ANILIST_MANGA_PREFIX),
+                                                    title = entry.title,
+                                                    coverUrl = entry.coverUrl,
+                                                    kind = entry.kind,
+                                                ),
+                                                onClick = { onPreviewClick?.invoke(preview) },
+                                            )
+                                        }
+                                    }
+                                }
+                            }
                         }
                         when (displaySettings.layoutMode) {
                             LibraryLayoutMode.HORIZONTAL -> librarySections(

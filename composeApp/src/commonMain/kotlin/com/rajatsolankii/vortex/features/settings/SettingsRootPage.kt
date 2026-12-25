@@ -2,6 +2,7 @@ package com.rajatsolankii.vortex.features.settings
 
 import androidx.compose.foundation.lazy.LazyListScope
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.filled.CollectionsBookmark
 import androidx.compose.material.icons.filled.People
 import androidx.compose.runtime.Composable
 import com.rajatsolankii.vortex.generated.resources.*
@@ -13,10 +14,15 @@ internal fun LazyListScope.settingsRootContent(
     onPageClick: (SettingsPage) -> Unit,
     onSwitchProfileClick: (() -> Unit)? = null,
     onWatchPartyClick: (() -> Unit)? = null,
+    onCollectionsClick: (() -> Unit)? = null,
     category: SettingsCategory? = null,
 ) {
     if (!isTablet && category == null) {
-        settingsHubContent(onPageClick = onPageClick, onSwitchProfileClick = onSwitchProfileClick)
+        settingsHubContent(
+            onPageClick = onPageClick,
+            onSwitchProfileClick = onSwitchProfileClick,
+            onCollectionsClick = onCollectionsClick,
+        )
         return
     }
     VortexVisibleSettingsCategories.filter { category == null || it == category }.forEach { group ->
@@ -27,6 +33,13 @@ internal fun LazyListScope.settingsRootContent(
                         SettingsPageRow(
                             page = SettingsPage.Account,
                             description = Res.string.compose_settings_root_account_description,
+                            isTablet = isTablet,
+                            onPageClick = onPageClick,
+                        )
+                        SettingsGroupDivider(isTablet = isTablet)
+                        SettingsPageRow(
+                            page = SettingsPage.Taste,
+                            description = Res.string.taste_settings_description,
                             isTablet = isTablet,
                             onPageClick = onPageClick,
                         )
@@ -55,11 +68,35 @@ internal fun LazyListScope.settingsRootContent(
                             isTablet = isTablet,
                             onPageClick = onPageClick,
                         )
+                        SettingsGroupDivider(isTablet = isTablet)
+                        SettingsPageRow(
+                            page = SettingsPage.GenreRows,
+                            description = Res.string.genre_rows_description,
+                            isTablet = isTablet,
+                            onPageClick = onPageClick,
+                        )
+                        if (onCollectionsClick != null) {
+                            SettingsGroupDivider(isTablet = isTablet)
+                            SettingsNavigationRow(
+                                title = stringResource(Res.string.collections_header),
+                                description = stringResource(Res.string.settings_content_discovery_collections_description),
+                                icon = Icons.Default.CollectionsBookmark,
+                                isTablet = isTablet,
+                                onClick = onCollectionsClick,
+                            )
+                        }
                     }
                     SettingsCategory.Watch -> {
                         SettingsPageRow(
                             page = SettingsPage.Playback,
                             description = Res.string.settings_playback_subtitle,
+                            isTablet = isTablet,
+                            onPageClick = onPageClick,
+                        )
+                        SettingsGroupDivider(isTablet = isTablet)
+                        SettingsPageRow(
+                            page = SettingsPage.Sources,
+                            description = Res.string.compose_settings_root_streams_description,
                             isTablet = isTablet,
                             onPageClick = onPageClick,
                         )

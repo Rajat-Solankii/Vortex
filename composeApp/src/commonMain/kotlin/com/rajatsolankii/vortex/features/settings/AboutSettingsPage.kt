@@ -7,6 +7,7 @@ import androidx.compose.foundation.lazy.LazyListScope
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.BugReport
 import androidx.compose.material.icons.automirrored.rounded.Send
+import androidx.compose.material.icons.rounded.FastForward
 import androidx.compose.material.icons.rounded.Language
 import androidx.compose.material.icons.rounded.Policy
 import androidx.compose.material3.MaterialTheme
@@ -38,6 +39,8 @@ import org.jetbrains.compose.resources.stringResource
 private const val PRIVACY_POLICY_URL = "https://watchvortex.me/privacy"
 private const val WEBSITE_URL = "https://watchvortex.me"
 private const val TELEGRAM_URL = "https://t.me/+XQN5ZxOT5vVkYzdl"
+private const val INTRODB_URL = "https://introdb.app/"
+private const val THEINTRODB_URL = "https://theintrodb.org/"
 
 internal fun LazyListScope.aboutSettingsContent(
     isTablet: Boolean,
@@ -94,6 +97,22 @@ internal fun LazyListScope.aboutSettingsContent(
                     icon = SettingsPage.LicensesAttributions.icon,
                     isTablet = isTablet,
                     onClick = onLicensesAttributionsClick,
+                )
+                SettingsGroupDivider(isTablet = isTablet)
+                SettingsNavigationRow(
+                    title = "IntroDB",
+                    description = "Skip intro, recap & credits timestamps (introdb.app)",
+                    icon = Icons.Rounded.FastForward,
+                    isTablet = isTablet,
+                    onClick = { uriHandler.openUri(INTRODB_URL) },
+                )
+                SettingsGroupDivider(isTablet = isTablet)
+                SettingsNavigationRow(
+                    title = "TheIntroDB",
+                    description = "Skip intro, recap & credits timestamps (theintrodb.org)",
+                    icon = Icons.Rounded.FastForward,
+                    isTablet = isTablet,
+                    onClick = { uriHandler.openUri(THEINTRODB_URL) },
                 )
                 if (onCheckForUpdatesClick != null) {
                     SettingsGroupDivider(isTablet = isTablet)

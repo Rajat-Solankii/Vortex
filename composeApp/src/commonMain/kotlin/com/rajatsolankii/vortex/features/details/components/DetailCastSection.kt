@@ -4,13 +4,16 @@ import androidx.compose.animation.AnimatedVisibilityScope
 import androidx.compose.animation.ExperimentalSharedTransitionApi
 import androidx.compose.animation.SharedTransitionScope
 import androidx.compose.foundation.background
+import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
+import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyRow
@@ -35,6 +38,7 @@ import coil3.compose.AsyncImage
 import coil3.compose.LocalPlatformContext
 import coil3.request.ImageRequest
 import com.rajatsolankii.vortex.core.ui.NuvioCardDepthSurface
+import com.rajatsolankii.vortex.core.ui.nuvio
 import com.rajatsolankii.vortex.core.ui.nuvioHorizontalScrollBleed
 import com.rajatsolankii.vortex.core.ui.nuvioCardDepth
 import com.rajatsolankii.vortex.features.details.MetaPerson
@@ -62,13 +66,14 @@ fun DetailCastSection(
     ) {
         BoxWithConstraints {
             val sizing = castSectionSizing(maxWidth.value)
+            val hasPhotos = remember(cast) { cast.any { !it.photo.isNullOrBlank() } }
 
             LazyRow(
                 modifier = Modifier
                     .nuvioHorizontalScrollBleed(horizontalScrollPadding)
                     .fillMaxWidth(),
                 contentPadding = PaddingValues(horizontal = horizontalScrollPadding),
-                horizontalArrangement = Arrangement.spacedBy(sizing.avatarGap),
+                horizontalArrangement = Arrangement.spacedBy(if (hasPhotos) sizing.avatarGap else 8.dp),
             ) {
                 itemsIndexed(
                     items = cast,
@@ -77,18 +82,23 @@ fun DetailCastSection(
                     val sharedTransitionKey = person.tmdbId
                         ?.takeIf { it > 0 }
                         ?.let { castAvatarSharedTransitionKey(it, occurrenceIndex = index) }
-                    CastItem(
-                        person = person,
-                        sharedTransitionKey = sharedTransitionKey,
-                        sizing = sizing,
-                        sharedTransitionScope = sharedTransitionScope,
-                        animatedVisibilityScope = animatedVisibilityScope,
-                        onClick = if (onCastClick != null && person.tmdbId != null && person.tmdbId > 0) {
-                            { onCastClick(person, sharedTransitionKey) }
-                        } else {
-                            null
-                        },
-                    )
+                    val click = if (onCastClick != null && person.tmdbId != null && person.tmdbId > 0) {
+                        { onCastClick(person, sharedTransitionKey) }
+                    } else {
+                        null
+                    }
+                    if (hasPhotos) {
+                        CastItem(
+                            person = person,
+                            sharedTransitionKey = sharedTransitionKey,
+                            sizing = sizing,
+                            sharedTransitionScope = sharedTransitionScope,
+                            animatedVisibilityScope = animatedVisibilityScope,
+                            onClick = click,
+                        )
+                    } else {
+                        CastPillItem(person = person, onClick = click)
+                    }
                 }
             }
         }
@@ -199,6 +209,57 @@ private fun CastItem(
                 maxLines = 1,
                 overflow = TextOverflow.Ellipsis,
             )
+        }
+    }
+}
+
+@Composable
+private fun CastPillItem(
+    person: MetaPerson,
+    onClick: (() -> Unit)? = null,
+) {
+    val colors = MaterialTheme.nuvio.colors
+    Row(
+        modifier = Modifier
+            .clip(CircleShape)
+            .background(colors.surfaceCard)
+            .border(0.75.dp, colors.borderSubtle, CircleShape)
+            .then(if (onClick != null) Modifier.clickable(onClick = onClick) else Modifier)
+            .padding(start = 5.dp, end = 14.dp, top = 5.dp, bottom = 5.dp),
+        verticalAlignment = Alignment.CenterVertically,
+        horizontalArrangement = Arrangement.spacedBy(9.dp),
+    ) {
+        Box(
+            modifier = Modifier
+                .size(34.dp)
+                .clip(CircleShape)
+                .background(colors.accent.copy(alpha = 0.20f)),
+            contentAlignment = Alignment.Center,
+        ) {
+            Text(
+                text = person.name.initials(),
+                style = MaterialTheme.typography.labelMedium,
+                color = colors.accent,
+                fontWeight = FontWeight.ExtraBold,
+            )
+        }
+        Column {
+            Text(
+                text = person.name,
+                style = MaterialTheme.typography.labelLarge.copy(fontWeight = FontWeight.SemiBold),
+                color = colors.textPrimary,
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis,
+            )
+            if (!person.role.isNullOrBlank()) {
+                Text(
+                    text = person.role,
+                    style = MaterialTheme.typography.labelSmall,
+                    color = colors.textMuted,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis,
+                )
+            }
         }
     }
 }

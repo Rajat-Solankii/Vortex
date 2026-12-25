@@ -87,6 +87,7 @@ internal fun LazyListScope.tasteSettingsContent(isTablet: Boolean) {
                         "movie" to Res.string.home_tab_movies,
                         "series" to Res.string.home_tab_series,
                         "anime" to Res.string.home_tab_anime,
+                        "manga" to Res.string.home_tab_manga,
                     ).forEach { (type, label) ->
                         val picks = taste.picksOf(type)
                         if (picks.isNotEmpty()) {

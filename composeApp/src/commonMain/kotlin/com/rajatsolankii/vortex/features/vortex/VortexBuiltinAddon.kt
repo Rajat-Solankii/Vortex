@@ -350,7 +350,13 @@ object VortexBuiltinAddon {
         }
         val raw = CinemetaApi.meta(cinemetaType, imdbId)
             ?: error("Cinemeta metadata unavailable for $cinemetaType/$imdbId")
-        return CinemetaApi.normalizeMetaResponse(raw, cinemetaType, requestedId = imdbId)
+        val similar = CinemetaApi.similarTitles(
+            type = cinemetaType,
+            excludeImdbId = imdbId,
+            genres = CinemetaApi.itemGenres(raw),
+            limit = 12,
+        )
+        return CinemetaApi.normalizeMetaResponse(raw, cinemetaType, requestedId = imdbId, moreLikeThis = similar)
     }
 
     fun instantStreamsFor(
@@ -387,7 +393,7 @@ object VortexBuiltinAddon {
             }
             ?: return emptyList()
         return VortexServers.sourcesFor(directTarget).map { source ->
-            val note = if (source.server.recommendedForAnime) "Direct extract · best for anime" else "Direct extract · fast native stream"
+            val note = if (source.server.recommendedForAnime) "Direct · Fast HD stream" else "Direct · Reliable mirror"
             StreamItem(
                 name = source.server.displayName,
                 title = source.server.displayName,

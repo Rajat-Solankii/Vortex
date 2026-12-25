@@ -260,6 +260,7 @@ internal class PlayerScreenRuntime(
     var webFallbackLoading by mutableStateOf(false)
     var webFallbackBlockedCount by mutableStateOf(0)
     var isPlayerFullscreen by mutableStateOf(false)
+    var forcePortraitMode by mutableStateOf(false)
 
     var showAudioModal by mutableStateOf(false)
     var showSubtitleModal by mutableStateOf(false)

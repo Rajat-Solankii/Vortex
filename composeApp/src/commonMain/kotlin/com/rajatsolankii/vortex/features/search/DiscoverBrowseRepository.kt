@@ -4,6 +4,8 @@ import co.touchlab.kermit.Logger
 import com.rajatsolankii.vortex.core.time.CalendarMath
 import com.rajatsolankii.vortex.features.home.HomeContentMode
 import com.rajatsolankii.vortex.features.home.MetaPreview
+import com.rajatsolankii.vortex.features.manga.MangaDiscoveryBackend
+import com.rajatsolankii.vortex.features.manga.MangaOrder
 import com.rajatsolankii.vortex.features.vortex.AnilumosAnimeBackend
 import com.rajatsolankii.vortex.features.vortex.CinemetaApi
 import kotlinx.coroutines.CoroutineScope
@@ -105,7 +107,11 @@ object DiscoverBrowseRepository {
         _state.update { it.copy(isLoading = true, failed = false) }
         loadJob = scope.launch {
             val result = runCatching {
-                if (snapshot.mode.isAnime) animePage(snapshot, page) else cinemetaPage(snapshot, page)
+                when {
+                    snapshot.mode.isManga -> mangaPage(snapshot, page)
+                    snapshot.mode.isAnime -> animePage(snapshot, page)
+                    else -> cinemetaPage(snapshot, page)
+                }
             }.onFailure { log.w { "Discover page $page failed: ${it.message}" } }
             val items = result.getOrNull()
             if (items == null) {
@@ -139,16 +145,50 @@ object DiscoverBrowseRepository {
         }
     }
 
+    /** Searches AniList directly for the Manga section. */
+    fun searchManga(query: String) {
+        val trimmed = query.trim()
+        searchJob?.cancel()
+        if (trimmed.isEmpty()) {
+            _state.update { it.copy(animeQuery = "", animeResults = emptyList(), animeSearching = false) }
+            return
+        }
+        _state.update { it.copy(animeQuery = trimmed, animeSearching = true) }
+        searchJob = scope.launch {
+            val results = runCatching {
+                MangaDiscoveryBackend.discover(query = trimmed, page = 1, perPage = 30).items.map { it.toMetaPreview() }
+            }.getOrDefault(emptyList())
+            _state.update {
+                if (it.animeQuery == trimmed) it.copy(animeResults = results, animeSearching = false) else it
+            }
+        }
+    }
+
+    private suspend fun mangaPage(state: DiscoverBrowseState, page: Int): List<MetaPreview> {
+        val order = when (state.sort) {
+            DiscoverSort.Popularity -> MangaOrder.POPULAR
+            DiscoverSort.TopRated -> MangaOrder.TOP_RATED
+            DiscoverSort.Newest -> MangaOrder.RECENT
+        }
+        return MangaDiscoveryBackend.discover(
+            genre = state.genre,
+            order = order,
+            page = page,
+            perPage = 30,
+            year = state.year,
+        ).items.map { it.toMetaPreview() }
+    }
+
     /** A random title for "Surprise me": from the current grid, or a random popular page. */
     suspend fun surprise(mode: HomeContentMode): MetaPreview? {
         val current = _state.value.takeIf { it.mode == mode }?.items.orEmpty()
         if (current.size >= 10) return current.random()
         val page = (1..10).random()
         val items = runCatching {
-            if (mode.isAnime) {
-                aniListPage(search = null, genre = null, sort = listOf("POPULARITY_DESC"), year = null, page = page)
-            } else {
-                cinemetaPage(DiscoverBrowseState(mode = mode), page)
+            when {
+                mode.isManga -> MangaDiscoveryBackend.discover(order = MangaOrder.POPULAR, page = page, perPage = 24).items.map { it.toMetaPreview() }
+                mode.isAnime -> aniListPage(search = null, genre = null, sort = listOf("POPULARITY_DESC"), year = null, page = page)
+                else -> cinemetaPage(DiscoverBrowseState(mode = mode), page)
             }
         }.getOrDefault(emptyList())
         return items.randomOrNull()

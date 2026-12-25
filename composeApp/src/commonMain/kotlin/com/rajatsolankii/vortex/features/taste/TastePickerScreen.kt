@@ -99,6 +99,7 @@ fun TastePickerScreen(
     val movieCount = taste.picksOf("movie").size
     val seriesCount = taste.picksOf("series").size
     val animeCount = taste.picksOf("anime").size
+    val mangaCount = taste.picksOf("manga").size
     val min = TasteRepository.MIN_PICKS_PER_TYPE
     val canContinue = movieCount >= min && seriesCount >= min
     val typePicks = taste.picksOf(tab)
@@ -112,20 +113,51 @@ fun TastePickerScreen(
         if (trimmed.isNotEmpty()) delay(350)
         if (grid !is TasteGridState.Ready) grid = TasteGridState.Loading
         val result = runCatching {
-            if (tab == "anime") {
-                if (trimmed.isNotEmpty()) {
-                    TasteAnime.search(trimmed)
-                } else {
-                    val picks = TasteRepository.snapshot().picksOf("anime")
-                    val similar = if (picks.isNotEmpty()) TasteAnime.similarTo(picks).take(30) else emptyList()
-                    (similar + TasteAnime.starterCandidates()).distinctBy { it.tmdbId }
+            when (tab) {
+                "manga" -> {
+                    val items = if (trimmed.isNotEmpty()) {
+                        com.rajatsolankii.vortex.features.manga.MangaDiscoveryBackend.discover(query = trimmed, perPage = 24).items
+                    } else {
+                        val picks = TasteRepository.snapshot().picksOf("manga")
+                        val recs = if (picks.isNotEmpty()) {
+                            com.rajatsolankii.vortex.features.manga.MangaDiscoveryBackend.tasteRecommendations(picks, 24)
+                        } else {
+                            emptyList()
+                        }
+                        val popular = com.rajatsolankii.vortex.features.manga.MangaDiscoveryBackend.discover(
+                            order = com.rajatsolankii.vortex.features.manga.MangaOrder.POPULAR,
+                            perPage = 24,
+                        ).items
+                        (recs + popular).distinctBy { it.stableId }
+                    }
+                    items.mapNotNull { m ->
+                        val numericId = com.rajatsolankii.vortex.features.manga.MangaDiscoveryBackend.parseAnilistMangaId(m.stableId) ?: return@mapNotNull null
+                        com.rajatsolankii.vortex.features.taste.TasteCandidate(
+                            tmdbId = numericId,
+                            type = "manga",
+                            name = m.title,
+                            poster = m.bestCover,
+                            genreIds = emptyList(),
+                            genres = m.genres,
+                        )
+                    }
                 }
-            } else if (trimmed.isNotEmpty()) {
-                TasteTmdb.search(tab, trimmed)
-            } else {
-                val picks = TasteRepository.snapshot().picksOf(tab)
-                val similar = if (picks.isNotEmpty()) TasteTmdb.similarTo(tab, picks).take(30) else emptyList()
-                similar + TasteTmdb.starterCandidates(tab)
+                "anime" -> {
+                    if (trimmed.isNotEmpty()) {
+                        TasteAnime.search(trimmed)
+                    } else {
+                        val picks = TasteRepository.snapshot().picksOf("anime")
+                        val similar = if (picks.isNotEmpty()) TasteAnime.similarTo(picks).take(30) else emptyList()
+                        (similar + TasteAnime.starterCandidates()).distinctBy { it.tmdbId }
+                    }
+                }
+                else -> if (trimmed.isNotEmpty()) {
+                    TasteTmdb.search(tab, trimmed)
+                } else {
+                    val picks = TasteRepository.snapshot().picksOf(tab)
+                    val similar = if (picks.isNotEmpty()) TasteTmdb.similarTo(tab, picks).take(30) else emptyList()
+                    similar + TasteTmdb.starterCandidates(tab)
+                }
             }
         }
         grid = result.fold(
@@ -173,6 +205,7 @@ fun TastePickerScreen(
             movieLabel = if (movieCount >= min) stringResource(Res.string.taste_tab_movies_done) else stringResource(Res.string.taste_tab_movies, movieCount, min),
             seriesLabel = if (seriesCount >= min) stringResource(Res.string.taste_tab_series_done) else stringResource(Res.string.taste_tab_series, seriesCount, min),
             animeLabel = if (animeCount >= min) stringResource(Res.string.taste_tab_anime_done, animeCount) else stringResource(Res.string.taste_tab_anime, animeCount),
+            mangaLabel = if (mangaCount >= min) stringResource(Res.string.taste_tab_manga_done, mangaCount) else stringResource(Res.string.taste_tab_manga, mangaCount),
             onSelect = { tab = it },
             modifier = Modifier.padding(horizontal = 20.dp, vertical = 10.dp),
         )
@@ -184,6 +217,7 @@ fun TastePickerScreen(
                 when (tab) {
                     "series" -> Res.string.taste_search_series
                     "anime" -> Res.string.taste_search_anime
+                    "manga" -> Res.string.taste_search_manga
                     else -> Res.string.taste_search_movies
                 },
             ),
@@ -289,6 +323,7 @@ private fun TasteTabs(
     movieLabel: String,
     seriesLabel: String,
     animeLabel: String,
+    mangaLabel: String,
     onSelect: (String) -> Unit,
     modifier: Modifier = Modifier,
 ) {
@@ -300,7 +335,7 @@ private fun TasteTabs(
             .background(colors.surfaceCard)
             .padding(4.dp),
     ) {
-        listOf("movie" to movieLabel, "series" to seriesLabel, "anime" to animeLabel).forEach { (type, label) ->
+        listOf("movie" to movieLabel, "series" to seriesLabel, "anime" to animeLabel, "manga" to mangaLabel).forEach { (type, label) ->
             val active = type == selected
             val bg by animateColorAsState(if (active) colors.textPrimary else Color.Transparent, label = "taste_tab_bg")
             val fg by animateColorAsState(if (active) colors.background else colors.textSecondary, label = "taste_tab_fg")

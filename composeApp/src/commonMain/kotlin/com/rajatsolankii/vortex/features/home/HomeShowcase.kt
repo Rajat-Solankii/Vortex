@@ -11,6 +11,9 @@ import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyListScope
+import androidx.compose.foundation.lazy.LazyListState
+import androidx.compose.runtime.snapshotFlow
+import kotlinx.coroutines.flow.first
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.rounded.AutoAwesome
 import androidx.compose.material.icons.rounded.CalendarMonth
@@ -50,6 +53,7 @@ import com.rajatsolankii.vortex.features.home.components.HomeMosaicSection
 import com.rajatsolankii.vortex.features.home.components.HomeTop10Section
 import com.rajatsolankii.vortex.features.home.components.PosterRatingRow
 import com.rajatsolankii.vortex.features.home.components.ShowcaseSectionHeader
+import com.rajatsolankii.vortex.features.manga.MangaDiscoveryBackend
 import com.rajatsolankii.vortex.features.vortex.AnilumosAnimeBackend
 import com.rajatsolankii.vortex.features.vortex.CinemetaApi
 import com.rajatsolankii.vortex.features.vortex.VortexBuiltinAddon
@@ -63,6 +67,7 @@ internal fun homeGenresFor(mode: HomeContentMode): List<String> = when (mode) {
     HomeContentMode.Movies -> CinemetaApi.MOVIE_GENRES
     HomeContentMode.Series -> CinemetaApi.SERIES_GENRES
     HomeContentMode.Anime -> AnilumosAnimeBackend.GENRES.filterNot { it == "Ecchi" }
+    HomeContentMode.Manga -> MangaDiscoveryBackend.GENRES
 }
 
 /** A catalog section that opens the full list of [genre] for [mode]. */
@@ -90,11 +95,17 @@ internal fun homeGenreSection(mode: HomeContentMode, genre: String): HomeCatalog
 internal object HomeGenreRowCache {
     private val log = Logger.withTag("HomeGenreRow")
     private val lock = Mutex()
+    private val syncLock = kotlinx.atomicfu.locks.SynchronizedObject()
     private val cache = LinkedHashMap<String, List<MetaPreview>>()
+
+    fun peek(mode: HomeContentMode, genre: String): List<MetaPreview>? =
+        kotlinx.atomicfu.locks.synchronized(syncLock) { cache["${mode.key}|$genre"] }
 
     suspend fun items(mode: HomeContentMode, genre: String): List<MetaPreview> {
         val key = "${mode.key}|$genre"
-        lock.withLock { cache[key] }?.let { return it }
+        lock.withLock {
+            kotlinx.atomicfu.locks.synchronized(syncLock) { cache[key] }
+        }?.let { return it }
         val section = homeGenreSection(mode, genre)
         val target = section.target as CatalogTarget.Addon
         val items = runCatching {
@@ -111,8 +122,10 @@ internal object HomeGenreRowCache {
         }.getOrDefault(emptyList())
         if (items.isNotEmpty()) {
             lock.withLock {
-                if (cache.size > 40) cache.remove(cache.keys.first())
-                cache[key] = items
+                kotlinx.atomicfu.locks.synchronized(syncLock) {
+                    if (cache.size > 40) cache.remove(cache.keys.first())
+                    cache[key] = items
+                }
             }
         }
         return items
@@ -225,15 +238,26 @@ internal fun LazyListScope.homeBrowseByGenreItem(
     preferredGenres: List<String>,
     sectionPadding: Dp,
     onPosterClick: ((MetaPreview) -> Unit)?,
+    listState: LazyListState? = null,
 ) {
     item(key = "home_browse_genre_${mode.key}", contentType = "browse_genre") {
         val genres = (preferredGenres + homeGenresFor(mode)).distinct()
         var selected by rememberSaveable(mode) { mutableStateOf(genres.firstOrNull()) }
         var retryKey by rememberSaveable(mode) { mutableIntStateOf(0) }
         val activeGenre = selected?.takeIf { it in genres } ?: genres.firstOrNull()
-        val items by produceState<List<MetaPreview>?>(null, mode, activeGenre, retryKey) {
-            value = null
-            value = activeGenre?.let { HomeGenreRowCache.items(mode, it) }.orEmpty()
+        val cached = activeGenre?.let { HomeGenreRowCache.peek(mode, it) }
+        val items by produceState<List<MetaPreview>?>(cached, mode, activeGenre, retryKey) {
+            val g = activeGenre ?: run { value = emptyList(); return@produceState }
+            if (retryKey == 0) {
+                HomeGenreRowCache.peek(mode, g)?.let {
+                    value = it
+                    return@produceState
+                }
+            }
+            if (listState != null && listState.isScrollInProgress) {
+                snapshotFlow { listState.isScrollInProgress }.first { !it }
+            }
+            value = HomeGenreRowCache.items(mode, g)
         }
         Column(modifier = Modifier.fillMaxWidth().padding(bottom = 26.dp)) {
             ShowcaseSectionHeader(
@@ -298,11 +322,17 @@ internal fun LazyListScope.homeGenreRowItems(
     sectionPadding: Dp,
     onPosterClick: ((MetaPreview) -> Unit)?,
     onCatalogClick: ((HomeCatalogSection) -> Unit)?,
+    listState: LazyListState? = null,
 ) {
     if (genres.isEmpty()) return
     genres.forEach { genre ->
         item(key = "home_genre_row_${mode.key}_$genre", contentType = "genre_row") {
-            val items by produceState<List<MetaPreview>?>(null, mode, genre) {
+            val cached = HomeGenreRowCache.peek(mode, genre)
+            val items by produceState<List<MetaPreview>?>(cached, mode, genre) {
+                if (cached != null) return@produceState
+                if (listState != null && listState.isScrollInProgress) {
+                    snapshotFlow { listState.isScrollInProgress }.first { !it }
+                }
                 value = HomeGenreRowCache.items(mode, genre)
             }
             val loaded = items ?: return@item

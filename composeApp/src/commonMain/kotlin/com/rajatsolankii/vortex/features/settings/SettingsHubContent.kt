@@ -20,6 +20,7 @@ import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.rounded.KeyboardArrowRight
+import androidx.compose.material.icons.filled.CollectionsBookmark
 import androidx.compose.material.icons.rounded.SwapHoriz
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
@@ -69,6 +70,7 @@ private val HubTiles = listOf(
 internal fun LazyListScope.settingsHubContent(
     onPageClick: (SettingsPage) -> Unit,
     onSwitchProfileClick: (() -> Unit)?,
+    onCollectionsClick: (() -> Unit)? = null,
 ) {
     item(key = "hub_profile") {
         HubProfileCard(
@@ -99,6 +101,14 @@ internal fun LazyListScope.settingsHubContent(
                 subtitle = stringResource(Res.string.genre_rows_description),
                 onClick = { onPageClick(SettingsPage.GenreRows) },
             )
+            if (onCollectionsClick != null) {
+                HubRow(
+                    icon = Icons.Default.CollectionsBookmark,
+                    title = stringResource(Res.string.collections_header),
+                    subtitle = stringResource(Res.string.settings_content_discovery_collections_description),
+                    onClick = onCollectionsClick,
+                )
+            }
             HubRow(
                 icon = SettingsPage.Account.icon,
                 title = stringResource(SettingsPage.Account.titleRes),

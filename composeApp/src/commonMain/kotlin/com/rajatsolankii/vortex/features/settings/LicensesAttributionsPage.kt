@@ -38,6 +38,7 @@ import org.jetbrains.compose.resources.stringResource
 
 private const val ImdbDatasetsUrl = "https://developer.imdb.com/non-commercial-datasets/"
 private const val IntroDbUrl = "https://introdb.app/"
+private const val TheIntroDbUrl = "https://theintrodb.org/"
 private const val VortexApiUrl = "https://watchvortex.me"
 private const val VortexRepositoryUrl = "https://github.com/Rajat-Solankii/VortexApp"
 private const val NuvioRepositoryUrl = "https://github.com/NuvioMedia/NuvioMobile"
@@ -350,6 +351,12 @@ private fun attributionItems(): List<AttributionItem> = listOf(
         bodyRes = Res.string.settings_licenses_attributions_introdb_body,
         logo = IntegrationLogo.IntroDb,
         link = IntroDbUrl,
+    ),
+    AttributionItem(
+        titleRes = Res.string.settings_licenses_attributions_theintrodb_title,
+        bodyRes = Res.string.settings_licenses_attributions_theintrodb_body,
+        logo = null,
+        link = TheIntroDbUrl,
     ),
     AttributionItem(
         titleRes = Res.string.settings_licenses_attributions_imdb_title,

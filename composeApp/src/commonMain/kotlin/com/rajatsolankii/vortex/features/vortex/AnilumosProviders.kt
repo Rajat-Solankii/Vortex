@@ -75,6 +75,10 @@ internal object AnilumosServerRegistry {
         AnimeServerDef("anichan", "dub", "Vortex Anime Server 5", "AniChan CDN · English Dubbed HLS + WebVTT", tier = AnimeServerDef.Tier.FAST),
         AnimeServerDef("animeheaven", "sub", "Vortex Anime Server 6", "AnimeHeaven · Subtitled HD Direct MP4", streamType = "mp4", tier = AnimeServerDef.Tier.STANDARD, supportsMultiQuality = false, maxQualityHeight = 720),
 
+        // Yenime (direct JSON API -> unencrypted proxied 1080p HLS, sub + dub in 1 cached request)
+        AnimeServerDef("yenime", "sub", "Yenime (Sub)", "Yenime · Subtitled 1080p HLS + WebVTT & OP/ED skip", tier = AnimeServerDef.Tier.FAST, supportsMultiQuality = false, maxQualityHeight = 1080),
+        AnimeServerDef("yenime", "dub", "Yenime (Dub)", "Yenime · English Dub 1080p HLS + WebVTT", tier = AnimeServerDef.Tier.FAST, supportsMultiQuality = false, maxQualityHeight = 1080),
+
         // Miruro Catalog API (all 9 servers share 1 cached `/play` API response per episode!)
         AnimeServerDef("bee", "sub", "Miruro · Bee (Sub)", "Miruro AniKoto · Soft-sub HLS + WebVTT & skip", tier = AnimeServerDef.Tier.FAST),
         AnimeServerDef("bee", "dub", "Miruro · Bee (Dub)", "Miruro AniKoto · English Dub HLS", tier = AnimeServerDef.Tier.FAST),
@@ -142,6 +146,7 @@ internal object AnilumosServerRegistry {
             "anipm" -> "Ani.pm"
             "anichan" -> "AniChan"
             "animeheaven" -> "AnimeHeaven"
+            "yenime" -> "Yenime"
             "bee" -> "Bee · AniKoto"
             "sun" -> "Sun · Icarus"
             "pewe" -> "Pewe"
@@ -423,6 +428,7 @@ internal object AnilumosHttpProviders {
     private var preferredMiruroOrigin: String = MIRURO_ORIGINS.first()
     private val miruroTitleIdCache = LinkedHashMap<Int, CachedValue<String>>()
     private val miruroPlayCache = LinkedHashMap<String, CachedValue<JsonObject>>()
+    private val yenimePlayCache = LinkedHashMap<String, CachedValue<JsonObject>>()
     private val slugCache = LinkedHashMap<String, CachedValue<String>>()
     private val missCache = LinkedHashMap<String, TimeMark>()
 
@@ -450,6 +456,8 @@ internal object AnilumosHttpProviders {
         val provider = spec.provider.lowercase()
         val display = AnilumosServerRegistry.displayNameFor(provider, spec.audio) ?: provider
         return when {
+            provider == "yenime" ->
+                resolveYenime(spec.anilistId, spec.episode, spec.audio, descriptorUrl, display)
             provider in AnilumosServerRegistry.MIRURO_PROVIDERS ->
                 resolveMiruro(spec.anilistId, spec.episode, provider, spec.audio, descriptorUrl, display)
             provider == "kaa" ->
@@ -472,6 +480,110 @@ internal object AnilumosHttpProviders {
                 resolveAnimeDekho(spec.anilistId, spec.episode, descriptorUrl, display)
             else -> null
         }
+    }
+
+    // ---- Yenime (direct JSON API -> proxied unencrypted 1080p HLS, sub + dub) -----------
+
+    private const val YENIME_BASE = "https://player.yenime.net"
+    private const val YENIME_PLAY_CACHE_TTL_MS = 5 * 60_000L
+
+    private suspend fun resolveYenime(
+        anilistId: Int,
+        episode: Int,
+        audio: String,
+        descriptorUrl: String,
+        displayName: String,
+    ): VortexExtractedMedia? = withTimeoutOrNull(TIMEOUT_MS) {
+        val malId = AnilumosAnimeBackend.resolveMalId(anilistId) ?: return@withTimeoutOrNull null
+        val cacheKey = "$malId:$episode"
+        val playObj = getCached(yenimePlayCache, cacheKey, YENIME_PLAY_CACHE_TTL_MS) ?: run {
+            val fetched = getJson(
+                url = "$YENIME_BASE/anime-src/mal/$malId/$episode",
+                headers = mapOf(
+                    "Referer" to "$YENIME_BASE/anime/mal/$malId/$episode",
+                    "Accept" to "application/json",
+                ),
+            ) ?: return@withTimeoutOrNull null
+            if (fetched.arr("sources").isEmpty()) return@withTimeoutOrNull null
+            putCached(yenimePlayCache, cacheKey, fetched)
+            fetched
+        }
+
+        parseYenimeSkipWindow(playObj)?.let { window ->
+            AnilumosAnimeBackend.rememberSkipWindow(anilistId, episode, window)
+        }
+
+        val media = parseYenimePlay(playObj, audio, descriptorUrl, displayName)
+        if (media != null) log.i { "Yenime resolved anilist:$anilistId (mal:$malId) ep=$episode ($audio): subs=${media.subtitles.size}" }
+        media
+    }
+
+    internal fun parseYenimeSkipWindow(play: JsonObject): AnilumosAnimeBackend.AnilumosSkipWindow? {
+        fun validRange(obj: JsonObject?): Pair<Double, Double>? {
+            val start = obj?.dbl("start") ?: return null
+            val end = obj.dbl("end") ?: return null
+            return if (start >= 0.0 && end > start) start to end else null
+        }
+        val intro = validRange(play.obj("intro"))
+        val outro = validRange(play.obj("outro"))
+        if (intro == null && outro == null) return null
+        return AnilumosAnimeBackend.AnilumosSkipWindow(
+            introStart = intro?.first,
+            introEnd = intro?.second,
+            outroStart = outro?.first,
+            outroEnd = outro?.second,
+        )
+    }
+
+    internal fun parseYenimePlay(
+        play: JsonObject,
+        audio: String,
+        descriptorUrl: String,
+        displayName: String,
+    ): VortexExtractedMedia? {
+        val wantedAudio = if (audio.equals("dub", ignoreCase = true)) "dub" else "sub"
+        val chosen = play.arr("sources")
+            .mapNotNull { it as? JsonObject }
+            .firstOrNull { source ->
+                source.str("audio").equals(wantedAudio, ignoreCase = true) &&
+                    source.str("url")?.startsWith("http") == true
+            } ?: return null
+
+        val streamUrl = chosen.str("url") ?: return null
+        val streamType = chosen.str("type")?.lowercase()?.takeIf { it.isNotBlank() }
+            ?: if (".m3u8" in streamUrl) "hls" else "mp4"
+        val headers = mapOf(
+            "User-Agent" to CHROME_UA,
+            "Referer" to "$YENIME_BASE/",
+            "Origin" to YENIME_BASE,
+        )
+        val subtitles = chosen.arr("tracks")
+            .mapNotNull { it as? JsonObject }
+            .filter { it.str("file")?.startsWith("http") == true }
+            .sortedWith(
+                compareByDescending<JsonObject> { it.bool("default") == true }
+                    .thenByDescending { it.str("label").orEmpty().startsWith("english", ignoreCase = true) },
+            )
+            .map { track ->
+                val label = track.str("label")?.trim()?.takeIf(String::isNotEmpty) ?: "Subtitles"
+                StreamSubtitle(
+                    url = track.str("file").orEmpty(),
+                    language = normalizeLanguageLabel(label),
+                    name = label,
+                    headers = headers,
+                )
+            }
+            .distinctBy(StreamSubtitle::url)
+
+        return VortexExtractedMedia(
+            url = streamUrl,
+            headers = headers,
+            subtitles = subtitles,
+            streamType = streamType,
+            embedUrl = descriptorUrl,
+            server = null,
+            displayNameOverride = displayName,
+        )
     }
 
     // ---- Miruro Catalog API (9 native HLS servers, 1 cached request per episode) ---------

@@ -126,6 +126,7 @@ internal fun buildHomeRecommendationShelves(
                 HomeContentMode.Anime -> "Essential Anime Picks"
                 HomeContentMode.Series -> "Binge-Worthy Picks"
                 HomeContentMode.Movies -> "Tonight's Spotlight"
+                HomeContentMode.Manga -> "Essential Manga Picks"
             }
         }
         shelves += HomeRecommendationShelf(
@@ -229,11 +230,19 @@ internal fun buildHomeRecommendationShelves(
  */
 internal object HomeRecommendationCache {
     private val lock = Mutex()
+    private val syncLock = kotlinx.atomicfu.locks.SynchronizedObject()
     private val cache = LinkedHashMap<String, List<HomeRecommendationShelf>>()
+
+    fun peek(mode: HomeContentMode, taste: TasteProfile): List<HomeRecommendationShelf>? =
+        kotlinx.atomicfu.locks.synchronized(syncLock) {
+            cache["${mode.key}|${taste.picksSignature}"]
+        }
 
     suspend fun shelves(mode: HomeContentMode, taste: TasteProfile): List<HomeRecommendationShelf> {
         val key = "${mode.key}|${taste.picksSignature}"
-        lock.withLock { cache[key] }?.let { return it }
+        lock.withLock {
+            kotlinx.atomicfu.locks.synchronized(syncLock) { cache[key] }
+        }?.let { return it }
 
         val shelves = if (mode.isAnime) {
             buildAnimeShelves(taste.picks)
@@ -243,8 +252,10 @@ internal object HomeRecommendationCache {
 
         if (shelves.isNotEmpty()) {
             lock.withLock {
-                if (cache.size > 12) cache.remove(cache.keys.first())
-                cache[key] = shelves
+                kotlinx.atomicfu.locks.synchronized(syncLock) {
+                    if (cache.size > 12) cache.remove(cache.keys.first())
+                    cache[key] = shelves
+                }
             }
         }
         return shelves
@@ -360,53 +371,50 @@ internal object HomeRecommendationCache {
     }
 }
 
-/** Multi-row curated & taste-driven recommendation block for Home. */
+/**
+ * Multi-row curated & taste-driven recommendation block for Home.
+ * Each shelf is emitted as its own LazyColumn item so Compose measures & fetches posters
+ * incrementally per row instead of laying out 40+ cards in a single frame.
+ */
 internal fun LazyListScope.homeMultiRecommendationItems(
     mode: HomeContentMode,
-    tasteProfile: TasteProfile,
+    shelves: List<HomeRecommendationShelf>,
     sectionPadding: Dp,
     onPosterClick: ((MetaPreview) -> Unit)?,
     onCatalogClick: ((HomeCatalogSection) -> Unit)?,
 ) {
-    item(key = "home_multi_recs_${mode.key}_${tasteProfile.picksSignature}", contentType = "multi_recs") {
-        val shelves by produceState<List<HomeRecommendationShelf>>(
-            initialValue = emptyList(),
-            mode,
-            tasteProfile.picksSignature,
-        ) {
-            value = HomeRecommendationCache.shelves(mode, tasteProfile)
-        }
-        if (shelves.isEmpty()) return@item
+    if (shelves.isEmpty()) return
+    items(
+        items = shelves,
+        key = { it.id },
+        contentType = { "rec_${it.style.name}" },
+    ) { shelf ->
         val click: (MetaPreview) -> Unit = { onPosterClick?.invoke(it) }
-        Column(modifier = Modifier.fillMaxWidth()) {
-            shelves.forEach { shelf ->
-                val showMore: (() -> Unit)? = shelf.genre?.let { genre ->
-                    onCatalogClick?.let { open -> { open(homeGenreSection(mode, genre)) } }
-                }
-                when (shelf.style) {
-                    RecommendationShelfStyle.EditorialSpotlight -> EditorialSpotlightShelf(
-                        shelf = shelf,
-                        sectionPadding = sectionPadding,
-                        onPosterClick = click,
-                    )
-                    RecommendationShelfStyle.GenreFeature -> GenreFeatureShelf(
-                        shelf = shelf,
-                        sectionPadding = sectionPadding,
-                        onPosterClick = click,
-                        onShowMore = showMore,
-                    )
-                    RecommendationShelfStyle.AcclaimedRanked -> AcclaimedRankedShelf(
-                        shelf = shelf,
-                        sectionPadding = sectionPadding,
-                        onPosterClick = click,
-                    )
-                    RecommendationShelfStyle.FreshFinds -> FreshFindsShelf(
-                        shelf = shelf,
-                        sectionPadding = sectionPadding,
-                        onPosterClick = click,
-                    )
-                }
-            }
+        val showMore: (() -> Unit)? = shelf.genre?.let { genre ->
+            onCatalogClick?.let { open -> { open(homeGenreSection(mode, genre)) } }
+        }
+        when (shelf.style) {
+            RecommendationShelfStyle.EditorialSpotlight -> EditorialSpotlightShelf(
+                shelf = shelf,
+                sectionPadding = sectionPadding,
+                onPosterClick = click,
+            )
+            RecommendationShelfStyle.GenreFeature -> GenreFeatureShelf(
+                shelf = shelf,
+                sectionPadding = sectionPadding,
+                onPosterClick = click,
+                onShowMore = showMore,
+            )
+            RecommendationShelfStyle.AcclaimedRanked -> AcclaimedRankedShelf(
+                shelf = shelf,
+                sectionPadding = sectionPadding,
+                onPosterClick = click,
+            )
+            RecommendationShelfStyle.FreshFinds -> FreshFindsShelf(
+                shelf = shelf,
+                sectionPadding = sectionPadding,
+                onPosterClick = click,
+            )
         }
     }
 }

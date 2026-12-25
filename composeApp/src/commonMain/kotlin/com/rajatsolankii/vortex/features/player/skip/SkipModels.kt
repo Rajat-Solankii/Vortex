@@ -72,6 +72,56 @@ data class IntroDbSegment(
     @SerialName("updated_at") val updatedAt: String? = null,
 )
 
+// --- TheIntroDB API v4 response models ---
+
+@Serializable
+data class TheIntroDbMediaResponse(
+    @SerialName("tvdb_id") val tvdbId: Int? = null,
+    @SerialName("tmdb_id") val tmdbId: Int? = null,
+    @SerialName("imdb_id") val imdbId: String? = null,
+    @SerialName("type") val type: String? = null,
+    @SerialName("season") val season: Int? = null,
+    @SerialName("episode") val episode: Int? = null,
+    @SerialName("intro") val intro: List<TheIntroDbSegment>? = null,
+    @SerialName("recap") val recap: List<TheIntroDbSegment>? = null,
+    @SerialName("credits") val credits: List<TheIntroDbSegment>? = null,
+    @SerialName("preview") val preview: List<TheIntroDbSegment>? = null,
+)
+
+@Serializable
+data class TheIntroDbSegment(
+    @SerialName("start_ms") val startMs: Long? = null,
+    @SerialName("end_ms") val endMs: Long? = null,
+)
+
+internal fun TheIntroDbMediaResponse.toSkipIntervals(isMovie: Boolean = false): List<SkipInterval> {
+    val result = mutableListOf<SkipInterval>()
+    fun addFirstValid(segments: List<TheIntroDbSegment>?, type: String, allowOpenEnd: Boolean) {
+        val seg = segments.orEmpty().firstNotNullOfOrNull { item ->
+            val start = (item.startMs ?: 0L).coerceAtLeast(0L) / 1000.0
+            val end = when {
+                item.endMs != null -> item.endMs / 1000.0
+                allowOpenEnd -> Double.MAX_VALUE
+                else -> return@firstNotNullOfOrNull null
+            }
+            if (!start.isFinite() || (!end.isFinite() && end != Double.MAX_VALUE) || end <= start) {
+                return@firstNotNullOfOrNull null
+            }
+            SkipInterval(startTime = start, endTime = end, type = type, provider = "theintrodb")
+        }
+        if (seg != null) result.add(seg)
+    }
+    if (isMovie) {
+        addFirstValid(intro, "intro", allowOpenEnd = false)
+        addFirstValid(credits, "movie-credits", allowOpenEnd = true)
+    } else {
+        addFirstValid(intro, "intro", allowOpenEnd = false)
+        addFirstValid(recap, "recap", allowOpenEnd = false)
+        addFirstValid(credits, "outro", allowOpenEnd = true)
+    }
+    return result
+}
+
 @Serializable
 data class SubmitIntroRequest(
     @SerialName("imdb_id") val imdbId: String,

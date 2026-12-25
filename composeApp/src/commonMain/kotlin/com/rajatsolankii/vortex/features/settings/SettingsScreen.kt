@@ -16,6 +16,8 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.statusBars
 import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.verticalScroll
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.LazyListState
 import androidx.compose.foundation.lazy.rememberLazyListState
@@ -581,6 +583,7 @@ private fun MobileSettingsScreen(
                             onPageClick = { openSearchTarget(SettingsSearchTarget.Page(it)) },
                             onSwitchProfileClick = onSwitchProfile,
                             onWatchPartyClick = watchPartyRowClick,
+                            onCollectionsClick = onCollectionsClick,
                         )
                     }
                 }
@@ -786,7 +789,6 @@ private fun TabletSettingsScreen(
     var selectedCategory by rememberSaveable { mutableStateOf(SettingsCategory.Look.name) }
     val activeCategory = settingsCategoryForName(selectedCategory)
     val statusBarPadding = WindowInsets.statusBars.asPaddingValues().calculateTopPadding()
-    val topOffset = max(statusBarPadding + 24.dp, 48.dp) + 64.dp
 
     LaunchedEffect(page) {
         if (page.opensInlineOnTablet) {
@@ -801,25 +803,33 @@ private fun TabletSettingsScreen(
 
     val saveableStateHolder = rememberSaveableStateHolder()
 
-    Row(modifier = Modifier.fillMaxSize()) {
+    BoxWithConstraints(modifier = Modifier.fillMaxSize()) {
+        val isCompactLandscape = maxHeight < 600.dp
+        val topOffset = if (isCompactLandscape) statusBarPadding + 12.dp else max(statusBarPadding + 24.dp, 48.dp) + 64.dp
+        val sidebarWidth = if (isCompactLandscape) 216.dp else 280.dp
+        val detailHorizontalPadding = if (isCompactLandscape) 24.dp else 40.dp
+        val bottomOverlayPadding = LocalNuvioBottomNavigationOverlayPadding.current
+
+        Row(modifier = Modifier.fillMaxSize()) {
         Surface(
             modifier = Modifier
-                .width(280.dp)
+                .width(sidebarWidth)
                 .fillMaxSize(),
             color = MaterialTheme.colorScheme.surface,
         ) {
             Column(
                 modifier = Modifier
                     .fillMaxSize()
-                    .padding(top = topOffset),
+                    .verticalScroll(rememberScrollState())
+                    .padding(top = topOffset, bottom = 16.dp + bottomOverlayPadding),
             ) {
                 Text(
                     text = stringResource(Res.string.compose_settings_page_root),
                     modifier = Modifier
                         .fillMaxWidth()
-                        .padding(horizontal = 24.dp)
-                        .padding(bottom = 20.dp),
-                    style = MaterialTheme.typography.displayLarge,
+                        .padding(horizontal = if (isCompactLandscape) 18.dp else 24.dp)
+                        .padding(bottom = if (isCompactLandscape) 10.dp else 20.dp),
+                    style = if (isCompactLandscape) MaterialTheme.typography.headlineSmall else MaterialTheme.typography.displayLarge,
                     color = MaterialTheme.colorScheme.onSurface,
                     fontWeight = FontWeight.Bold,
                 )
@@ -865,7 +875,6 @@ private fun TabletSettingsScreen(
             ScreenActivityEffect(listState) { screenActive ->
                 if (!screenActive) listState.stopScroll()
             }
-            val bottomOverlayPadding = LocalNuvioBottomNavigationOverlayPadding.current
             val rootSearchRevealConnection = rememberSettingsRootSearchRevealConnection(
                 page = page,
                 listState = listState,
@@ -897,9 +906,9 @@ private fun TabletSettingsScreen(
                     .fillMaxSize()
                     .nestedScroll(rootSearchRevealConnection),
                 contentPadding = PaddingValues(
-                    start = 40.dp,
+                    start = detailHorizontalPadding,
                     top = topOffset,
-                    end = 40.dp,
+                    end = detailHorizontalPadding,
                     bottom = 40.dp + bottomOverlayPadding,
                 ),
                 verticalArrangement = Arrangement.spacedBy(18.dp),
@@ -950,6 +959,7 @@ private fun TabletSettingsScreen(
                                 onPageClick = ::openInlinePage,
                                 onSwitchProfileClick = onSwitchProfile,
                                 onWatchPartyClick = watchPartyRowClick,
+                                onCollectionsClick = onCollectionsClick,
                                 category = activeCategory,
                             )
                         }
@@ -1072,6 +1082,7 @@ private fun TabletSettingsScreen(
                     )
                 }
             }
+        }
         }
     }
 }
