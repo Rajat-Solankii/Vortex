@@ -35,11 +35,8 @@ import com.rajatsolankii.vortex.features.collection.Collection
 import com.rajatsolankii.vortex.features.collection.CollectionFolder
 import com.rajatsolankii.vortex.features.home.PosterShape
 import com.rajatsolankii.vortex.features.xperience.DynamicPosterWallCover
-import com.rajatsolankii.vortex.features.xperience.XperienceSettings
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.produceState
-import androidx.compose.runtime.remember
-import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.rajatsolankii.vortex.features.addons.AddonRepository
 import com.rajatsolankii.vortex.features.catalog.fetchCatalogPage
 import com.rajatsolankii.vortex.features.collection.findCollectionCatalog
@@ -163,10 +160,7 @@ private fun CollectionFolderCard(
     ) {
         val shapeCorner = RoundedCornerShape(posterCardStyle.cornerRadiusDp.dp)
         val imageUrl = collectionFolderCardImageUrl(folder)
-        val xperienceState by remember {
-            XperienceSettings.ensureLoaded()
-            XperienceSettings.state
-        }.collectAsStateWithLifecycle()
+        val xperienceState = rememberActiveXperienceSettings()
         val dynamicPosters by produceState(
             initialValue = emptyList<String>(),
             key1 = folder.id,

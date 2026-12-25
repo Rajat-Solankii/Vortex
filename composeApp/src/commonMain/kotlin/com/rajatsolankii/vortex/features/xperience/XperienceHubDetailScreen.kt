@@ -52,7 +52,9 @@ import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.State
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -72,6 +74,12 @@ import coil3.compose.AsyncImage
 import com.rajatsolankii.vortex.core.ui.PlatformBackHandler
 import com.rajatsolankii.vortex.core.ui.nuvio
 import com.rajatsolankii.vortex.features.home.MetaPreview
+import com.rajatsolankii.vortex.features.home.components.ArtworkEffectClock
+import com.rajatsolankii.vortex.features.home.components.LocalXperienceSettings
+import com.rajatsolankii.vortex.features.home.components.artworkDiagonalShine
+import com.rajatsolankii.vortex.features.home.components.artworkDriftLayer
+import com.rajatsolankii.vortex.features.home.components.artworkPulseBorder
+import com.rajatsolankii.vortex.features.home.components.officialLogoUrlFor
 import com.rajatsolankii.vortex.features.tmdb.TmdbSettingsRepository
 import com.rajatsolankii.vortex.features.watched.WatchedRepository
 import com.rajatsolankii.vortex.features.watching.application.WatchingState
@@ -102,7 +110,8 @@ fun XperienceHubDetailScreen(
     var loading by remember(hubId) { mutableStateOf(true) }
     val listState = rememberLazyListState()
 
-    val shimmerPhase = if (animationsEnabled) {
+    // Only run shimmer animation while loading skeleton is actually visible (never while viewing loaded content).
+    val shimmerPhase = if (animationsEnabled && loading && detail == null) {
         val transition = rememberInfiniteTransition(label = "hub_detail_shimmer")
         transition.animateFloat(
             initialValue = 0f,
@@ -125,6 +134,10 @@ fun XperienceHubDetailScreen(
         loading = false
     }
 
+    CompositionLocalProvider(LocalXperienceSettings provides xperienceSettings) {
+    val cardClockState = ArtworkEffectClock.subscribeState(
+        enabled = animationsEnabled && xperienceSettings.artworkEffect != XperienceArtworkEffect.STATIC,
+    )
     Box(modifier = modifier.fillMaxSize().background(colors.background)) {
         val loaded = detail
         if (loading && loaded == null) {
@@ -164,11 +177,6 @@ fun XperienceHubDetailScreen(
                 contentPadding = PaddingValues(bottom = 36.dp),
             ) {
                 item(key = "hub_hero") {
-                    val scrollOffsetPx = if (animationsEnabled && listState.firstVisibleItemIndex == 0) {
-                        listState.firstVisibleItemScrollOffset.toFloat()
-                    } else {
-                        0f
-                    }
                     Box(
                         modifier = Modifier
                             .fillMaxWidth()
@@ -181,7 +189,7 @@ fun XperienceHubDetailScreen(
                         if (!loaded.backdropUrl.isNullOrBlank()) {
                             if (!heroLoaded) {
                                 XperienceShimmerBox(
-                                    phase = shimmerPhase,
+                                    phase = 0.5f,
                                     accent = accent,
                                     modifier = Modifier.fillMaxSize(),
                                 )
@@ -194,10 +202,16 @@ fun XperienceHubDetailScreen(
                                 modifier = Modifier
                                     .fillMaxSize()
                                     .graphicsLayer {
+                                        val offsetPx = if (animationsEnabled && listState.firstVisibleItemIndex == 0) {
+                                            listState.firstVisibleItemScrollOffset.toFloat()
+                                        } else {
+                                            0f
+                                        }
                                         alpha = heroAlpha
-                                        translationY = scrollOffsetPx * 0.42f
-                                        scaleX = 1f + (scrollOffsetPx / 2400f).coerceIn(0f, 0.14f)
-                                        scaleY = 1f + (scrollOffsetPx / 2400f).coerceIn(0f, 0.14f)
+                                        translationY = offsetPx * 0.42f
+                                        val s = 1f + (offsetPx / 2400f).coerceIn(0f, 0.14f)
+                                        scaleX = s
+                                        scaleY = s
                                     },
                             )
                         }
@@ -218,7 +232,12 @@ fun XperienceHubDetailScreen(
                                 .fillMaxWidth()
                                 .padding(horizontal = 18.dp, vertical = 14.dp)
                                 .graphicsLayer {
-                                    translationY = scrollOffsetPx * 0.16f
+                                    val offsetPx = if (animationsEnabled && listState.firstVisibleItemIndex == 0) {
+                                        listState.firstVisibleItemScrollOffset.toFloat()
+                                    } else {
+                                        0f
+                                    }
+                                    translationY = offsetPx * 0.16f
                                 },
                         ) {
                             Text(
@@ -316,7 +335,11 @@ fun XperienceHubDetailScreen(
                                     contentPadding = PaddingValues(horizontal = 18.dp),
                                     horizontalArrangement = Arrangement.spacedBy(12.dp),
                                 ) {
-                                    itemsIndexed(row.items, key = { idx, item -> "${item.type}:${item.id}#$idx" }) { idx, item ->
+                                    itemsIndexed(
+                                        row.items,
+                                        key = { idx, item -> "${item.type}:${item.id}#$idx" },
+                                        contentType = { _, _ -> "hub_landscape_card" },
+                                    ) { idx, item ->
                                         val isWatched = WatchingState.isPosterWatched(
                                             watchedKeys = watchedUiState.watchedKeys,
                                             item = item,
@@ -326,7 +349,8 @@ fun XperienceHubDetailScreen(
                                             item = item,
                                             rank = if (row.showRankNumbers) idx + 1 else null,
                                             isWatched = isWatched,
-                                            shimmerPhase = shimmerPhase,
+                                            xperienceState = xperienceSettings,
+                                            clockState = cardClockState,
                                             animationsEnabled = animationsEnabled,
                                             onClick = { onItemClick(item) },
                                         )
@@ -357,6 +381,7 @@ fun XperienceHubDetailScreen(
                 )
             }
         }
+    }
     }
 }
 
@@ -461,7 +486,8 @@ private fun HubLandscapeCard(
     item: MetaPreview,
     rank: Int?,
     isWatched: Boolean,
-    shimmerPhase: Float,
+    xperienceState: XperienceSettingsState,
+    clockState: State<Long>,
     animationsEnabled: Boolean,
     onClick: () -> Unit,
 ) {
@@ -479,21 +505,13 @@ private fun HubLandscapeCard(
         ),
         label = "hub_item_press",
     )
-    val xperienceState by remember {
-        XperienceSettings.ensureLoaded()
-        XperienceSettings.state
-    }.collectAsStateWithLifecycle()
-    val cardMotion = com.rajatsolankii.vortex.features.home.components.rememberArtworkMotion(
-        seedKey = "hub_item_${item.id}",
-        enabled = animationsEnabled,
-        state = xperienceState,
-    )
     var imageLoaded by remember(artworkUrl) { mutableStateOf(false) }
     val imageAlpha by animateFloatAsState(
         targetValue = if (imageLoaded || artworkUrl.isNullOrBlank()) 1f else 0f,
         animationSpec = tween(durationMillis = 360, easing = FastOutSlowInEasing),
         label = "hub_item_fade",
     )
+    val cardShape = remember { RoundedCornerShape(14.dp) }
 
     Column(
         modifier = Modifier
@@ -502,7 +520,7 @@ private fun HubLandscapeCard(
                 scaleX = scale
                 scaleY = scale
             }
-            .clip(RoundedCornerShape(14.dp))
+            .clip(cardShape)
             .clickable(
                 interactionSource = interactionSource,
                 indication = null,
@@ -513,19 +531,21 @@ private fun HubLandscapeCard(
             modifier = Modifier
                 .fillMaxWidth()
                 .aspectRatio(16f / 9f)
-                .clip(RoundedCornerShape(14.dp))
+                .clip(cardShape)
                 .background(colors.surfaceCard)
-                .then(
-                    if (cardMotion.glowAlpha > 0f) {
-                        Modifier.border(1.5.dp, colors.accent.copy(alpha = cardMotion.glowAlpha), RoundedCornerShape(14.dp))
-                    } else {
-                        Modifier
-                    },
+                .artworkPulseBorder(
+                    enabled = animationsEnabled,
+                    state = xperienceState,
+                    clockState = clockState,
+                    color = colors.accent,
+                    cornerRadius = 14.dp,
+                )
+                .artworkDiagonalShine(
+                    enabled = animationsEnabled,
+                    state = xperienceState,
+                    clockState = clockState,
                 ),
         ) {
-            if (!imageLoaded) {
-                XperienceShimmerBox(phase = shimmerPhase, modifier = Modifier.fillMaxSize())
-            }
             AsyncImage(
                 model = artworkUrl,
                 contentDescription = item.name,
@@ -533,17 +553,12 @@ private fun HubLandscapeCard(
                 onSuccess = { imageLoaded = true },
                 modifier = Modifier
                     .fillMaxSize()
-                    .graphicsLayer {
-                        alpha = imageAlpha
-                        scaleX = cardMotion.scale
-                        scaleY = cardMotion.scale
-                        translationX = cardMotion.translationX
-                    },
-            )
-            com.rajatsolankii.vortex.features.home.components.ArtworkDiagonalShineOverlay(
-                progress = cardMotion.shineProgress,
-                maxAlpha = cardMotion.shineAlpha,
-                modifier = Modifier.fillMaxSize(),
+                    .artworkDriftLayer(
+                        enabled = animationsEnabled,
+                        state = xperienceState,
+                        clockState = clockState,
+                        imageAlpha = { imageAlpha },
+                    ),
             )
             Box(
                 modifier = Modifier
@@ -555,10 +570,8 @@ private fun HubLandscapeCard(
                         ),
                     ),
             )
-            // Official transparent title logo overlaid on the widescreen artwork (matches Friends reference)
-            val logoUrl = item.logo?.takeIf(String::isNotBlank)
-                ?: item.id.takeIf { it.startsWith("tt", ignoreCase = true) }
-                    ?.let { "https://images.metahub.space/logo/medium/$it/img" }
+            // Official transparent title logo overlaid on the widescreen artwork
+            val logoUrl = remember(item.id, item.logo) { officialLogoUrlFor(item.id, item.logo) }
             var logoLoaded by remember(logoUrl) { mutableStateOf(false) }
             var logoFailed by remember(logoUrl) { mutableStateOf(false) }
             if (!logoUrl.isNullOrBlank() && !logoFailed) {

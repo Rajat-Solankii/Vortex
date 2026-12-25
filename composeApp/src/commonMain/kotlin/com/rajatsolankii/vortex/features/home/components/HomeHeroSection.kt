@@ -1,6 +1,5 @@
 package com.rajatsolankii.vortex.features.home.components
 
-import androidx.compose.animation.animateContentSize
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.MutatePriority
@@ -431,12 +430,10 @@ private fun HeroContentBlock(
     var logoLoadError by remember(item.type, item.id, item.logo) {
         mutableStateOf(false)
     }
-    val logoUrl = officialLogoUrlFor(item.id, item.logo)
+    val logoUrl = remember(item.id, item.logo) { officialLogoUrlFor(item.id, item.logo) }
 
     Column(
-        modifier = Modifier
-            .fillMaxWidth()
-            .animateContentSize(),
+        modifier = Modifier.fillMaxWidth(),
         horizontalAlignment = if (layout.isTablet) Alignment.Start else Alignment.CenterHorizontally,
     ) {
         if (logoUrl != null && !logoLoadError) {

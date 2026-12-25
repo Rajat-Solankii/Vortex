@@ -188,6 +188,8 @@ object XperienceSettings {
  * All rules are controlled individually by [XperienceSettingsState].
  */
 object XperienceFilterEngine {
+    private val YEAR_REGEX = Regex("""\b(19\d{2}|20\d{2})\b""")
+
     private val REGION_TOKENS: Map<String, Set<String>> = mapOf(
         "korean" to setOf("ko", "kor", "korean", "korea", "south korea"),
         "hindi" to setOf("hi", "hin", "hindi", "india"),
@@ -245,7 +247,7 @@ object XperienceFilterEngine {
             if (parsed != null) return parsed > today
         }
         val year = item.releaseInfo?.let { info ->
-            Regex("""\b(19\d{2}|20\d{2})\b""").find(info)?.groupValues?.get(1)?.toIntOrNull()
+            YEAR_REGEX.find(info)?.groupValues?.get(1)?.toIntOrNull()
         }
         if (year != null && year > today.year) return true
         val status = item.status?.lowercase().orEmpty()

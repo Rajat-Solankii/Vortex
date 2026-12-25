@@ -28,6 +28,7 @@ import androidx.compose.foundation.lazy.LazyListScope
 import androidx.compose.foundation.lazy.LazyListState
 import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.remember
@@ -976,8 +977,10 @@ fun HomeScreen(
     val isResolvingHeroSources = addonManifestsLoading || homeUiState.isLoading
     var firstCatalogReported by remember { mutableStateOf(false) }
 
-    LaunchedEffect(homeUiState.sections.firstOrNull()?.key, onFirstCatalogRendered) {
-        if (firstCatalogReported || homeUiState.sections.isEmpty()) return@LaunchedEffect
+    LaunchedEffect(homeUiState.sections.firstOrNull()?.key, homeUiState.heroItems.isNotEmpty(), onFirstCatalogRendered) {
+        if (firstCatalogReported || (homeUiState.sections.isEmpty() && homeUiState.heroItems.isEmpty())) {
+            return@LaunchedEffect
+        }
         firstCatalogReported = true
         onFirstCatalogRendered?.invoke()
     }
@@ -1136,7 +1139,7 @@ fun HomeScreen(
         showHeroSlot = showHeroSlot,
     )
     val showHeroSkeleton = showHeroSlot &&
-        homeUiState.heroItems.isEmpty() &&
+        modeHeroItems.isEmpty() &&
         isResolvingHeroSources
     val isInitialHomeContentLoading = shouldShowInitialHomeLoading(
         hasRenderableHomeRows = hasRenderableHomeRows,
@@ -1144,6 +1147,49 @@ fun HomeScreen(
         homeCatalogLoading = homeUiState.isLoading,
     )
 
+    val filteredSectionsMap = remember(
+        sectionsMap,
+        xperienceSettings,
+        watchedUiState.watchedKeys,
+        fullyWatchedSeriesKeys,
+        homeMode,
+    ) {
+        sectionsMap.mapValues { (_, section) ->
+            val filteredItems = com.rajatsolankii.vortex.features.xperience.XperienceFilterEngine.applyFilters(
+                items = section.items,
+                settings = xperienceSettings,
+                watchedKeys = watchedUiState.watchedKeys,
+                fullyWatchedSeriesKeys = fullyWatchedSeriesKeys,
+                rowKey = "${homeMode.key}:${section.key}",
+            )
+            section.copy(
+                title = section.modeTitle(),
+                items = filteredItems,
+            )
+        }
+    }
+    val filteredRecommendationShelves = remember(
+        recommendationShelves,
+        xperienceSettings,
+        watchedUiState.watchedKeys,
+        fullyWatchedSeriesKeys,
+        homeMode,
+    ) {
+        recommendationShelves.mapNotNull { shelf ->
+            val items = com.rajatsolankii.vortex.features.xperience.XperienceFilterEngine.applyFilters(
+                items = shelf.items,
+                settings = xperienceSettings,
+                watchedKeys = watchedUiState.watchedKeys,
+                fullyWatchedSeriesKeys = fullyWatchedSeriesKeys,
+                rowKey = "rec:${homeMode.key}:${shelf.id}",
+            )
+            if (items.isEmpty()) null else shelf.copy(items = items)
+        }
+    }
+
+    CompositionLocalProvider(
+        com.rajatsolankii.vortex.features.home.components.LocalXperienceSettings provides xperienceSettings,
+    ) {
     BoxWithConstraints(modifier = modifier.fillMaxSize()) {
         val useDeckHero = maxWidth < 600.dp
         val modeSwitcherInset = WindowInsets.statusBars.asPaddingValues().calculateTopPadding() + 64.dp
@@ -1486,60 +1532,41 @@ fun HomeScreen(
                                 }
                             }
                         } else {
-                            val section = sectionsMap[settingsItem.key]
-                            if (section != null && section.items.isNotEmpty()) {
-                                val filteredItems = com.rajatsolankii.vortex.features.xperience.XperienceFilterEngine.applyFilters(
-                                    items = section.items,
-                                    settings = xperienceSettings,
-                                    watchedKeys = watchedUiState.watchedKeys,
-                                    fullyWatchedSeriesKeys = fullyWatchedSeriesKeys,
-                                    rowKey = "${homeMode.key}:${section.key}",
-                                )
-                                val filteredSection = section.copy(items = filteredItems)
-                                if (filteredItems.isNotEmpty()) {
-                                    item(key = keyedSettingsItem.lazyKey, contentType = "catalog") {
-                                        if (
-                                            useDeckHero &&
-                                            HomeShowcaseRow(
-                                                section = filteredSection,
-                                                sectionPadding = homeSectionPadding,
-                                                onPosterClick = onPosterClick,
-                                                onCatalogClick = onCatalogClick,
-                                            )
-                                        ) {
-                                            return@item
-                                        }
-                                        HomeCatalogRowSection(
-                                            section = filteredSection.copy(title = filteredSection.modeTitle()),
-                                            entries = filteredItems.take(HOME_CATALOG_PREVIEW_LIMIT),
-                                            modifier = Modifier.padding(bottom = 12.dp),
+                            val filteredSection = filteredSectionsMap[settingsItem.key]
+                            if (filteredSection != null && filteredSection.items.isNotEmpty()) {
+                                val filteredItems = filteredSection.items
+                                item(key = keyedSettingsItem.lazyKey, contentType = "catalog") {
+                                    if (
+                                        useDeckHero &&
+                                        HomeShowcaseRow(
+                                            section = filteredSection,
                                             sectionPadding = homeSectionPadding,
-                                            onViewAllClick = if (filteredSection.canOpenCatalog(HOME_CATALOG_PREVIEW_LIMIT)) {
-                                                onCatalogClick?.let { { it(filteredSection) } }
-                                            } else {
-                                                null
-                                            },
-                                            watchedKeys = watchedUiState.watchedKeys,
-                                            fullyWatchedSeriesKeys = fullyWatchedSeriesKeys,
                                             onPosterClick = onPosterClick,
-                                            onPosterLongClick = onPosterLongClick,
+                                            onCatalogClick = onCatalogClick,
                                         )
+                                    ) {
+                                        return@item
                                     }
+                                    HomeCatalogRowSection(
+                                        section = filteredSection,
+                                        entries = filteredItems.take(HOME_CATALOG_PREVIEW_LIMIT),
+                                        modifier = Modifier.padding(bottom = 12.dp),
+                                        sectionPadding = homeSectionPadding,
+                                        onViewAllClick = if (filteredSection.canOpenCatalog(HOME_CATALOG_PREVIEW_LIMIT)) {
+                                            onCatalogClick?.let { { it(filteredSection) } }
+                                        } else {
+                                            null
+                                        },
+                                        watchedKeys = watchedUiState.watchedKeys,
+                                        fullyWatchedSeriesKeys = fullyWatchedSeriesKeys,
+                                        onPosterClick = onPosterClick,
+                                        onPosterLongClick = onPosterLongClick,
+                                    )
                                 }
                             }
                         }
                     }
 
-                    val filteredRecommendationShelves = recommendationShelves.mapNotNull { shelf ->
-                        val items = com.rajatsolankii.vortex.features.xperience.XperienceFilterEngine.applyFilters(
-                            items = shelf.items,
-                            settings = xperienceSettings,
-                            watchedKeys = watchedUiState.watchedKeys,
-                            fullyWatchedSeriesKeys = fullyWatchedSeriesKeys,
-                            rowKey = "rec:${homeMode.key}:${shelf.id}",
-                        )
-                        if (items.isEmpty()) null else shelf.copy(items = items)
-                    }
                     homeMultiRecommendationItems(
                         mode = homeMode,
                         shelves = filteredRecommendationShelves,
@@ -1611,6 +1638,7 @@ fun HomeScreen(
                 .statusBarsPadding()
                 .padding(top = 10.dp),
         )
+    }
     }
 }
 

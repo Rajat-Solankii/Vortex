@@ -4,8 +4,8 @@ import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.update
 
 /**
- * The Vortex embed servers. Each one renders a full web player for a TMDB id, so
- * Vortex streams are played in [VortexEmbedPlayer] rather than the native video player.
+ * The Vortex embed servers. Each one renders a full web player for a TMDB id; direct streams are
+ * extracted into the native player and [VortexEmbedWebView] acts as the backup web player.
  */
 enum class VortexServer(
     val displayName: String,
@@ -114,31 +114,12 @@ object VortexServers {
         VortexServer.SERVER1,
     )
 
-    // Series id -> server that last played an episode, so the next episode tries it first.
-    private val stickyServerBySeries = MutableStateFlow<Map<Int, VortexServer>>(emptyMap())
-
-    /** Server that last worked for this series (null for movies or when nothing played yet). */
-    fun stickyServerFor(target: VortexEmbedTarget?): VortexServer? =
-        target?.takeIf { it.isSeries }?.let { stickyServerBySeries.value[it.tmdbId] }
-
-    /** Remembers [server] as the one to continue this series with. */
-    fun rememberSticky(target: VortexEmbedTarget, server: VortexServer) {
-        if (!target.isSeries || server !in priorityOrder) return
-        stickyServerBySeries.update { it + (target.tmdbId to server) }
-    }
-
-    /** Servers tried first and given a head start over the rest. */
-    private val topTierServers: Set<VortexServer> = setOf(VortexServer.SERVER1, VortexServer.SERVER2)
-
     /** Server the viewer chose by hand in this session; automatic fallbacks never change it. */
     var userPickedServer: VortexServer? = null
 
     /** Server the player opens first: the viewer's own pick, otherwise the one that has been fastest. */
     val preferredServer: VortexServer
         get() = userPickedServer ?: VortexMediaExtractor.fastestOf(priorityOrder)
-
-    /** Servers that get the head start: Servers 1 and 2, plus the viewer's own pick. */
-    fun topTier(preferred: VortexServer = preferredServer): Set<VortexServer> = topTierServers + preferred
 
     /** [sources] sorted by [priorityOrder], with [preferred] first. */
     fun inPriorityOrder(

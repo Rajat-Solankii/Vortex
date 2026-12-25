@@ -1,13 +1,8 @@
 package com.rajatsolankii.vortex.features.xperience
 
 import androidx.compose.animation.core.FastOutSlowInEasing
-import androidx.compose.animation.core.LinearEasing
-import androidx.compose.animation.core.RepeatMode
 import androidx.compose.animation.core.Spring
-import androidx.compose.animation.core.animateFloat
 import androidx.compose.animation.core.animateFloatAsState
-import androidx.compose.animation.core.infiniteRepeatable
-import androidx.compose.animation.core.rememberInfiniteTransition
 import androidx.compose.animation.core.spring
 import androidx.compose.animation.core.tween
 import androidx.compose.foundation.background
@@ -30,6 +25,7 @@ import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.lazy.LazyListState
 import androidx.compose.foundation.lazy.LazyRow
 import androidx.compose.foundation.lazy.grid.GridCells
 import androidx.compose.foundation.lazy.grid.LazyVerticalGrid
@@ -49,6 +45,7 @@ import androidx.compose.material3.ModalBottomSheet
 import androidx.compose.material3.Text
 import androidx.compose.material3.rememberModalBottomSheetState
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.State
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -56,9 +53,12 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.draw.drawWithContent
+import androidx.compose.ui.geometry.CornerRadius
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.text.font.FontWeight
@@ -69,6 +69,7 @@ import androidx.compose.ui.unit.sp
 import coil3.compose.AsyncImage
 import com.rajatsolankii.vortex.core.ui.LocalScreenActive
 import com.rajatsolankii.vortex.core.ui.nuvio
+import com.rajatsolankii.vortex.features.home.components.ArtworkEffectClock
 import com.rajatsolankii.vortex.features.home.components.CollectionCardRemoteImage
 import kotlin.math.PI
 import kotlin.math.sin
@@ -89,21 +90,12 @@ fun XperienceHubRowSection(
     val colors = MaterialTheme.nuvio.colors
     val rowState = rememberLazyListState()
     var showAllSheet by remember(title) { mutableStateOf(false) }
-
-    val clock = if (animationsEnabled) {
-        val transition = rememberInfiniteTransition(label = "xperience_hub_clock_$title")
-        transition.animateFloat(
-            initialValue = 0f,
-            targetValue = 1f,
-            animationSpec = infiniteRepeatable(
-                animation = tween(durationMillis = 12_000, easing = LinearEasing),
-                repeatMode = RepeatMode.Restart,
-            ),
-            label = "xperience_hub_phase",
-        ).value
-    } else {
-        0f
+    val hasNonGifAnimatedCards = remember(cards, animationsEnabled) {
+        animationsEnabled && cards.any { it.gifUrl.isNullOrBlank() && it.logoUrl.isNullOrBlank() }
     }
+    // Single shared vsync clock read ONLY in graphicsLayer/drawWithContent (zero recompositions/sec).
+    val clockState = ArtworkEffectClock.subscribeState(enabled = hasNonGifAnimatedCards)
+    val screenActive = LocalScreenActive.current
 
     Column(modifier = modifier.fillMaxWidth().padding(bottom = 18.dp)) {
         Row(
@@ -160,25 +152,18 @@ fun XperienceHubRowSection(
             contentPadding = PaddingValues(horizontal = sectionPadding),
             horizontalArrangement = Arrangement.spacedBy(12.dp),
         ) {
-            itemsIndexed(cards, key = { _, card -> card.id }) { idx, card ->
-                val scrollParallax = if (animationsEnabled) {
-                    val info = rowState.layoutInfo.visibleItemsInfo.firstOrNull { it.index == idx }
-                    if (info != null) {
-                        val center = rowState.layoutInfo.viewportEndOffset / 2f
-                        val itemCenter = info.offset + info.size / 2f
-                        ((itemCenter - center) / center.coerceAtLeast(1f)).coerceIn(-1f, 1f)
-                    } else {
-                        0f
-                    }
-                } else {
-                    0f
-                }
+            itemsIndexed(
+                cards,
+                key = { _, card -> card.id },
+                contentType = { _, _ -> "xperience_hub_card" },
+            ) { idx, card ->
                 XperienceHubTileCard(
                     card = card,
                     index = idx,
-                    phase = clock,
-                    scrollParallax = scrollParallax,
+                    clockState = clockState,
+                    rowState = rowState,
                     animationsEnabled = animationsEnabled,
+                    animateGif = screenActive && !showAllSheet,
                     onClick = { onHubClick(card) },
                 )
             }
@@ -224,13 +209,18 @@ fun XperienceHubRowSection(
                     verticalArrangement = Arrangement.spacedBy(12.dp),
                     modifier = Modifier.fillMaxWidth().heightIn(max = 560.dp),
                 ) {
-                    gridItemsIndexed(cards, key = { _, card -> "sheet_${card.id}" }) { idx, card ->
+                    gridItemsIndexed(
+                        cards,
+                        key = { _, card -> "sheet_${card.id}" },
+                        contentType = { _, _ -> "xperience_hub_card" },
+                    ) { idx, card ->
                         XperienceHubTileCard(
                             card = card,
                             index = idx,
-                            phase = clock,
-                            scrollParallax = 0f,
+                            clockState = clockState,
+                            rowState = null,
                             animationsEnabled = animationsEnabled,
+                            animateGif = screenActive,
                             modifier = Modifier.fillMaxWidth(),
                             onClick = {
                                 showAllSheet = false
@@ -248,13 +238,18 @@ fun XperienceHubRowSection(
 private fun XperienceHubTileCard(
     card: XperienceHubCard,
     index: Int,
-    phase: Float,
-    scrollParallax: Float,
+    clockState: State<Long>,
+    rowState: LazyListState?,
     animationsEnabled: Boolean,
+    animateGif: Boolean,
     onClick: () -> Unit,
     modifier: Modifier = Modifier.width(220.dp),
 ) {
-    val accent = Color(card.accentHex)
+    val accent = remember(card.accentHex) { Color(card.accentHex) }
+    val shape = remember { RoundedCornerShape(16.dp) }
+    val cardBg = remember(accent) {
+        Brush.linearGradient(colors = listOf(accent.copy(alpha = 0.85f), Color(0xFF0E1015)))
+    }
     val interactionSource = remember { MutableInteractionSource() }
     val pressed by interactionSource.collectIsPressedAsState()
     val pressScale by animateFloatAsState(
@@ -271,14 +266,8 @@ private fun XperienceHubTileCard(
         animationSpec = tween(durationMillis = 420, easing = FastOutSlowInEasing),
         label = "hub_image_alpha",
     )
-
-    // Staggered smooth Ken Burns drift per card (zero jank, GPU graphicsLayer only).
-    val angle = (phase * 2f * PI.toFloat()) + (index * 1.17f)
-    val wave = sin(angle)
-    val driftScale = if (animationsEnabled) 1.07f + 0.045f * wave else 1f
-    val driftShiftX = if (animationsEnabled) (-10f * wave) + (-14f * scrollParallax) else 0f
-    val sheenProgress = ((phase * 1.5f + index * 0.27f) % 1f)
-    val borderGlowAlpha = if (animationsEnabled) 0.16f + 0.14f * ((wave + 1f) / 2f) else 0.12f
+    val phaseOffset = index * 1.17f
+    val borderBaseColor = remember(accent) { accent.compositeOverWhite(0.18f) }
 
     Box(
         modifier = modifier
@@ -287,16 +276,24 @@ private fun XperienceHubTileCard(
                 scaleX = pressScale
                 scaleY = pressScale
             }
-            .clip(RoundedCornerShape(16.dp))
-            .background(
-                Brush.linearGradient(
-                    colors = listOf(
-                        accent.copy(alpha = 0.85f),
-                        Color(0xFF0E1015),
-                    ),
-                ),
-            )
-            .border(1.dp, accent.copy(alpha = borderGlowAlpha).compositeOverWhite(0.18f), RoundedCornerShape(16.dp))
+            .clip(shape)
+            .background(cardBg)
+            .drawWithContent {
+                drawContent()
+                val glowAlpha = if (animationsEnabled) {
+                    val phase = (clockState.value % 12_000L).toFloat() / 12_000f
+                    val wave = sin(phase * 2f * PI.toFloat() + phaseOffset)
+                    0.16f + 0.14f * ((wave + 1f) / 2f)
+                } else {
+                    0.12f
+                }
+                val r = 16.dp.toPx()
+                drawRoundRect(
+                    color = borderBaseColor.copy(alpha = glowAlpha),
+                    cornerRadius = CornerRadius(r, r),
+                    style = Stroke(width = 1.dp.toPx()),
+                )
+            }
             .clickable(
                 interactionSource = interactionSource,
                 indication = null,
@@ -304,6 +301,29 @@ private fun XperienceHubTileCard(
             ),
     ) {
         val playOfficialGif = animationsEnabled && !card.gifUrl.isNullOrBlank()
+        val driftModifier = Modifier.graphicsLayer {
+            alpha = imageAlpha
+            if (animationsEnabled) {
+                val phase = (clockState.value % 12_000L).toFloat() / 12_000f
+                val wave = sin(phase * 2f * PI.toFloat() + phaseOffset)
+                val scrollParallax = if (rowState != null) {
+                    val info = rowState.layoutInfo.visibleItemsInfo.firstOrNull { it.index == index }
+                    if (info != null) {
+                        val center = rowState.layoutInfo.viewportEndOffset / 2f
+                        val itemCenter = info.offset + info.size / 2f
+                        ((itemCenter - center) / center.coerceAtLeast(1f)).coerceIn(-1f, 1f)
+                    } else {
+                        0f
+                    }
+                } else {
+                    0f
+                }
+                val s = 1.07f + 0.045f * wave
+                scaleX = s
+                scaleY = s
+                translationX = (-10f * wave) + (-14f * scrollParallax)
+            }
+        }
         when {
             playOfficialGif -> {
                 CollectionCardRemoteImage(
@@ -311,21 +331,17 @@ private fun XperienceHubTileCard(
                     contentDescription = card.title,
                     modifier = Modifier.fillMaxSize(),
                     contentScale = ContentScale.Crop,
-                    animateIfPossible = LocalScreenActive.current,
+                    animateIfPossible = animateGif,
                 )
             }
             !card.logoUrl.isNullOrBlank() -> {
+                val radialBg = remember(accent) {
+                    Brush.radialGradient(colors = listOf(accent.copy(alpha = 0.55f), Color(0xFF0E1015)))
+                }
                 Box(
                     modifier = Modifier
                         .fillMaxSize()
-                        .background(
-                            Brush.radialGradient(
-                                colors = listOf(
-                                    accent.copy(alpha = 0.55f),
-                                    Color(0xFF0E1015),
-                                ),
-                            ),
-                        ),
+                        .background(radialBg),
                     contentAlignment = Alignment.TopCenter,
                 ) {
                     AsyncImage(
@@ -342,7 +358,7 @@ private fun XperienceHubTileCard(
             !card.backdropUrl.isNullOrBlank() -> {
                 if (!imageLoaded) {
                     XperienceShimmerBox(
-                        phase = if (animationsEnabled) sheenProgress else 0.5f,
+                        phase = 0.5f,
                         accent = accent,
                         modifier = Modifier.fillMaxSize(),
                     )
@@ -354,12 +370,7 @@ private fun XperienceHubTileCard(
                     onSuccess = { imageLoaded = true },
                     modifier = Modifier
                         .fillMaxSize()
-                        .graphicsLayer {
-                            alpha = imageAlpha
-                            scaleX = driftScale
-                            scaleY = driftScale
-                            translationX = driftShiftX
-                        },
+                        .then(driftModifier),
                 )
             }
             card.posterUrls.isNotEmpty() -> {
@@ -371,9 +382,14 @@ private fun XperienceHubTileCard(
                     modifier = Modifier
                         .fillMaxSize()
                         .graphicsLayer {
-                            scaleX = driftScale
-                            scaleY = driftScale
-                            translationX = driftShiftX
+                            if (animationsEnabled) {
+                                val phase = (clockState.value % 12_000L).toFloat() / 12_000f
+                                val wave = sin(phase * 2f * PI.toFloat() + phaseOffset)
+                                val s = 1.07f + 0.045f * wave
+                                scaleX = s
+                                scaleY = s
+                                translationX = -10f * wave
+                            }
                         },
                 )
             }

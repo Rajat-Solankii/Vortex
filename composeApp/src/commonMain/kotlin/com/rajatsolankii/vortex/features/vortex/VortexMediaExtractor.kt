@@ -60,8 +60,6 @@ object VortexMediaExtractor {
     private const val PROXY_BACKUP_GRACE_MS = 140L
     // Parallel WebView sniffers in the multi-server race (the Android sniffer caps real WebViews).
     private const val PARALLEL_SNIFF_WORKERS = 3
-    // Zero priority grace wait: all available servers race in parallel so the fastest wins.
-    private const val TOP_TIER_GRACE_MS = 0L
     // Cold WebView initialization and heavy JS embeds need more headroom than 5.5s so a healthy
     // server isn't killed before its manifest request fires (losers cancel as soon as a winner returns).
     private const val SNIFFER_TIMEOUT_MS = 10_000L
@@ -382,11 +380,8 @@ object VortexMediaExtractor {
     }
 
     /**
-     * Finds a playable stream for [target], trying servers in [VortexServers.priorityOrder].
-     *
-     * Servers 1 and 2 (plus the viewer's own pick) start right away with HTTP and WebView in
-     * parallel. The other servers only join once those have all failed, or after
-     * [TOP_TIER_GRACE_MS], so a lower-priority server can't win just because it answered first.
+     * Finds a playable stream for [target], racing all available servers in parallel and retrying
+     * individually if renderer contention causes the parallel race to return `null`.
      */
     suspend fun extractBestForTarget(
         target: VortexEmbedTarget,
@@ -512,7 +507,6 @@ object VortexMediaExtractor {
         val (source, extracted, how) = resolvedWinner
         log.i { "Winner ${source.server.displayName} via $how: type=${extracted.streamType}" }
         remember(source.url, extracted)
-        VortexServers.rememberSticky(target, source.server)
         return extracted
     }
 

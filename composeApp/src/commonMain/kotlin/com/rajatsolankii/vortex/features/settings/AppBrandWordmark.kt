@@ -12,7 +12,7 @@ import androidx.compose.runtime.produceState
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.draw.drawBehind
+import androidx.compose.ui.draw.drawWithCache
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
@@ -57,16 +57,16 @@ internal fun AppBrandWordmark(
     }
     var glowSettled by remember { mutableStateOf(false) }
     LaunchedEffect(Unit) { glowSettled = true }
-    val glowStrength by animateFloatAsState(
+    val glowStrength = animateFloatAsState(
         targetValue = if (glowSettled) 1f else 0f,
-        animationSpec = tween(durationMillis = 550, easing = FastOutSlowInEasing),
+        animationSpec = tween(durationMillis = 420, easing = FastOutSlowInEasing),
         label = "vortexWordmarkGlow",
     )
 
     Image(
         painter = painter,
         contentDescription = contentDescription,
-        modifier = modifier.drawBehind {
+        modifier = modifier.drawWithCache {
             val intrinsic = painter.intrinsicSize
             val srcW = if (intrinsic.width.isFinite() && intrinsic.width > 0f) intrinsic.width else 720f
             val srcH = if (intrinsic.height.isFinite() && intrinsic.height > 0f) intrinsic.height else 200f
@@ -80,19 +80,26 @@ internal fun AppBrandWordmark(
                 y = top + drawnH * 0.5f,
             )
             val radius = (drawnH * 0.98f).coerceAtLeast(1f)
-            drawCircle(
-                brush = Brush.radialGradient(
-                    colorStops = arrayOf(
-                        0f to VortexGlowAmber.copy(alpha = 0.17f * glowStrength),
-                        0.45f to VortexGlowViolet.copy(alpha = 0.25f * glowStrength),
-                        1f to Color.Transparent,
-                    ),
-                    center = center,
-                    radius = radius,
+            val glowBrush = Brush.radialGradient(
+                colorStops = arrayOf(
+                    0f to VortexGlowAmber.copy(alpha = 0.17f),
+                    0.45f to VortexGlowViolet.copy(alpha = 0.25f),
+                    1f to Color.Transparent,
                 ),
-                radius = radius,
                 center = center,
+                radius = radius,
             )
+            onDrawBehind {
+                val strength = glowStrength.value
+                if (strength > 0f) {
+                    drawCircle(
+                        brush = glowBrush,
+                        radius = radius,
+                        center = center,
+                        alpha = strength,
+                    )
+                }
+            }
         },
         contentScale = ContentScale.Fit,
     )

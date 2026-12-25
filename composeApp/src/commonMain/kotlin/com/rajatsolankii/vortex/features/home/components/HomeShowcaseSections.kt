@@ -2,13 +2,8 @@ package com.rajatsolankii.vortex.features.home.components
 
 import androidx.compose.animation.animateColorAsState
 import androidx.compose.animation.core.FastOutSlowInEasing
-import androidx.compose.animation.core.LinearEasing
-import androidx.compose.animation.core.RepeatMode
 import androidx.compose.animation.core.Spring
-import androidx.compose.animation.core.animateFloat
 import androidx.compose.animation.core.animateFloatAsState
-import androidx.compose.animation.core.infiniteRepeatable
-import androidx.compose.animation.core.rememberInfiniteTransition
 import androidx.compose.animation.core.spring
 import androidx.compose.animation.core.tween
 import androidx.compose.foundation.background
@@ -63,15 +58,25 @@ import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.DisposableEffect
+import androidx.compose.runtime.MonotonicFrameClock
+import androidx.compose.runtime.State
+import androidx.compose.runtime.compositionLocalOf
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableLongStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
+import androidx.compose.runtime.withFrameNanos
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.draw.drawWithCache
 import androidx.compose.ui.draw.drawWithContent
+import androidx.compose.ui.geometry.CornerRadius
+import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.drawscope.Stroke
@@ -85,15 +90,24 @@ import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import coil3.compose.AsyncImage
+import com.rajatsolankii.vortex.core.ui.LocalScreenActive
 import com.rajatsolankii.vortex.core.ui.nuvio
 import com.rajatsolankii.vortex.features.home.HomeCatalogSection
 import com.rajatsolankii.vortex.features.home.HomeContentMode
 import com.rajatsolankii.vortex.features.home.MetaPreview
 import com.rajatsolankii.vortex.features.home.stableKey
+import com.rajatsolankii.vortex.features.xperience.XperienceArtworkEffect
+import com.rajatsolankii.vortex.features.xperience.XperienceSettings
+import com.rajatsolankii.vortex.features.xperience.XperienceSettingsState
 import com.rajatsolankii.vortex.generated.resources.*
+import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.Job
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 import org.jetbrains.compose.resources.stringResource
+import kotlin.math.PI
+import kotlin.math.abs
+import kotlin.math.sin
 
 // ---- Mode switch --------------------------------------------------------------------------
 
@@ -253,132 +267,189 @@ internal fun OfficialLogoOrTitle(
     }
 }
 
-internal data class ArtworkMotionState(
-    val scale: Float = 1f,
-    val translationX: Float = 0f,
-    val shineProgress: Float = -1f,
-    val glowAlpha: Float = 0f,
-    val shineAlpha: Float = 0f,
-)
+/** Provided once by Home/Hub screens so cards do not each attach a StateFlow collector. */
+internal val LocalXperienceSettings = compositionLocalOf<XperienceSettingsState?> { null }
+
+@Composable
+internal fun rememberActiveXperienceSettings(): XperienceSettingsState {
+    val provided = LocalXperienceSettings.current
+    if (provided != null) return provided
+    val collected by remember {
+        XperienceSettings.ensureLoaded()
+        XperienceSettings.state
+    }.collectAsStateWithLifecycle()
+    return collected
+}
 
 /**
- * Single shared frame clock so every visible artwork card (For You, Continue Watching,
- * Top 10, Featured, Genre tiles, Hub cards) animates in lockstep together instead of
- * drifting out of sync when scrolling new cards into view.
+ * Single shared vsync-aligned frame clock exposing a [State] read strictly inside
+ * `graphicsLayer` / `drawWithContent` so artwork effects run in lockstep at ZERO
+ * Compose recompositions per frame and stop completely when inactive.
  */
-private object ArtworkEffectClock {
-    private val timeMs = androidx.compose.runtime.mutableLongStateOf(0L)
-    private var activeConsumers = 0
-    private var startMark: kotlin.time.TimeSource.Monotonic.ValueTimeMark? = null
-    private var tickerJob: kotlinx.coroutines.Job? = null
-    private val scope = kotlinx.coroutines.CoroutineScope(
-        kotlinx.coroutines.SupervisorJob() + kotlinx.coroutines.Dispatchers.Main.immediate,
-    )
+internal object ArtworkEffectClock {
+    private val zeroState: State<Long> = mutableLongStateOf(0L)
+    private val timeMs = mutableLongStateOf(0L)
+    private val subscribers = LinkedHashMap<Any, CoroutineScope>()
+    private var tickerOwner: Any? = null
+    private var tickerJob: Job? = null
+    private var baseFrameNanos = 0L
 
-    @Composable
-    fun subscribe(enabled: Boolean): Long {
-        if (!enabled) return 0L
-        androidx.compose.runtime.DisposableEffect(Unit) {
-            if (activeConsumers == 0) {
-                val base = startMark ?: kotlin.time.TimeSource.Monotonic.markNow().also { startMark = it }
-                tickerJob = scope.launch {
-                    while (true) {
-                        timeMs.longValue = base.elapsedNow().inWholeMilliseconds
-                        delay(16L)
+    private fun ensureTicker() {
+        if (tickerJob?.isActive == true) return
+        val entry = subscribers.entries.firstOrNull() ?: return
+        val owner = entry.key
+        val ownerScope = entry.value
+        val frameClock = ownerScope.coroutineContext[MonotonicFrameClock]
+        tickerOwner = owner
+        tickerJob = ownerScope.launch {
+            if (frameClock != null) {
+                while (true) {
+                    withFrameNanos { frameNanos ->
+                        if (baseFrameNanos == 0L) baseFrameNanos = frameNanos
+                        timeMs.longValue = ((frameNanos - baseFrameNanos) / 1_000_000L).coerceAtLeast(0L)
                     }
                 }
-            }
-            activeConsumers += 1
-            onDispose {
-                activeConsumers = (activeConsumers - 1).coerceAtLeast(0)
-                if (activeConsumers == 0) {
-                    tickerJob?.cancel()
-                    tickerJob = null
+            } else {
+                // Fallback for environments without a MonotonicFrameClock in the composition scope.
+                while (true) {
+                    delay(16L)
+                    timeMs.longValue += 16L
                 }
             }
         }
-        return timeMs.longValue
+    }
+
+    @Composable
+    fun subscribeState(enabled: Boolean): State<Long> {
+        val screenActive = LocalScreenActive.current
+        if (!enabled || !screenActive) return zeroState
+        val token = remember { Any() }
+        val subscriberScope = rememberCoroutineScope()
+        DisposableEffect(token, subscriberScope) {
+            subscribers[token] = subscriberScope
+            ensureTicker()
+            onDispose {
+                subscribers.remove(token)
+                if (tickerOwner === token) {
+                    tickerJob?.cancel()
+                    tickerJob = null
+                    tickerOwner = null
+                    ensureTicker()
+                }
+            }
+        }
+        return timeMs
+    }
+}
+
+private const val TWO_PI = (PI * 2.0).toFloat()
+
+/**
+ * Applies Ken Burns zoom/pan in the graphicsLayer phase only (zero recompositions per frame).
+ */
+internal fun Modifier.artworkDriftLayer(
+    enabled: Boolean,
+    state: XperienceSettingsState,
+    clockState: State<Long>,
+    imageAlpha: (() -> Float)? = null,
+): Modifier {
+    val wantsDrift = enabled && (
+        state.artworkEffect == XperienceArtworkEffect.KEN_BURNS ||
+            state.artworkEffect == XperienceArtworkEffect.SHIMMER_AND_DRIFT
+        )
+    if (!wantsDrift && imageAlpha == null) return this
+    val driftDur = state.artworkEffectSpeed.driftDurationMs.toLong().coerceAtLeast(1L)
+    return graphicsLayer {
+        if (imageAlpha != null) alpha = imageAlpha()
+        if (wantsDrift) {
+            val phase = (clockState.value % driftDur).toFloat() / driftDur.toFloat()
+            val wave = sin(phase * TWO_PI)
+            val s = 1.045f + 0.03f * wave
+            scaleX = s
+            scaleY = s
+            translationX = -5f * wave
+        }
     }
 }
 
 /**
- * Shared GPU-only artwork motion helper driven by the user's Canvas artwork effect setting
- * (Diagonal Shine, Ken Burns Drift, Shine + Drift, Border Glow, or Static).
- * All cards share [ArtworkEffectClock] so diagonal shine sweeps and motion run in perfect sync.
+ * Draws the diagonal glossy light beam in the draw phase only (zero recompositions per frame,
+ * skips drawing completely during the idle pause between sweeps).
  */
-@Composable
-internal fun rememberArtworkMotion(
-    seedKey: String,
+internal fun Modifier.artworkDiagonalShine(
     enabled: Boolean,
-    state: com.rajatsolankii.vortex.features.xperience.XperienceSettingsState,
-): ArtworkMotionState {
-    val effect = state.artworkEffect
-    if (!enabled || effect == com.rajatsolankii.vortex.features.xperience.XperienceArtworkEffect.STATIC) {
-        return ArtworkMotionState()
-    }
-    val wantsShine = effect == com.rajatsolankii.vortex.features.xperience.XperienceArtworkEffect.SHIMMER_SWEEP ||
-        effect == com.rajatsolankii.vortex.features.xperience.XperienceArtworkEffect.SHIMMER_AND_DRIFT
-    val wantsDrift = effect == com.rajatsolankii.vortex.features.xperience.XperienceArtworkEffect.KEN_BURNS ||
-        effect == com.rajatsolankii.vortex.features.xperience.XperienceArtworkEffect.SHIMMER_AND_DRIFT
-    val wantsGlow = effect == com.rajatsolankii.vortex.features.xperience.XperienceArtworkEffect.PULSE_GLOW
-    val speed = state.artworkEffectSpeed
-    val intensity = state.artworkEffectIntensity
-    val nowMs = ArtworkEffectClock.subscribe(enabled = true)
-
-    val shineDur = speed.shimmerDurationMs.toLong().coerceAtLeast(1L)
-    val driftDur = speed.driftDurationMs.toLong().coerceAtLeast(1L)
-    val shinePhase = (nowMs % shineDur).toFloat() / shineDur.toFloat()
-    val driftPhase = (nowMs % driftDur).toFloat() / driftDur.toFloat()
-    val glowWave = (1f - kotlin.math.abs((shinePhase * 2f) - 1f)).coerceIn(0f, 1f)
-
-    // Synchronized across all visible cards; active sweep occupies 0..0.52 of the cycle with a calm pause after.
-    val shineProgress = if (wantsShine && shinePhase <= 0.52f) {
-        shinePhase / 0.52f
-    } else {
-        -1f
-    }
-    val driftWave = kotlin.math.sin(driftPhase * 6.283185f)
-    val scale = if (wantsDrift) 1.045f + 0.03f * driftWave else 1f
-    val shiftX = if (wantsDrift) -5f * driftWave else 0f
-    val glowAlpha = if (wantsGlow) intensity.glowAlpha * (0.35f + 0.65f * glowWave) else 0f
-    return ArtworkMotionState(
-        scale = scale,
-        translationX = shiftX,
-        shineProgress = shineProgress,
-        glowAlpha = glowAlpha,
-        shineAlpha = intensity.shineAlpha,
+    state: XperienceSettingsState,
+    clockState: State<Long>,
+    alphaScale: Float = 1f,
+): Modifier {
+    val wantsShine = enabled && (
+        state.artworkEffect == XperienceArtworkEffect.SHIMMER_SWEEP ||
+            state.artworkEffect == XperienceArtworkEffect.SHIMMER_AND_DRIFT
+        )
+    val maxAlpha = state.artworkEffectIntensity.shineAlpha * alphaScale
+    if (!wantsShine || maxAlpha <= 0f) return this
+    val shineDur = state.artworkEffectSpeed.shimmerDurationMs.toLong().coerceAtLeast(1L)
+    val beamColors = listOf(
+        Color.Transparent,
+        Color.White.copy(alpha = maxAlpha * 0.42f),
+        Color.White.copy(alpha = maxAlpha),
+        Color.White.copy(alpha = maxAlpha * 0.42f),
+        Color.Transparent,
     )
+    return drawWithContent {
+        drawContent()
+        val shinePhase = (clockState.value % shineDur).toFloat() / shineDur.toFloat()
+        if (shinePhase > 0.52f) return@drawWithContent
+        val progress = shinePhase / 0.52f
+        val w = size.width
+        val h = size.height
+        val bandW = (w * 0.42f).coerceAtLeast(36f)
+        val startX = -bandW + progress * (w + bandW * 2.2f)
+        drawRect(
+            brush = Brush.linearGradient(
+                colors = beamColors,
+                start = Offset(startX, -h * 0.25f),
+                end = Offset(startX + bandW, h * 1.15f),
+            ),
+        )
+    }
 }
 
-/** Draws a diagonal glossy light beam sweeping smoothly from top-left to bottom-right. */
-@Composable
-internal fun ArtworkDiagonalShineOverlay(
-    progress: Float,
-    maxAlpha: Float,
-    modifier: Modifier = Modifier,
-) {
-    if (progress < 0f || progress > 1f || maxAlpha <= 0f) return
-    Box(
-        modifier = modifier.drawWithContent {
-            val w = size.width
-            val h = size.height
-            val bandW = (w * 0.42f).coerceAtLeast(36f)
-            val startX = -bandW + progress * (w + bandW * 2.2f)
-            drawRect(
-                brush = Brush.linearGradient(
-                    colors = listOf(
-                        Color.Transparent,
-                        Color.White.copy(alpha = maxAlpha * 0.42f),
-                        Color.White.copy(alpha = maxAlpha),
-                        Color.White.copy(alpha = maxAlpha * 0.42f),
-                        Color.Transparent,
-                    ),
-                    start = androidx.compose.ui.geometry.Offset(startX, -h * 0.25f),
-                    end = androidx.compose.ui.geometry.Offset(startX + bandW, h * 1.15f),
-                ),
+/**
+ * Draws a synchronized breathing edge glow border in the draw phase only (zero recompositions).
+ */
+internal fun Modifier.artworkPulseBorder(
+    enabled: Boolean,
+    state: XperienceSettingsState,
+    clockState: State<Long>,
+    color: Color,
+    cornerRadius: Dp,
+    strokeWidth: Dp = 1.5.dp,
+    alphaFloor: Float = 0f,
+    alphaScale: Float = 1f,
+): Modifier {
+    val wantsGlow = enabled && state.artworkEffect == XperienceArtworkEffect.PULSE_GLOW
+    if (!wantsGlow && alphaFloor <= 0f) return this
+    val shineDur = state.artworkEffectSpeed.shimmerDurationMs.toLong().coerceAtLeast(1L)
+    val maxGlow = state.artworkEffectIntensity.glowAlpha * alphaScale
+    return drawWithContent {
+        drawContent()
+        val glowAlpha = if (wantsGlow) {
+            val shinePhase = (clockState.value % shineDur).toFloat() / shineDur.toFloat()
+            val wave = (1f - abs(shinePhase * 2f - 1f)).coerceIn(0f, 1f)
+            (alphaFloor + maxGlow * (0.35f + 0.65f * wave)).coerceIn(0f, 1f)
+        } else {
+            alphaFloor
+        }
+        if (glowAlpha > 0f) {
+            val px = cornerRadius.toPx()
+            drawRoundRect(
+                color = color.copy(alpha = glowAlpha),
+                cornerRadius = CornerRadius(px, px),
+                style = Stroke(width = strokeWidth.toPx()),
             )
-        },
-    )
+        }
+    }
 }
 
 @Composable
@@ -392,14 +463,14 @@ internal fun ArtworkTile(
     onClick: (MetaPreview) -> Unit,
 ) {
     val colors = MaterialTheme.nuvio.colors
-    val shape = RoundedCornerShape(18.dp)
+    val shape = remember { RoundedCornerShape(18.dp) }
     val interactionSource = remember { MutableInteractionSource() }
     val pressed by interactionSource.collectIsPressedAsState()
-    val xperienceState by remember {
-        com.rajatsolankii.vortex.features.xperience.XperienceSettings.ensureLoaded()
-        com.rajatsolankii.vortex.features.xperience.XperienceSettings.state
-    }.collectAsStateWithLifecycle()
+    val xperienceState = rememberActiveXperienceSettings()
     val animationsOn = xperienceState.hubAnimationsEnabled && xperienceState.canvasArtworkEnabled
+    val clockState = ArtworkEffectClock.subscribeState(
+        enabled = animationsOn && xperienceState.artworkEffect != XperienceArtworkEffect.STATIC,
+    )
     val scale by animateFloatAsState(
         targetValue = if (pressed && animationsOn) 0.95f else 1f,
         animationSpec = spring(
@@ -407,11 +478,6 @@ internal fun ArtworkTile(
             stiffness = Spring.StiffnessMedium,
         ),
         label = "artwork_tile_press",
-    )
-    val motion = rememberArtworkMotion(
-        seedKey = item.id,
-        enabled = animationsOn,
-        state = xperienceState,
     )
     val image = if (preferLandscape) item.banner ?: item.landscapePoster ?: item.poster else item.poster ?: item.banner
     var imageLoaded by remember(image) { mutableStateOf(false) }
@@ -428,12 +494,17 @@ internal fun ArtworkTile(
             }
             .clip(shape)
             .background(colors.surfaceCard)
-            .then(
-                if (motion.glowAlpha > 0f) {
-                    Modifier.border(1.5.dp, colors.accent.copy(alpha = motion.glowAlpha), shape)
-                } else {
-                    Modifier
-                },
+            .artworkPulseBorder(
+                enabled = animationsOn,
+                state = xperienceState,
+                clockState = clockState,
+                color = colors.accent,
+                cornerRadius = 18.dp,
+            )
+            .artworkDiagonalShine(
+                enabled = animationsOn,
+                state = xperienceState,
+                clockState = clockState,
             )
             .clickable(
                 interactionSource = interactionSource,
@@ -447,23 +518,24 @@ internal fun ArtworkTile(
             onSuccess = { imageLoaded = true },
             modifier = Modifier
                 .fillMaxSize()
-                .graphicsLayer {
-                    alpha = imageAlpha
-                    scaleX = motion.scale
-                    scaleY = motion.scale
-                    translationX = motion.translationX
-                },
-        )
-        ArtworkDiagonalShineOverlay(
-            progress = motion.shineProgress,
-            maxAlpha = motion.shineAlpha,
-            modifier = Modifier.fillMaxSize(),
+                .artworkDriftLayer(
+                    enabled = animationsOn,
+                    state = xperienceState,
+                    clockState = clockState,
+                    imageAlpha = { imageAlpha },
+                ),
         )
         if (showTitle) {
             Box(
                 Modifier
                     .fillMaxSize()
-                    .background(Brush.verticalGradient(0.42f to Color.Transparent, 1f to Color.Black.copy(alpha = 0.86f))),
+                    .drawWithCache {
+                        val scrim = Brush.verticalGradient(
+                            0.42f to Color.Transparent,
+                            1f to Color.Black.copy(alpha = 0.86f),
+                        )
+                        onDrawBehind { drawRect(scrim) }
+                    },
             )
             OfficialLogoOrTitle(
                 id = item.id,
@@ -516,7 +588,7 @@ fun HomeMosaicSection(
     onShowMore: (() -> Unit)?,
     modifier: Modifier = Modifier,
 ) {
-    val items = section.items.distinctBy { it.stableKey() }
+    val items = remember(section.items) { section.items.distinctBy { it.stableKey() } }
     if (items.size < 3) return
     Column(modifier = modifier.fillMaxWidth().padding(horizontal = sectionPadding)) {
         ShowcaseSectionHeader(title = title, icon = icon, subtitle = subtitle)
@@ -573,7 +645,7 @@ fun HomeTop10Section(
     modifier: Modifier = Modifier,
 ) {
     val colors = MaterialTheme.nuvio.colors
-    val items = section.items.distinctBy { it.stableKey() }.take(10)
+    val items = remember(section.items) { section.items.distinctBy { it.stableKey() }.take(10) }
     if (items.isEmpty()) return
     Column(modifier = modifier.fillMaxWidth()) {
         ShowcaseSectionHeader(
@@ -586,7 +658,11 @@ fun HomeTop10Section(
             contentPadding = PaddingValues(horizontal = sectionPadding),
             horizontalArrangement = Arrangement.spacedBy(4.dp),
         ) {
-            itemsIndexed(items, key = { _, item -> item.stableKey() }) { index, item ->
+            itemsIndexed(
+                items,
+                key = { _, item -> item.stableKey() },
+                contentType = { _, _ -> "top10_card" },
+            ) { index, item ->
                 val rank = index + 1
                 val isDoubleDigit = rank >= 10
                 Box(modifier = Modifier.width(if (isDoubleDigit) 242.dp else 188.dp).height(210.dp)) {
@@ -639,7 +715,7 @@ fun HomeFeaturedSection(
     onPosterClick: (MetaPreview) -> Unit,
     modifier: Modifier = Modifier,
 ) {
-    val items = section.items.distinctBy { it.stableKey() }.take(12)
+    val items = remember(section.items) { section.items.distinctBy { it.stableKey() }.take(12) }
     if (items.isEmpty()) return
     Column(modifier = modifier.fillMaxWidth()) {
         ShowcaseSectionHeader(title = title, icon = icon, modifier = Modifier.padding(horizontal = sectionPadding))
@@ -648,7 +724,11 @@ fun HomeFeaturedSection(
             contentPadding = PaddingValues(horizontal = sectionPadding),
             horizontalArrangement = Arrangement.spacedBy(12.dp),
         ) {
-            items(items, key = { it.stableKey() }) { item ->
+            items(
+                items,
+                key = { it.stableKey() },
+                contentType = { "featured_card" },
+            ) { item ->
                 Box(
                     modifier = Modifier
                         .width(300.dp)
@@ -701,12 +781,13 @@ fun HomeGridSection(
     rows: Int = 2,
 ) {
     val colors = MaterialTheme.nuvio.colors
-    val items = section.items.distinctBy { it.stableKey() }.take(rows * 3)
+    val items = remember(section.items, rows) { section.items.distinctBy { it.stableKey() }.take(rows * 3) }
+    val chunkedItems = remember(items) { items.chunked(3) }
     if (items.isEmpty()) return
     Column(modifier = modifier.fillMaxWidth().padding(horizontal = sectionPadding)) {
         ShowcaseSectionHeader(title = title, icon = icon)
         Spacer(Modifier.height(12.dp))
-        items.chunked(3).forEach { rowItems ->
+        chunkedItems.forEach { rowItems ->
             Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
                 rowItems.forEach { item ->
                     Column(modifier = Modifier.weight(1f)) {
@@ -749,13 +830,17 @@ fun HomeGenreTiles(
     modifier: Modifier = Modifier,
 ) {
     if (genres.isEmpty()) return
-    val columns = genres.chunked(2)
+    val columns = remember(genres) { genres.chunked(2) }
     LazyRow(
         modifier = modifier.fillMaxWidth(),
         contentPadding = PaddingValues(horizontal = sectionPadding),
         horizontalArrangement = Arrangement.spacedBy(10.dp),
     ) {
-        items(columns, key = { it.joinToString("|") }) { pair ->
+        items(
+            columns,
+            key = { it.joinToString("|") },
+            contentType = { "genre_pair" },
+        ) { pair ->
             Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
                 pair.forEach { genre -> GenreTile(genre = genre, onClick = { onGenreClick(genre) }) }
             }
@@ -771,9 +856,13 @@ fun GenreTile(
     selected: Boolean = false,
 ) {
     val colors = MaterialTheme.nuvio.colors
-    val tint = genreAccentColor(genre)
-    val startAlpha = if (selected) 0.56f else 0.30f
-    val endAlpha = if (selected) 0.24f else 0.09f
+    val tint = remember(genre) { genreAccentColor(genre) }
+    val tileBrush = remember(tint, selected) {
+        val startAlpha = if (selected) 0.56f else 0.30f
+        val endAlpha = if (selected) 0.24f else 0.09f
+        Brush.linearGradient(colors = listOf(tint.copy(alpha = startAlpha), tint.copy(alpha = endAlpha)))
+    }
+    val shape = remember { RoundedCornerShape(18.dp) }
     val interactionSource = remember { MutableInteractionSource() }
     val pressed by interactionSource.collectIsPressedAsState()
     val scale by animateFloatAsState(
@@ -781,14 +870,10 @@ fun GenreTile(
         animationSpec = spring(dampingRatio = Spring.DampingRatioMediumBouncy, stiffness = Spring.StiffnessMedium),
         label = "genre_tile_press",
     )
-    val xperienceState by remember {
-        com.rajatsolankii.vortex.features.xperience.XperienceSettings.ensureLoaded()
-        com.rajatsolankii.vortex.features.xperience.XperienceSettings.state
-    }.collectAsStateWithLifecycle()
-    val tileMotion = rememberArtworkMotion(
-        seedKey = "genre_$genre",
-        enabled = xperienceState.hubAnimationsEnabled && xperienceState.canvasArtworkEnabled,
-        state = xperienceState,
+    val xperienceState = rememberActiveXperienceSettings()
+    val animationsOn = xperienceState.hubAnimationsEnabled && xperienceState.canvasArtworkEnabled
+    val clockState = ArtworkEffectClock.subscribeState(
+        enabled = animationsOn && xperienceState.artworkEffect != XperienceArtworkEffect.STATIC,
     )
     Box(
         modifier = modifier
@@ -796,27 +881,30 @@ fun GenreTile(
                 scaleX = scale
                 scaleY = scale
             }
-            .clip(RoundedCornerShape(18.dp))
+            .clip(shape)
             .background(colors.surfaceCard)
-            .background(
-                androidx.compose.ui.graphics.Brush.linearGradient(
-                    colors = listOf(tint.copy(alpha = startAlpha), tint.copy(alpha = endAlpha)),
-                ),
+            .background(tileBrush)
+            .artworkPulseBorder(
+                enabled = !selected && animationsOn,
+                state = xperienceState,
+                clockState = clockState,
+                color = tint,
+                cornerRadius = 18.dp,
+                strokeWidth = 1.dp,
+                alphaFloor = 0.36f,
+                alphaScale = 0.5f,
             )
-            .border(
-                width = if (selected) 1.5.dp else 1.dp,
-                color = tint.copy(
-                    alpha = if (selected) 0.92f else (0.36f + tileMotion.glowAlpha * 0.5f).coerceAtMost(1f),
-                ),
-                shape = RoundedCornerShape(18.dp),
+            .then(
+                if (selected) Modifier.border(1.5.dp, tint.copy(alpha = 0.92f), shape) else Modifier,
+            )
+            .artworkDiagonalShine(
+                enabled = animationsOn,
+                state = xperienceState,
+                clockState = clockState,
+                alphaScale = 0.55f,
             )
             .clickable(interactionSource = interactionSource, indication = null, onClick = onClick),
     ) {
-        ArtworkDiagonalShineOverlay(
-            progress = tileMotion.shineProgress,
-            maxAlpha = tileMotion.shineAlpha * 0.55f,
-            modifier = Modifier.fillMaxSize(),
-        )
         Icon(
             imageVector = genreIcon(genre),
             contentDescription = null,
@@ -848,7 +936,11 @@ fun GenreChipRow(
         contentPadding = PaddingValues(horizontal = sectionPadding),
         horizontalArrangement = Arrangement.spacedBy(8.dp),
     ) {
-        items(genres, key = { it }) { genre ->
+        items(
+            genres,
+            key = { it },
+            contentType = { "genre_chip" },
+        ) { genre ->
             val active = genre == selected
             val tint = genreAccentColor(genre)
             val activeFg = if (isLightColor(tint)) Color(0xFF0E1015) else Color.White
@@ -910,7 +1002,11 @@ fun PosterRatingRow(
         contentPadding = PaddingValues(horizontal = sectionPadding),
         horizontalArrangement = Arrangement.spacedBy(10.dp),
     ) {
-        items(items, key = { it.stableKey() }) { item ->
+        items(
+            items,
+            key = { it.stableKey() },
+            contentType = { "poster_rating_card" },
+        ) { item ->
             Column(modifier = Modifier.width(126.dp)) {
                 ArtworkTile(
                     item = item,

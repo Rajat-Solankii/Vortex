@@ -427,8 +427,10 @@ internal fun MainAppContent(
             .collectLatest {
                 val enabledAddons = AddonRepository.uiState.value.addons.enabledAddons()
                 if (enabledAddons.isWaitingForFirstEnabledManifest()) return@collectLatest
-                HomeCatalogSettingsRepository.syncCatalogs(enabledAddons)
-                HomeRepository.refresh(enabledAddons)
+                kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.Default) {
+                    HomeCatalogSettingsRepository.syncCatalogs(enabledAddons)
+                    HomeRepository.refresh(enabledAddons)
+                }
             }
     }
 
@@ -566,7 +568,7 @@ internal fun MainAppContent(
         if (!ownsAppRuntime) return@LaunchedEffect
         NetworkStatusRepository.ensureStarted()
         EpisodeReleaseNotificationsRepository.refreshAsync()
-        kotlinx.coroutines.delay(5_000)
+        kotlinx.coroutines.delay(LAUNCH_OVERLAY_MAX_WAIT_MS)
         initialHomeReady = true
     }
 
@@ -2512,8 +2514,8 @@ internal fun MainAppContent(
 
             androidx.compose.animation.AnimatedVisibility(
                 visibleState = launchOverlayState,
-                enter = fadeIn(),
-                exit = fadeOut(androidx.compose.animation.core.tween(400)),
+                enter = fadeIn(androidx.compose.animation.core.tween(180)),
+                exit = fadeOut(androidx.compose.animation.core.tween(280)),
             ) {
                 AppLaunchOverlay(
                     profile = launchOverlayProfile,
@@ -2555,6 +2557,8 @@ internal fun MainAppContent(
             }
         }
 }
+
+private const val LAUNCH_OVERLAY_MAX_WAIT_MS = 1_800L
 
 private fun AppRoute?.drawsUnderVerticalBar(selectedTab: AppScreenTab): Boolean =
     when (this) {

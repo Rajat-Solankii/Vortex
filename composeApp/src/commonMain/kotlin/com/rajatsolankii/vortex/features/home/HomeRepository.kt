@@ -3,8 +3,11 @@ package com.rajatsolankii.vortex.features.home
 import com.rajatsolankii.vortex.features.addons.ManagedAddon
 import com.rajatsolankii.vortex.features.addons.AddonRepository
 import com.rajatsolankii.vortex.features.addons.enabledAddons
+import com.rajatsolankii.vortex.features.addons.peekCachedAddonResponseText
 import com.rajatsolankii.vortex.features.catalog.CatalogTarget
+import com.rajatsolankii.vortex.features.catalog.buildCatalogUrl
 import com.rajatsolankii.vortex.features.catalog.fetchCatalogPage
+import com.rajatsolankii.vortex.features.vortex.VortexBuiltinAddon
 import com.rajatsolankii.vortex.core.poster.CustomPosterUrlRepository
 import com.rajatsolankii.vortex.core.poster.reapplyCustomPosterUrls
 import com.rajatsolankii.vortex.core.poster.withCustomPosterUrls
@@ -87,6 +90,25 @@ object HomeRepository {
             )
             val loadedSections = linkedMapOf<String, HomeCatalogSection>().apply {
                 putAll(cachedSections)
+            }
+            // Hydrate any disk-cached catalogs (even stale ones) before opening a single socket
+            // so returning launches show Home immediately instead of sitting on the launch overlay.
+            if (!force && loadedSections.isEmpty()) {
+                val pattern = CustomPosterUrlRepository.also { it.ensureLoaded() }
+                    .patternForScreen(com.rajatsolankii.vortex.core.poster.CustomPosterScreen.HOME)
+                prioritizedRequests.forEach { request ->
+                    if (activeRequestKey != requestKey) return@launch
+                    val cachedSection = request.toCachedSection(posterPattern = pattern) ?: return@forEach
+                    loadedSections[request.cacheKey] = cachedSection
+                }
+                if (loadedSections.isNotEmpty()) {
+                    cachedSections = loadedSections.toMap()
+                    publishCurrentState(
+                        isLoading = true,
+                        requestKey = requestKey,
+                        heroSourcesResolved = false,
+                    )
+                }
             }
             val heroSourceKeys = prioritizedRequests
                 .filter { definition ->
@@ -219,7 +241,7 @@ object HomeRepository {
                 )
             }
 
-        if (snapshot.heroEnabled && !heroSourcesResolved) {
+        if (snapshot.heroEnabled && !heroSourcesResolved && _uiState.value.heroItems.isNotEmpty()) {
             _uiState.value = HomeUiState(
                 isLoading = isLoading,
                 heroItems = _uiState.value.heroItems,
@@ -242,6 +264,16 @@ object HomeRepository {
         } else {
             emptyList()
         }
+        if (snapshot.heroEnabled && !heroSourcesResolved) {
+            val progressiveHero = catalogHeroItems.ifEmpty { cachedCollectionHeroItems }
+            _uiState.value = HomeUiState(
+                isLoading = isLoading,
+                heroItems = progressiveHero,
+                sections = sections,
+                errorMessage = if (sections.isEmpty()) lastErrorMessage else null,
+            )
+            return
+        }
         lastPublishedCatalogHeroEmpty = snapshot.heroEnabled && catalogHeroItems.isEmpty()
         val heroItems = if (snapshot.heroEnabled) {
             catalogHeroItems.ifEmpty { cachedCollectionHeroItems }
@@ -254,6 +286,46 @@ object HomeRepository {
             heroItems = heroItems,
             sections = sections,
             errorMessage = if (sections.isEmpty()) lastErrorMessage else null,
+        )
+    }
+
+    private fun HomeCatalogDefinition.toCachedSection(posterPattern: String): HomeCatalogSection? {
+        if (serverConnectionId != null) return null
+        val url = buildCatalogUrl(
+            manifestUrl = manifestUrl,
+            type = type,
+            catalogId = catalogId,
+            genre = null,
+            search = null,
+            skip = null,
+        )
+        val payload = peekCachedAddonResponseText(url) ?: return null
+        val parsed = runCatching {
+            HomeCatalogParser.parseCatalogResponse(
+                payload = payload,
+                maxItems = HOME_CATALOG_PREVIEW_FETCH_LIMIT,
+            )
+        }.getOrNull() ?: return null
+        val items = if (posterPattern.isNotBlank()) {
+            parsed.items.withCustomPosterUrls(posterPattern)
+        } else {
+            parsed.items
+        }
+        if (items.isEmpty()) return null
+        return HomeCatalogSection(
+            key = key,
+            title = defaultTitle,
+            subtitle = addonName,
+            addonName = addonName,
+            target = CatalogTarget.Addon(
+                manifestUrl = manifestUrl,
+                contentType = type,
+                catalogId = catalogId,
+                supportsPagination = supportsPagination,
+            ),
+            items = items,
+            availableItemCount = parsed.rawItemCount,
+            hasMore = supportsPagination && parsed.rawItemCount > 0,
         )
     }
 
@@ -505,5 +577,10 @@ private fun prioritizeDefinitions(
             preference.enabled || (snapshot.heroEnabled && preference.heroSourceEnabled)
         }
     }
-    return priority + remainder
+    // Defer multi-call recommendation catalogs behind fast direct catalogs during fetch only;
+    // display ordering is still controlled strictly by user preferences in publishCurrentState().
+    val (fastPriority, slowPriority) = priority.partition { definition ->
+        definition.catalogId != VortexBuiltinAddon.FOR_YOU_CATALOG_ID
+    }
+    return fastPriority + slowPriority + remainder
 }

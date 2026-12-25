@@ -70,6 +70,7 @@ object XperienceHubRepository {
     private val cacheLock = kotlinx.atomicfu.locks.SynchronizedObject()
     private val detailCache = LinkedHashMap<String, XperienceHubDetail>()
     private val dynamicProviders = LinkedHashMap<Int, com.rajatsolankii.vortex.features.tmdb.TmdbWatchProvider>()
+    private val streamingProviderCardsCache = LinkedHashMap<String, List<XperienceHubCard>>()
     private val aniListIdByTitleCache = LinkedHashMap<String, Int?>()
     private const val MAX_DETAIL_CACHE = 24
 
@@ -81,6 +82,7 @@ object XperienceHubRepository {
             kotlinx.atomicfu.locks.synchronized(cacheLock) {
                 detailCache.clear()
                 dynamicProviders.clear()
+                streamingProviderCardsCache.clear()
             }
         }
     }
@@ -342,6 +344,10 @@ object XperienceHubRepository {
     suspend fun loadStreamingProviderHubCards(watchRegion: String = "US"): List<XperienceHubCard> {
         val flagship = streamingProviderHubCards()
         if (!DirectTmdbApi.hasPersonalKey()) return flagship
+        val cacheKey = "${watchRegion.uppercase()}:${DirectTmdbApi.personalApiKey().hashCode()}"
+        kotlinx.atomicfu.locks.synchronized(cacheLock) {
+            streamingProviderCardsCache[cacheKey]
+        }?.let { return it }
         val tmdbProviders = DirectTmdbApi.watchProviders(watchRegion = watchRegion, limit = 60)
         if (tmdbProviders.isEmpty()) return flagship
         val flagshipIds = DirectTmdbApi.STREAMING_PROVIDER_IDS.values.toSet()
@@ -366,7 +372,11 @@ object XperienceHubRepository {
                 hasEmbeddedTitle = true,
             )
         }
-        return flagship + extraCards
+        val combined = flagship + extraCards
+        kotlinx.atomicfu.locks.synchronized(cacheLock) {
+            streamingProviderCardsCache[cacheKey] = combined
+        }
+        return combined
     }
 
     fun franchiseHubCards(): List<XperienceHubCard> =

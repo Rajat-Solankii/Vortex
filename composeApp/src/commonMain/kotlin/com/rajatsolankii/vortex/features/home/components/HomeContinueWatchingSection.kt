@@ -1,12 +1,7 @@
 package com.rajatsolankii.vortex.features.home.components
 
 import androidx.compose.animation.core.FastOutSlowInEasing
-import androidx.compose.animation.core.LinearEasing
-import androidx.compose.animation.core.RepeatMode
-import androidx.compose.animation.core.animateFloat
 import androidx.compose.animation.core.animateFloatAsState
-import androidx.compose.animation.core.infiniteRepeatable
-import androidx.compose.animation.core.rememberInfiniteTransition
 import androidx.compose.animation.core.tween
 import androidx.compose.foundation.ExperimentalFoundationApi
 import androidx.compose.ui.graphics.graphicsLayer
@@ -46,6 +41,7 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.blur
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.draw.drawWithCache
 import androidx.compose.ui.draw.drawWithContent
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Size
@@ -720,15 +716,10 @@ private fun ContinueWatchingCard(
     val badgeText = continueWatchingCardBadgeText(item = item, airDateText = airDateText)
     val backgroundColor = MaterialTheme.colorScheme.background
     val badgeBackground = continueWatchingBadgeBackground(item)
-    val xperienceState by remember {
-        com.rajatsolankii.vortex.features.xperience.XperienceSettings.ensureLoaded()
-        com.rajatsolankii.vortex.features.xperience.XperienceSettings.state
-    }.collectAsStateWithLifecycle()
+    val xperienceState = rememberActiveXperienceSettings()
     val canvasOn = xperienceState.hubAnimationsEnabled && xperienceState.canvasContinueWatchingEnabled
-    val cwMotion = rememberArtworkMotion(
-        seedKey = "cw_${item.parentMetaId}",
-        enabled = canvasOn,
-        state = xperienceState,
+    val clockState = ArtworkEffectClock.subscribeState(
+        enabled = canvasOn && xperienceState.artworkEffect != com.rajatsolankii.vortex.features.xperience.XperienceArtworkEffect.STATIC,
     )
     var cwImageLoaded by remember(imageUrl) { mutableStateOf(false) }
     val cwImageAlpha by animateFloatAsState(
@@ -736,26 +727,28 @@ private fun ContinueWatchingCard(
         animationSpec = tween(durationMillis = 360, easing = FastOutSlowInEasing),
         label = "cw_image_fade",
     )
+    val cardShape = remember(cardMetrics.cornerRadius) { RoundedCornerShape(cardMetrics.cornerRadius) }
 
     Box(
         modifier = Modifier
             .width(cardMetrics.width)
             .aspectRatio(PosterLandscapeAspectRatio)
-            .clip(RoundedCornerShape(cardMetrics.cornerRadius))
+            .clip(cardShape)
             .background(MaterialTheme.colorScheme.surfaceVariant)
-            .then(
-                if (cwMotion.glowAlpha > 0f) {
-                    Modifier.border(
-                        1.5.dp,
-                        MaterialTheme.colorScheme.primary.copy(alpha = cwMotion.glowAlpha),
-                        RoundedCornerShape(cardMetrics.cornerRadius),
-                    )
-                } else {
-                    Modifier
-                },
+            .artworkPulseBorder(
+                enabled = canvasOn,
+                state = xperienceState,
+                clockState = clockState,
+                color = MaterialTheme.colorScheme.primary,
+                cornerRadius = cardMetrics.cornerRadius,
+            )
+            .artworkDiagonalShine(
+                enabled = canvasOn,
+                state = xperienceState,
+                clockState = clockState,
             )
             .nuvioCardDepth(
-                shape = RoundedCornerShape(cardMetrics.cornerRadius),
+                shape = cardShape,
                 surface = NuvioCardDepthSurface.ContinueWatching,
             )
             .posterCardClickable(
@@ -777,16 +770,14 @@ private fun ContinueWatchingCard(
                 onSuccess = { cwImageLoaded = true },
                 modifier = Modifier
                     .fillMaxSize()
-                    .graphicsLayer {
-                        alpha = cwImageAlpha
-                        scaleX = cwMotion.scale
-                        scaleY = cwMotion.scale
-                        translationX = cwMotion.translationX
-                    }
+                    .artworkDriftLayer(
+                        enabled = canvasOn,
+                        state = xperienceState,
+                        clockState = clockState,
+                        imageAlpha = { cwImageAlpha },
+                    )
                     .then(if (shouldBlurArtwork) Modifier.blur(18.dp) else Modifier)
-                    .drawWithContent {
-                        drawContent()
-
+                    .drawWithCache {
                         val startY = size.height * 0.45f
                         val gradient = Brush.verticalGradient(
                             colorStops = arrayOf(
@@ -797,21 +788,18 @@ private fun ContinueWatchingCard(
                             startY = startY,
                             endY = size.height,
                         )
-
-                        drawRect(
-                            brush = gradient,
-                            topLeft = Offset(-2f, startY),
-                            size = Size(size.width + 4f, (size.height - startY) + 4f),
-                        )
+                        onDrawWithContent {
+                            drawContent()
+                            drawRect(
+                                brush = gradient,
+                                topLeft = Offset(-2f, startY),
+                                size = Size(size.width + 4f, (size.height - startY) + 4f),
+                            )
+                        }
                     },
                 contentScale = ContentScale.Crop,
             )
         }
-        ArtworkDiagonalShineOverlay(
-            progress = cwMotion.shineProgress,
-            maxAlpha = cwMotion.shineAlpha,
-            modifier = Modifier.fillMaxSize(),
-        )
         if (item.shufflePlayback) ShuffleBadge(Modifier.align(Alignment.TopStart).padding(8.dp))
         Column(
             modifier = Modifier

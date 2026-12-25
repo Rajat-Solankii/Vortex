@@ -634,6 +634,26 @@ internal fun PlayerScreenRuntime.playNextEpisode(automatic: Boolean = false) {
             ))
     if (!isCurrentRequest()) return
     nextEpisodeAutoPlayAutomatic = automatic
+    // For Vortex/Anime series, play the next episode directly on the current server first
+    // (with automatic multi-server backup fallback) instead of opening the server picker.
+    val nextVideo = playerMetaVideos.firstOrNull { it.id == nextVideoId }
+    if (nextVideo != null) {
+        val downloadedNext = DownloadsRepository.findPlayableDownload(
+            parentMetaId = parentMetaId,
+            seasonNumber = nextVideo.season,
+            episodeNumber = nextVideo.episode,
+            videoId = nextVideo.id,
+        )
+        if (downloadedNext != null) {
+            nextEpisodeCardDismissed = true
+            switchToDownloadedEpisode(downloadedNext, nextVideo)
+            return
+        }
+        if (trySwitchToInstantEpisode(nextVideo)) {
+            nextEpisodeCardDismissed = true
+            return
+        }
+    }
 
     scope.launchPlayerNextEpisodeAutoPlay(
         previousJob = nextEpisodeAutoPlayJob,
@@ -810,33 +830,62 @@ internal fun PlayerScreenRuntime.saveDirectStreamForReuse(
     )
 }
 
-internal fun PlayerScreenRuntime.switchToPortraitEpisode(episode: MetaVideo) {
+internal fun PlayerScreenRuntime.trySwitchToInstantEpisode(episode: MetaVideo): Boolean {
     val mediaType = contentType ?: parentMetaType
+    val embedHint = activeVortexEmbedUrl ?: activeStream?.externalUrl
     val instantStreams = VortexBuiltinAddon.instantStreamsFor(
         type = mediaType,
         videoId = episode.id,
         parentMetaId = parentMetaId,
         season = episode.season,
         episode = episode.episode,
-        embedUrlHint = activeVortexEmbedUrl,
+        embedUrlHint = embedHint,
     )
-    if (instantStreams.isNotEmpty()) {
-        val currentBinge = currentStreamBingeGroup.orEmpty().lowercase()
-        val currentName = activeStreamTitle.lowercase()
-        val preferDub = "dub" in currentBinge || "dub" in currentName || "server 2" in currentName || "server 4" in currentName
-        val preferred = instantStreams.firstOrNull { candidate ->
-            val bg = candidate.behaviorHints.bingeGroup.orEmpty().lowercase()
-            if (currentBinge.isNotBlank() && bg == currentBinge) return@firstOrNull true
-            val srv = candidate.playableDirectUrl?.let(VortexServers::serverFor)
-            srv != null && srv == VortexServers.preferredServer
-        } ?: instantStreams.firstOrNull { candidate ->
+    if (instantStreams.isEmpty()) return false
+    val currentBinge = currentStreamBingeGroup.orEmpty().lowercase()
+    val currentName = activeStreamTitle.lowercase()
+    val currentVortexServer = embedHint?.let(VortexServers::serverFor)
+    val currentAnimeSpec = embedHint?.let(VortexAnimeBackend::parseStreamUrl)
+    val preferDub = currentAnimeSpec?.audio == "dub" ||
+        "dub" in currentBinge ||
+        "dub" in currentName ||
+        "server 2" in currentName ||
+        "server 4" in currentName
+
+    // 1. Exact same server/provider as the currently playing episode (tried first, with auto fallback).
+    val exactMatch = instantStreams.firstOrNull { candidate ->
+        val url = candidate.playableDirectUrl.orEmpty()
+        if (currentAnimeSpec != null && VortexAnimeBackend.isAnimeStreamUrl(url)) {
+            val spec = VortexAnimeBackend.parseStreamUrl(url)
+            if (spec != null && spec.provider == currentAnimeSpec.provider && spec.audio == currentAnimeSpec.audio) {
+                return@firstOrNull true
+            }
+        }
+        if (currentVortexServer != null && VortexServers.serverFor(url) == currentVortexServer) {
+            return@firstOrNull true
+        }
+        val bg = candidate.behaviorHints.bingeGroup.orEmpty().lowercase()
+        currentBinge.isNotBlank() && bg == currentBinge
+    }
+    // 2. Same audio preference (Anime) or fastest/preferred server.
+    val preferred = exactMatch
+        ?: instantStreams.firstOrNull { candidate ->
             val url = candidate.playableDirectUrl.orEmpty()
             VortexAnimeBackend.isAnimeStreamUrl(url) &&
                 (if (preferDub) url.endsWith("/dub") else url.endsWith("/sub"))
-        } ?: instantStreams.first()
-        switchToEpisodeStream(preferred, episode)
-        return
-    }
+        }
+        ?: instantStreams.firstOrNull { candidate ->
+            val srv = candidate.playableDirectUrl?.let(VortexServers::serverFor)
+            srv != null && srv == VortexServers.preferredServer
+        }
+        ?: instantStreams.first()
+    switchToEpisodeStream(preferred, episode)
+    return true
+}
+
+internal fun PlayerScreenRuntime.switchToPortraitEpisode(episode: MetaVideo) {
+    if (trySwitchToInstantEpisode(episode)) return
+    val mediaType = contentType ?: parentMetaType
     PlayerStreamsRepository.loadEpisodeStreams(
         type = mediaType,
         videoId = episode.id,
