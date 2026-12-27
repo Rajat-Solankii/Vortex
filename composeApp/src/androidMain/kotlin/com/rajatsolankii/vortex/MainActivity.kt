@@ -38,8 +38,6 @@ import com.rajatsolankii.vortex.features.player.SubtitleFileCache
 import com.rajatsolankii.vortex.features.player.PlayerPictureInPictureManager
 import com.rajatsolankii.vortex.features.player.PipRemoteActionReceiver
 import com.rajatsolankii.vortex.features.p2p.P2pSettingsStorage
-import com.rajatsolankii.vortex.features.p2p.P2pStreamingEngine
-import com.rajatsolankii.vortex.features.plugins.PluginStorage
 import com.rajatsolankii.vortex.features.profiles.AvatarStorage
 import com.rajatsolankii.vortex.features.profiles.ProfilePinCacheStorage
 import com.rajatsolankii.vortex.features.profiles.ProfileStorage
@@ -96,7 +94,6 @@ open class MainActivity : AppCompatActivity() {
         com.rajatsolankii.vortex.features.vortex.VortexPlatformSniffer.initialize(applicationContext)
         PlayerTrackPreferenceStorage.initialize(applicationContext)
         P2pSettingsStorage.initialize(applicationContext)
-        P2pStreamingEngine.initialize(applicationContext)
         ExternalPlayerPlatform.initialize(applicationContext)
         SubtitleFileCache.initialize(applicationContext)
         ProfileStorage.initialize(applicationContext)
@@ -123,7 +120,6 @@ open class MainActivity : AppCompatActivity() {
         StreamLinkCacheStorage.initialize(applicationContext)
         StreamBadgeSettingsStorage.initialize(applicationContext)
         BingeGroupCacheStorage.initialize(applicationContext)
-        PluginStorage.initialize(applicationContext)
         CollectionMobileSettingsStorage.initialize(applicationContext)
         CollectionStorage.initialize(applicationContext)
         DownloadsStorage.initialize(applicationContext)

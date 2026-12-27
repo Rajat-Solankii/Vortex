@@ -198,10 +198,15 @@ internal actual object VortexPlatformSniffer {
             }
 
             if (graceScheduled.compareAndSet(false, true)) {
+                val graceMs = if (bestCandidate.get()?.isMasterPlaylist == true) {
+                    MASTER_SUBTITLE_GRACE_MS
+                } else {
+                    SUBTITLE_GRACE_MS
+                }
                 mainHandler.postAtTime(
                     { completeWith(bestCandidate.get()?.media) },
                     callbackToken,
-                    SystemClock.uptimeMillis() + SUBTITLE_GRACE_MS,
+                    SystemClock.uptimeMillis() + graceMs,
                 )
             }
         }
@@ -392,6 +397,14 @@ internal actual object VortexPlatformSniffer {
                         recordSubtitleCandidate(reqUrl, headers, ua)
                     } else if (VortexMediaExtractor.isDirectMediaUrl(reqUrl)) {
                         recordMediaCandidate(reqUrl, headers, ua)
+                        // Direct .m3u8 URLs may be single-quality variants without "master"/"playlist"
+                        // in the path; probe the head so an #EXT-X-STREAM-INF master can outrank them.
+                        if (
+                            reqUrl.lowercase().let { ".m3u8" in it && "master" !in it && "playlist" !in it } &&
+                            request.method.equals("GET", ignoreCase = true)
+                        ) {
+                            scheduleResponseProbe(reqUrl, headers, ua)
+                        }
                     } else if (
                         request.method.equals("GET", ignoreCase = true) &&
                         isHtmlVideoStreamRequest(headers)
@@ -495,10 +508,14 @@ internal actual object VortexPlatformSniffer {
 
     private fun candidateScore(media: VortexExtractedMedia, isMaster: Boolean): Int {
         var score = 0
-        if (media.streamType == "hls") score += 100
-        else if (media.streamType == "dash") score += 70
-        else if (media.streamType == "mp4") score += 50
-        if (isMaster) score += 40
+        if (media.streamType == "hls") {
+            score += 110
+            if (isMaster) score += 40
+        } else if (media.streamType == "dash") {
+            score += 70
+        } else if (media.streamType == "mp4") {
+            score += 50
+        }
         if (".m3u8" in media.url.lowercase()) score += 10
         return score
     }
@@ -629,7 +646,8 @@ internal actual object VortexPlatformSniffer {
     }
 
     private const val TAG = "VortexSniffer"
-    private const val SUBTITLE_GRACE_MS = 40L
+    private const val MASTER_SUBTITLE_GRACE_MS = 180L
+    private const val SUBTITLE_GRACE_MS = 650L
     private const val MAX_PARALLEL_SNIFFS = 3
     private const val COLD_WEBVIEW_EXTRA_TIMEOUT_MS = 4_000L
     private const val PROBE_TIMEOUT_MS = 1_100

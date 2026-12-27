@@ -70,19 +70,20 @@ data class XperienceSettingsState(
     val franchiseHubsEnabled: Boolean = true,
     val streamingHubsEnabled: Boolean = true,
     val categoryHubsEnabled: Boolean = true,
-    val hubAnimationsEnabled: Boolean = true,
-    val canvasProvidersEnabled: Boolean = true,
-    val canvasUniversesEnabled: Boolean = true,
-    val canvasCategoriesEnabled: Boolean = true,
-    val canvasContinueWatchingEnabled: Boolean = true,
-    val canvasArtworkEnabled: Boolean = true,
-    val canvasCollectionsEnabled: Boolean = true,
-    val artworkEffect: XperienceArtworkEffect = XperienceArtworkEffect.SHIMMER_SWEEP,
+    val hubAnimationsEnabled: Boolean = false,
+    val canvasProvidersEnabled: Boolean = false,
+    val canvasUniversesEnabled: Boolean = false,
+    val canvasCategoriesEnabled: Boolean = false,
+    val canvasContinueWatchingEnabled: Boolean = false,
+    val canvasArtworkEnabled: Boolean = false,
+    val canvasCollectionsEnabled: Boolean = false,
+    val artworkEffect: XperienceArtworkEffect = XperienceArtworkEffect.STATIC,
     val artworkEffectSpeed: XperienceEffectSpeed = XperienceEffectSpeed.NORMAL,
     val artworkEffectIntensity: XperienceEffectIntensity = XperienceEffectIntensity.NORMAL,
     val hideUnreleased: Boolean = false,
     val minRating: Double = 0.0,
     val excludedRegions: Set<String> = emptySet(),
+    val animationsDefaultOffApplied: Boolean = false,
 )
 
 /**
@@ -125,10 +126,28 @@ object XperienceSettings {
         loadedForProfile = profileId
         val raw = TasteStorage.load(ProfileScopedKey.of(STORAGE_KEY, profileId))
         _state.value = if (raw.isNullOrBlank()) {
-            XperienceSettingsState()
+            XperienceSettingsState(animationsDefaultOffApplied = true)
         } else {
-            runCatching { json.decodeFromString<XperienceSettingsState>(raw) }
+            val decoded = runCatching { json.decodeFromString<XperienceSettingsState>(raw) }
                 .getOrDefault(XperienceSettingsState())
+            if (!decoded.animationsDefaultOffApplied) {
+                // One-time migration: turn all animations off by default while keeping other user settings intact.
+                decoded.copy(
+                    hubAnimationsEnabled = false,
+                    canvasProvidersEnabled = false,
+                    canvasUniversesEnabled = false,
+                    canvasCategoriesEnabled = false,
+                    canvasContinueWatchingEnabled = false,
+                    canvasArtworkEnabled = false,
+                    canvasCollectionsEnabled = false,
+                    artworkEffect = XperienceArtworkEffect.STATIC,
+                    animationsDefaultOffApplied = true,
+                ).also { migrated ->
+                    TasteStorage.save(ProfileScopedKey.of(STORAGE_KEY, profileId), json.encodeToString(migrated))
+                }
+            } else {
+                decoded
+            }
         }
     }
 
@@ -177,7 +196,7 @@ object XperienceSettings {
 
     fun resetDefaults() {
         ensureLoaded()
-        val defaults = XperienceSettingsState()
+        val defaults = XperienceSettingsState(animationsDefaultOffApplied = true)
         _state.value = defaults
         TasteStorage.save(ProfileScopedKey.of(STORAGE_KEY), json.encodeToString(defaults))
     }

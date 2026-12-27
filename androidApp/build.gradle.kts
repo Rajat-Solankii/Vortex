@@ -100,6 +100,10 @@ android {
     packaging {
         resources {
             excludes += "/META-INF/{AL2.0,LGPL2.1}"
+            excludes += "META-INF/**/LICENSE.txt"
+            excludes += "META-INF/**/*.version"
+            excludes += "META-INF/**/*.md"
+            excludes += "META-INF/**/CHANGES"
         }
         jniLibs {
             useLegacyPackaging = true
@@ -115,13 +119,19 @@ android {
 
     androidResources {
         noCompress += "cvr"
+        localeFilters += listOf(
+            "en", "ar", "bg", "bn", "cs", "de", "el", "es", "fr", "he",
+            "hr", "hu", "id", "in", "it", "iw", "ja", "nb", "nl", "pl",
+            "pt", "pt-rBR", "ro", "ru", "sk", "ta", "tr", "uk", "ur",
+            "vi", "zh", "zh-rCN",
+        )
     }
 
     splits {
         abi {
             isEnable = buildsReleaseApks
             reset()
-            include("armeabi-v7a", "arm64-v8a", "x86", "x86_64")
+            include("armeabi-v7a", "arm64-v8a")
             isUniversalApk = true
         }
     }

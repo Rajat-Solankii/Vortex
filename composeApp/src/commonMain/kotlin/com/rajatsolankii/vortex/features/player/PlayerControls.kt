@@ -150,6 +150,15 @@ internal fun PlayerControlsShell(
     compactPortraitLayout: Boolean = false,
     isFullscreen: Boolean = false,
     onToggleFullscreen: (() -> Unit)? = null,
+    videoQualityTracks: List<VideoQualityTrack> = emptyList(),
+    onSelectVideoQualityTrack: (VideoQualityTrack) -> Unit = {},
+    availableStreams: List<com.rajatsolankii.vortex.features.streams.StreamItem> = emptyList(),
+    activeSourceUrl: String = "",
+    activeVortexEmbedUrl: String? = null,
+    activeStreamTitle: String = "",
+    activeStream: com.rajatsolankii.vortex.features.streams.StreamItem? = null,
+    isEpisode: Boolean = false,
+    onServerSelected: (com.rajatsolankii.vortex.features.streams.StreamItem) -> Unit = {},
 ) {
     if (foldLayout) {
         FoldControls(
@@ -433,6 +442,15 @@ internal fun PlayerControlsShell(
                         onSwitchEngineClick = onSwitchEngineClick,
                         onPartyClick = onPartyClick,
                         partyActive = partyActive,
+                        videoQualityTracks = videoQualityTracks,
+                        onSelectVideoQualityTrack = onSelectVideoQualityTrack,
+                        availableStreams = availableStreams,
+                        activeSourceUrl = activeSourceUrl,
+                        activeVortexEmbedUrl = activeVortexEmbedUrl,
+                        activeStreamTitle = activeStreamTitle,
+                        activeStream = activeStream,
+                        isEpisode = isEpisode,
+                        onServerSelected = onServerSelected,
                     )
                 }
             }

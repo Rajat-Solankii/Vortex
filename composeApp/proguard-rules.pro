@@ -35,16 +35,6 @@
 -keep class com.rajatsolankii.vortex.features.player.PlayerScreenKt { *; }
 -keep class com.rajatsolankii.vortex.features.player.PlayerScreenKt$* { *; }
 
-# QuickJS plugin runtime is dynamic; keep runtime and app plugin classes.
--keep class com.dokar.quickjs.** { *; }
--keep class com.rajatsolankii.vortex.features.plugins.** { *; }
-
-# P2P runtime and Nuvio Engine JNI bridge. Native libraries are not processed
-# by R8, but their Kotlin/JNI wrapper classes and method names must stay stable.
--keep class com.rajatsolankii.vortex.features.p2p.** { *; }
--keep class com.nuvio.engine.** { *; }
--keep interface com.nuvio.engine.** { *; }
-
 -keep class androidx.work.impl.WorkDatabase_Impl { *; }
 
 # Media3 / ExoPlayer classes from local AAR decoders and stock modules.
@@ -54,11 +44,15 @@
 -keep class com.google.android.exoplayer2.** { *; }
 -keep interface com.google.android.exoplayer2.** { *; }
 
--keep class is.xyz.mpv.** { *; }
--keep interface is.xyz.mpv.** { *; }
-
 # Common optional security providers used by okhttp on some devices.
 -dontwarn okhttp3.internal.platform.**
 -dontwarn org.conscrypt.**
 -dontwarn org.bouncycastle.**
 -dontwarn org.openjsse.**
+
+# Strip verbose/debug/info logs from release builds while keeping warnings and errors.
+-assumenosideeffects class android.util.Log {
+    public static *** v(...);
+    public static *** d(...);
+    public static *** i(...);
+}

@@ -59,6 +59,10 @@ internal fun PlayerScreenRuntime.refreshAudioTracksIfChanged() {
         return
     }
     val tracks = controller.getAudioTracks()
+    val qualities = controller.getVideoQualityTracks()
+    if (qualities !== videoQualityTracks && qualities != videoQualityTracks) {
+        videoQualityTracks = qualities
+    }
     // The engine caches its track list, so the same instance means nothing changed.
     if (tracks !== audioTracks && tracks != audioTracks) {
         refreshTracks()

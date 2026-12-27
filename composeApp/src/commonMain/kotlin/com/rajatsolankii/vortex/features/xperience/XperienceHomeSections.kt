@@ -25,6 +25,7 @@ import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.lazy.LazyListState
 import androidx.compose.foundation.lazy.LazyRow
 import androidx.compose.foundation.lazy.grid.GridCells
@@ -82,7 +83,7 @@ fun XperienceHubRowSection(
     sectionPadding: Dp,
     onHubClick: (XperienceHubCard) -> Unit,
     modifier: Modifier = Modifier,
-    animationsEnabled: Boolean = true,
+    animationsEnabled: Boolean = false,
     helperNote: String? = null,
     onHelperClick: (() -> Unit)? = null,
 ) {
@@ -253,7 +254,7 @@ private fun XperienceHubTileCard(
     val interactionSource = remember { MutableInteractionSource() }
     val pressed by interactionSource.collectIsPressedAsState()
     val pressScale by animateFloatAsState(
-        targetValue = if (pressed) 0.94f else 1f,
+        targetValue = if (pressed && animationsEnabled) 0.94f else 1f,
         animationSpec = spring(
             dampingRatio = Spring.DampingRatioMediumBouncy,
             stiffness = Spring.StiffnessMedium,
@@ -262,8 +263,8 @@ private fun XperienceHubTileCard(
     )
     var imageLoaded by remember(card.backdropUrl) { mutableStateOf(false) }
     val imageAlpha by animateFloatAsState(
-        targetValue = if (imageLoaded || card.backdropUrl.isNullOrBlank()) 1f else 0f,
-        animationSpec = tween(durationMillis = 420, easing = FastOutSlowInEasing),
+        targetValue = if (!animationsEnabled || imageLoaded || card.backdropUrl.isNullOrBlank()) 1f else 0f,
+        animationSpec = tween(durationMillis = if (animationsEnabled) 420 else 0, easing = FastOutSlowInEasing),
         label = "hub_image_alpha",
     )
     val phaseOffset = index * 1.17f
@@ -341,18 +342,37 @@ private fun XperienceHubTileCard(
                 Box(
                     modifier = Modifier
                         .fillMaxSize()
-                        .background(radialBg),
-                    contentAlignment = Alignment.TopCenter,
+                        .background(radialBg)
+                        .padding(start = 16.dp, end = 16.dp, top = 12.dp, bottom = 46.dp),
+                    contentAlignment = Alignment.Center,
                 ) {
-                    AsyncImage(
-                        model = card.logoUrl,
-                        contentDescription = card.title,
-                        contentScale = ContentScale.Fit,
-                        modifier = Modifier
-                            .padding(top = 12.dp, bottom = 44.dp)
-                            .size(44.dp)
-                            .clip(RoundedCornerShape(10.dp)),
-                    )
+                    if (card.logoOnLightSurface) {
+                        Box(
+                            modifier = Modifier
+                                .clip(RoundedCornerShape(10.dp))
+                                .background(Color.White)
+                                .padding(horizontal = 12.dp, vertical = 8.dp),
+                            contentAlignment = Alignment.Center,
+                        ) {
+                            AsyncImage(
+                                model = card.logoUrl,
+                                contentDescription = card.title,
+                                contentScale = ContentScale.Fit,
+                                modifier = Modifier
+                                    .widthIn(max = 140.dp)
+                                    .height(34.dp),
+                            )
+                        }
+                    } else {
+                        AsyncImage(
+                            model = card.logoUrl,
+                            contentDescription = card.title,
+                            contentScale = ContentScale.Fit,
+                            modifier = Modifier
+                                .size(54.dp)
+                                .clip(RoundedCornerShape(12.dp)),
+                        )
+                    }
                 }
             }
             !card.backdropUrl.isNullOrBlank() -> {

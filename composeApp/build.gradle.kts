@@ -223,6 +223,7 @@ val iosDistributionSourceDir = if (iosDistribution == "full") {
 val iosFrameworkBundleId = "com.rajatsolankii.vortex"
 val nuvioEngineAppleFramework = rootProject.file("../nuvio-engine/platform/apple/NuvioEngine.xcframework")
 val fullCommonSourceDir = project.file("src/fullCommonMain/kotlin")
+val commonTrailerSourceDir = project.file("src/commonTrailerMain/kotlin")
 val generatedRuntimeConfigDir = layout.buildDirectory.dir("generated/runtime-config/kotlin")
 val requestedGradleTasks = gradle.startParameter.taskNames.map { taskName ->
     taskName.substringAfterLast(':').lowercase()
@@ -361,6 +362,7 @@ kotlin {
 
             if (iosDistribution == "full") {
                 defaultSourceSet.kotlin.srcDir(fullCommonSourceDir)
+                defaultSourceSet.kotlin.srcDir(commonTrailerSourceDir)
             }
             defaultSourceSet.kotlin.srcDir(project.file(iosDistributionSourceDir))
             defaultSourceSet.dependencies {
@@ -402,7 +404,7 @@ kotlin {
         androidMain {
             kotlin.srcDir(project.file(androidDistributionSourceDir))
             if (androidDistribution == "full") {
-                kotlin.srcDir(fullCommonSourceDir)
+                kotlin.srcDir(commonTrailerSourceDir)
             }
 
             dependencies {
@@ -436,12 +438,7 @@ kotlin {
                 implementation("androidx.media3:media3-database:1.8.0")
                 implementation("androidx.media3:media3-effect:1.8.0")
                 implementation("androidx.annotation:annotation-experimental:1.3.1")
-                implementation(libs.mpv.android.lib)
                 implementation(fileTree(mapOf("dir" to "libs", "include" to listOf("lib-*.aar"))))
-                if (androidDistribution == "full") {
-                    implementation(files("libs/quickjs-kt-android-1.0.5-nuvio.aar"))
-                    implementation(libs.ksoup)
-                }
             }
         }
         val androidHostTest by getting {

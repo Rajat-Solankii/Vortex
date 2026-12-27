@@ -5,26 +5,26 @@ import androidx.compose.animation.core.animateDpAsState
 import androidx.compose.ui.platform.LocalWindowInfo
 import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.Crossfade
+import androidx.compose.animation.core.FastOutSlowInEasing
+import androidx.compose.animation.core.RepeatMode
+import androidx.compose.animation.core.animateFloat
+import androidx.compose.animation.core.infiniteRepeatable
+import androidx.compose.animation.core.rememberInfiniteTransition
 import androidx.compose.animation.core.tween
 import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
 import androidx.compose.foundation.background
-import androidx.compose.foundation.border
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.BoxScope
 import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
-import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
-import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.widthIn
-import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
-import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
@@ -40,6 +40,7 @@ import androidx.compose.ui.draw.alpha
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.text.font.FontStyle
 import androidx.compose.ui.text.font.FontWeight
@@ -279,27 +280,24 @@ internal fun InPlayerExtractionBufferingOverlay(
         }
     }
 
-    val statusText = when {
-        isLocalPlayback && isInitialLoading -> "Opening downloaded video..."
-        isLocalPlayback -> "Loading local file..."
-        isExtractingStream && !serverLabel.isNullOrBlank() -> "Extracting $serverLabel..."
-        isExtractingStream -> "Extracting fast stream..."
-        isInitialLoading && !serverLabel.isNullOrBlank() -> "Connecting to $serverLabel..."
-        isInitialLoading -> "Starting playback..."
-        !serverLabel.isNullOrBlank() -> "Buffering $serverLabel..."
-        else -> "Buffering stream..."
-    }
-    val subHintText = when {
-        isLocalPlayback -> "Playing offline from device storage"
-        isExtractingStream -> "Fetching data & selecting the fastest server"
-        isInitialLoading -> "Fetching stream details & selecting server"
-        else -> "Filling playback buffer"
-    }
+    val titlePulse = rememberInfiniteTransition(label = "playerLoadingTitlePulse")
+    val titleAlpha by titlePulse.animateFloat(
+        initialValue = 0.28f,
+        targetValue = 1f,
+        animationSpec = infiniteRepeatable(
+            animation = tween(durationMillis = 1_100, easing = FastOutSlowInEasing),
+            repeatMode = RepeatMode.Reverse,
+        ),
+        label = "playerLoadingTitleAlpha",
+    )
+    val displayTitle = title?.trim()?.takeIf { it.isNotEmpty() }
+        ?: serverLabel?.trim()?.takeIf { it.isNotEmpty() }
+        ?: if (isLocalPlayback) "Loading video" else "Loading"
 
     val tokens = MaterialTheme.nuvio
     BoxWithConstraints(
         modifier = modifier.background(
-            if (isInitialLoading) tokens.colors.background else Color.Black.copy(alpha = 0.45f),
+            if (isInitialLoading) tokens.colors.background else Color.Black.copy(alpha = 0.52f),
         ),
         contentAlignment = Alignment.Center,
     ) {
@@ -328,92 +326,55 @@ internal fun InPlayerExtractionBufferingOverlay(
             )
         }
 
-        val cardShape = RoundedCornerShape(if (compact) NuvioTokens.Radius.xl else NuvioTokens.Radius.xxl)
         Column(
             horizontalAlignment = Alignment.CenterHorizontally,
             verticalArrangement = Arrangement.Center,
             modifier = Modifier
-                .padding(horizontal = if (compact) 18.dp else 32.dp)
-                .widthIn(max = if (compact) 340.dp else 460.dp)
-                .clip(cardShape)
-                .background(Color(0xFF1C1C1E).copy(alpha = 0.68f))
-                .border(
-                    width = tokens.borders.thin,
-                    color = Color.White.copy(alpha = 0.16f),
-                    shape = cardShape,
-                )
-                .padding(
-                    horizontal = if (compact) 16.dp else 24.dp,
-                    vertical = if (compact) 12.dp else 18.dp,
-                ),
+                .padding(horizontal = if (compact) 24.dp else 40.dp)
+                .widthIn(max = if (compact) 340.dp else 500.dp),
         ) {
-            if (isInitialLoading && (!logo.isNullOrBlank() || !title.isNullOrBlank())) {
-                var cardLogoFailed by remember(logo) { mutableStateOf(false) }
-                if (!logo.isNullOrBlank() && !cardLogoFailed) {
+            var logoFailed by remember(logo) { mutableStateOf(false) }
+            Box(
+                contentAlignment = Alignment.Center,
+                modifier = Modifier.graphicsLayer { alpha = titleAlpha },
+            ) {
+                if (!logo.isNullOrBlank() && !logoFailed) {
                     AsyncImage(
                         model = logo,
-                        contentDescription = title,
+                        contentDescription = displayTitle,
                         contentScale = ContentScale.Fit,
-                        onError = { cardLogoFailed = true },
+                        onError = { logoFailed = true },
                         modifier = Modifier
-                            .padding(bottom = if (compact) 8.dp else 12.dp)
-                            .widthIn(max = if (compact) 180.dp else 240.dp)
-                            .height(if (compact) 40.dp else 56.dp),
+                            .widthIn(max = if (compact) 190.dp else 260.dp)
+                            .height(if (compact) 44.dp else 62.dp),
                     )
-                } else if (!title.isNullOrBlank()) {
+                } else {
                     Text(
-                        text = title,
+                        text = displayTitle,
                         color = Color.White,
-                        fontSize = if (compact) 17.sp else 21.sp,
+                        fontSize = if (compact) 21.sp else 28.sp,
                         fontWeight = FontWeight.ExtraBold,
+                        letterSpacing = 0.4.sp,
                         textAlign = TextAlign.Center,
                         maxLines = 2,
                         overflow = TextOverflow.Ellipsis,
-                        modifier = Modifier.padding(bottom = if (compact) 8.dp else 12.dp),
-                    )
-                }
-            }
-            Row(
-                verticalAlignment = Alignment.CenterVertically,
-                horizontalArrangement = Arrangement.spacedBy(if (compact) 10.dp else 12.dp),
-            ) {
-                Box(
-                    modifier = Modifier
-                        .size(if (compact) 28.dp else 34.dp)
-                        .clip(CircleShape)
-                        .background(Color.White.copy(alpha = 0.10f))
-                        .border(tokens.borders.hairline, Color.White.copy(alpha = 0.18f), CircleShape),
-                    contentAlignment = Alignment.Center,
-                ) {
-                    CircularProgressIndicator(
-                        modifier = Modifier.size(if (compact) 17.dp else 21.dp),
-                        color = Color.White.copy(alpha = 0.92f),
-                        trackColor = Color.White.copy(alpha = 0.16f),
-                        strokeWidth = 2.2.dp,
-                    )
-                }
-                Column(modifier = Modifier.weight(1f, fill = false)) {
-                    Text(
-                        text = statusText,
-                        color = tokens.colors.textPrimary,
-                        fontSize = if (compact) 13.sp else 15.sp,
-                        fontWeight = FontWeight.SemiBold,
-                        maxLines = 1,
-                        overflow = TextOverflow.Ellipsis,
-                    )
-                    Text(
-                        text = subHintText,
-                        color = tokens.colors.textSecondary,
-                        fontSize = if (compact) 10.5.sp else 12.sp,
-                        maxLines = 1,
-                        overflow = TextOverflow.Ellipsis,
                     )
                 }
             }
 
-            if (!isLocalPlayback) {
-                Spacer(Modifier.height(if (compact) 8.dp else 12.dp))
+            Spacer(Modifier.height(if (compact) 10.dp else 14.dp))
 
+            if (isLocalPlayback) {
+                Text(
+                    text = "Playing offline from device storage",
+                    color = tokens.colors.textSecondary.copy(alpha = 0.88f),
+                    fontSize = if (compact) 11.5.sp else 13.sp,
+                    fontStyle = FontStyle.Italic,
+                    textAlign = TextAlign.Center,
+                    maxLines = 2,
+                    overflow = TextOverflow.Ellipsis,
+                )
+            } else {
                 Crossfade(
                     targetState = quoteIndex,
                     animationSpec = tween(
@@ -424,10 +385,10 @@ internal fun InPlayerExtractionBufferingOverlay(
                 ) { idx ->
                     Text(
                         text = "\u201C${PLAYER_EXTRACTION_QUOTES[idx]}\u201D",
-                        color = tokens.colors.textPrimary.copy(alpha = 0.84f),
-                        fontSize = if (compact) 11.sp else 12.5.sp,
+                        color = tokens.colors.textPrimary.copy(alpha = 0.78f),
+                        fontSize = if (compact) 11.5.sp else 13.sp,
                         fontStyle = FontStyle.Italic,
-                        lineHeight = if (compact) 15.sp else 18.sp,
+                        lineHeight = if (compact) 16.sp else 19.sp,
                         textAlign = TextAlign.Center,
                         maxLines = 2,
                         overflow = TextOverflow.Ellipsis,
@@ -437,7 +398,7 @@ internal fun InPlayerExtractionBufferingOverlay(
 
                 AnimatedVisibility(visible = takingLong) {
                     Column(horizontalAlignment = Alignment.CenterHorizontally) {
-                        Spacer(Modifier.height(if (compact) 8.dp else 12.dp))
+                        Spacer(Modifier.height(if (compact) 10.dp else 14.dp))
                         Text(
                             text = "Taking a while? Try switching to another server.",
                             color = Color(0xFFFFD54F),

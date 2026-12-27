@@ -123,7 +123,7 @@ class PlayerPortraitServerSelectionTest {
 
         val next = runtime.nextBackupServerCandidate(servers)
         assertNotNull(next)
-        assertEquals(VortexServer.SERVER3.displayName, next.displayServerLabel())
+        assertEquals(VortexServer.VIDLINK.displayName, next.displayServerLabel())
 
         val fallbackUrl = runtime.resolveWebFallbackEmbedUrl()
         assertEquals(server1Url, fallbackUrl)

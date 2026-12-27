@@ -51,10 +51,10 @@ class VortexBuiltinAddonTest {
         )
         val payload = VortexBuiltinAddon.respond(url)
         assertTrue(payload.contains("https://nxsha.space/embed/tv/1399/2/5"))
-        assertTrue(payload.contains("https://vidrock.net/embed/tv/1399/2/5"))
-        assertTrue(payload.contains("\"name\":\"Vortex Server 1\""))
-        assertTrue(payload.contains("\"name\":\"Vortex Server 7\""))
-        assertEquals(VortexServer.entries.size, Regex("\"url\"").findAll(payload).count())
+        assertTrue(payload.contains("https://vidrock.net/tv/1399/2/5"))
+        assertTrue(payload.contains("\"name\":\"Vortex Player 1\""))
+        assertTrue(payload.contains("\"name\":\"Vortex Player 9\""))
+        assertEquals(VortexServers.priorityOrder.size, Regex("\"url\"").findAll(payload).count())
     }
 
     @Test
@@ -64,7 +64,7 @@ class VortexBuiltinAddonTest {
         assertEquals("https://vixsrc.to/embed/movie/550", movieUrl)
         assertTrue(VortexServers.isEmbedUrl(movieUrl))
         assertFalse(VortexServers.isEmbedUrl("https://cdn.example.com/video.mp4"))
-        assertEquals(VortexServer.entries.size, VortexServers.sourcesForUrl(movieUrl).size)
+        assertEquals(VortexServers.priorityOrder.size, VortexServers.sourcesForUrl(movieUrl).size)
     }
 
     @Test
@@ -83,7 +83,7 @@ class VortexBuiltinAddonTest {
         assertFalse(VortexAdShield.isAdUrl("https://vidrock.net/embed/movie/550"))
         assertTrue(VortexAdShield.shouldBlockNavigation("market://details?id=x", "vidrock.net"))
         assertTrue(VortexAdShield.shouldBlockNavigation("https://random-casino.example/", "vidrock.net"))
-        assertFalse(VortexAdShield.shouldBlockNavigation("https://vidrock.net/embed/tv/1/1/1", "vidrock.net"))
+        assertFalse(VortexAdShield.shouldBlockNavigation("https://vidrock.net/tv/1/1/1", "vidrock.net"))
     }
 
     @Test
@@ -100,18 +100,10 @@ class VortexBuiltinAddonTest {
     }
 
     @Test
-    fun serversExposeOneToSevenAndTmdbAnimeFilterDetectsJapaneseAnimation() {
+    fun playersExposeOneToNineAndTmdbAnimeFilterDetectsJapaneseAnimation() {
         assertEquals(
-            listOf(
-                "Vortex Server 1",
-                "Vortex Server 2",
-                "Vortex Server 3",
-                "Vortex Server 4",
-                "Vortex Server 5",
-                "Vortex Server 6",
-                "Vortex Server 7",
-            ),
-            VortexServer.entries.map { it.displayName },
+            (1..9).map { "Vortex Player $it" },
+            VortexServers.priorityOrder.map { it.displayName },
         )
         val instant = VortexBuiltinAddon.instantStreamsFor(
             type = "series",
@@ -120,9 +112,9 @@ class VortexBuiltinAddonTest {
             season = 2,
             episode = 5,
         )
-        assertEquals(VortexServer.entries.size, instant.size)
-        assertEquals("Vortex Server 1", instant.first().name)
-        assertEquals("Vortex Server 7", instant.last().name)
+        assertEquals(VortexServers.priorityOrder.size, instant.size)
+        assertEquals("Vortex Player 1", instant.first().name)
+        assertEquals("Vortex Player 9", instant.last().name)
 
         val japaneseAnime = buildJsonObject {
             putJsonArray("genre_ids") { add(16); add(10759) }
@@ -139,10 +131,36 @@ class VortexBuiltinAddonTest {
     }
 
     @Test
-    fun targetParsingReversesAllSevenEmbedServerFormats() {
+    fun restoredPlayerLinksKeepTheEpisodeAndPreferredPlayer() {
+        val target = VortexEmbedTarget(314, isSeries = true, season = 2, episode = 11)
+        val links = listOf(
+            "https://vidlink.pro/tv/314/2/11",
+            "https://vidfast.pro/tv/314/2/11?autoPlay=true",
+            "https://vidrock.net/tv/314/2/11",
+            "https://vidsrc.wtf/api/1/tv/?id=314&s=2&e=11",
+            "https://vidnest.fun/tv/314/2/11",
+            "https://mapple.tv/watch/tv/314-2-11",
+            "https://www.vidy.st/tv/314/2/11?autoPlay=true",
+        )
+        links.forEach { assertEquals(target, VortexServers.targetForUrl(it), it) }
+        val legacyUrl = "https://vidrock.net/embed/tv/314/2/11"
+        assertTrue(VortexServers.isEmbedUrl(legacyUrl))
+        val sources = VortexServers.sourcesForUrl(legacyUrl)
+        assertEquals(links, sources.drop(2).map { it.url })
+        assertEquals(links.last(), VortexServers.inPriorityOrder(sources, VortexServer.VIDKING).first().url)
+    }
+
+    @Test
+    fun targetParsingReversesAllEmbedServerFormats() {
         val movieTarget = VortexEmbedTarget(tmdbId = 1726, isSeries = false)
         val tvTarget = VortexEmbedTarget(tmdbId = 1399, isSeries = true, season = 2, episode = 5)
         for (server in VortexServer.entries) {
+            for (target in listOf(movieTarget, tvTarget)) {
+                val url = server.embedUrl(target)
+                assertTrue(VortexServers.isEmbedUrl(url), url)
+                assertEquals(server, VortexServers.serverFor(url))
+                assertFalse(VortexServers.isEmbedUrl("https://${server.host}/movie/1726/master.m3u8"))
+            }
             assertEquals(movieTarget, VortexServers.targetForUrl(server.embedUrl(movieTarget)), server.name)
             assertEquals(tvTarget, VortexServers.targetForUrl(server.embedUrl(tvTarget)), server.name)
         }

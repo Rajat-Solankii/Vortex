@@ -4,6 +4,8 @@ import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.channels.Channel
 import kotlinx.coroutines.coroutineScope
+import kotlinx.coroutines.CompletableDeferred
+import kotlinx.coroutines.joinAll
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withTimeoutOrNull
 
@@ -59,4 +61,41 @@ internal suspend fun <T : Any> raceInPriorityOrder(
         jobs.forEach { it.cancel() }
         winner
     }
+}
+
+/**
+ * Start cheap HTTP requests and two web players together. A third worker joins only on
+ * slow starts. Each worker takes another candidate immediately on failure. Android also
+ * restricts actual WebViews to one on low-memory devices.
+ */
+internal suspend fun racePlayerSources(
+    sources: List<VortexEmbedSource>,
+    attempt: suspend (source: VortexEmbedSource, http: Boolean) -> VortexExtractedMedia?,
+): VortexExtractedMedia? = coroutineScope {
+    val results = Channel<VortexExtractedMedia>(capacity = 1)
+    val queue = Channel<VortexEmbedSource>(Channel.UNLIMITED)
+    sources.forEach { queue.trySend(it) }
+    queue.close()
+    val jobs = sources.filter { it.server.fetchStrategy.triesHttp }.map { source ->
+        launch { attempt(source, true)?.let { results.trySend(it) } }
+    }.toMutableList()
+    val drained = CompletableDeferred<Unit>()
+    repeat(minOf(3, sources.size)) { worker ->
+        jobs += launch {
+            if (worker == 2 && withTimeoutOrNull(1_200L) { drained.await() } != null) return@launch
+            for (source in queue) {
+                val media = attempt(source, false) ?: continue
+                results.trySend(media)
+                break
+            }
+            drained.complete(Unit)
+        }
+    }
+    launch {
+        jobs.joinAll()
+        results.close()
+    }
+    val first = results.receiveCatching().getOrNull()
+    jobs.forEach { it.cancel() }
+    first
 }

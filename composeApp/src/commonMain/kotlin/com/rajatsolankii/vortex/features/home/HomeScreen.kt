@@ -1473,12 +1473,8 @@ fun HomeScreen(
                                 cards = cards,
                                 sectionPadding = homeSectionPadding,
                                 animationsEnabled = xperienceSettings.hubAnimationsEnabled && xperienceSettings.canvasProvidersEnabled,
-                                helperNote = if (!hasPersonalTmdbKey) {
-                                    if (homeMode.isAnime) {
-                                        "Add TMDB API key in Sources for exact anime-by-platform filtering ›"
-                                    } else {
-                                        "Add TMDB API key in Sources for all live TMDB providers ›"
-                                    }
+                                helperNote = if (!hasPersonalTmdbKey && !homeMode.isAnime) {
+                                    "Add TMDB API key in Sources for all live TMDB providers ›"
                                 } else {
                                     null
                                 },

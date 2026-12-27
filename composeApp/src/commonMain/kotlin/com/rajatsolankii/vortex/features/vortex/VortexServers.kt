@@ -14,10 +14,10 @@ enum class VortexServer(
     val fetchStrategy: VortexFetchStrategy,
 ) {
     // Next.js shell, media is requested from client JS. Shown as "Server 2" (second choice).
-    SERVER1("Vortex Server 2", fetchStrategy = VortexFetchStrategy.WEBVIEW_FIRST),
+    SERVER1("Vortex Player 2", fetchStrategy = VortexFetchStrategy.WEBVIEW_FIRST),
     // Proxy iframe whose master playlist can be read straight from HTML. Shown as "Server 1":
     // it resolves fastest, so it is tried first.
-    SERVER2("Vortex Server 1", recommendedForAnime = true, fetchStrategy = VortexFetchStrategy.HTTP_FIRST),
+    SERVER2("Vortex Player 1", recommendedForAnime = true, fetchStrategy = VortexFetchStrategy.HTTP_FIRST),
     // Server list comes from a JS fetch, the player picks a host at runtime.
     SERVER3("Vortex Server 3", fetchStrategy = VortexFetchStrategy.WEBVIEW_FIRST),
     // Iframe src is set by JS after an ad check; slow and heavy.
@@ -26,8 +26,15 @@ enum class VortexServer(
     SERVER5("Vortex Server 5", fetchStrategy = VortexFetchStrategy.WEBVIEW_ONLY),
     // Vite SPA shell (~1 KB HTML), everything is client-side.
     SERVER6("Vortex Server 6", fetchStrategy = VortexFetchStrategy.WEBVIEW_FIRST),
-    // Large obfuscated SPA bundle, media appears only after JS runs.
-    SERVER7("Vortex Server 7", fetchStrategy = VortexFetchStrategy.WEBVIEW_FIRST),
+    // Movie and series embeds from the OpenStream extension catalog (beta, faab7ea).
+    // Keep SERVER7 as the identity for both old and new Vidrock links.
+    VIDLINK("Vortex Player 3", fetchStrategy = VortexFetchStrategy.WEBVIEW_ONLY),
+    VIDFAST("Vortex Player 4", fetchStrategy = VortexFetchStrategy.WEBVIEW_ONLY),
+    SERVER7("Vortex Player 5", fetchStrategy = VortexFetchStrategy.WEBVIEW_ONLY),
+    VIDSRC("Vortex Player 6", fetchStrategy = VortexFetchStrategy.WEBVIEW_ONLY),
+    VIDNEST("Vortex Player 7", fetchStrategy = VortexFetchStrategy.WEBVIEW_ONLY),
+    MAPPLE("Vortex Player 8", fetchStrategy = VortexFetchStrategy.WEBVIEW_ONLY),
+    VIDKING("Vortex Player 9", fetchStrategy = VortexFetchStrategy.WEBVIEW_ONLY),
     ;
 
     fun embedUrl(target: VortexEmbedTarget): String {
@@ -42,7 +49,13 @@ enum class VortexServer(
             SERVER4 -> if (tv) "https://ythd.org/embed/$id/$s-$e" else "https://ythd.org/embed/$id"
             SERVER5 -> if (tv) "https://vixsrc.to/embed/tv/$id/$s/$e" else "https://vixsrc.to/embed/movie/$id"
             SERVER6 -> if (tv) "https://vidcore.io/embed/tv/$id/$s/$e" else "https://vidcore.io/embed/movie/$id"
-            SERVER7 -> if (tv) "https://vidrock.net/embed/tv/$id/$s/$e" else "https://vidrock.net/embed/movie/$id"
+            VIDLINK -> if (tv) "https://vidlink.pro/tv/$id/$s/$e" else "https://vidlink.pro/movie/$id"
+            VIDFAST -> if (tv) "https://vidfast.pro/tv/$id/$s/$e?autoPlay=true" else "https://vidfast.pro/movie/$id?autoPlay=true"
+            SERVER7 -> if (tv) "https://vidrock.net/tv/$id/$s/$e" else "https://vidrock.net/movie/$id"
+            VIDSRC -> if (tv) "https://vidsrc.wtf/api/1/tv/?id=$id&s=$s&e=$e" else "https://vidsrc.wtf/api/1/movie/?id=$id"
+            VIDNEST -> if (tv) "https://vidnest.fun/tv/$id/$s/$e" else "https://vidnest.fun/movie/$id"
+            MAPPLE -> if (tv) "https://mapple.tv/watch/tv/$id-$s-$e" else "https://mapple.tv/watch/movie/$id"
+            VIDKING -> if (tv) "https://www.vidy.st/tv/$id/$s/$e?autoPlay=true" else "https://www.vidy.st/movie/$id?autoPlay=true"
         }
     }
 
@@ -86,32 +99,38 @@ data class VortexEmbedSource(
 )
 
 object VortexServers {
-    private val serverHosts: Set<String> by lazy { VortexServer.entries.map { it.host }.toSet() }
+    private val serversByHost by lazy { VortexServer.entries.associateBy { it.host } }
 
     // Embed URL -> what it plays, so the player can offer every server for the same title.
     private val targetsByUrl = MutableStateFlow<Map<String, VortexEmbedTarget>>(emptyMap())
 
     /** True when [url] points at one of the Vortex embed servers (not a direct media file). */
     fun isEmbedUrl(url: String?): Boolean {
-        val host = url?.let(VortexAdShield::hostOf) ?: return false
-        // Some servers serve the extracted playlist from the same host as the embed page, so the
-        // host alone can't tell a page from a video; every embed page has an /embed/ path.
-        if (!url.substringBefore('?').contains("/embed/")) return false
-        return serverHosts.any { serverHost -> host == serverHost || host.endsWith(".$serverHost") }
+        val server = url?.let(::serverFor) ?: return false
+        // Playlists can share a host with the player. Match the page path, not the host alone.
+        val path = url.substringAfter("://").substringAfter('/', "").substringBefore('?').substringBefore('#')
+        if (path.startsWith("embed/")) return true
+        val target = parseTarget(url) ?: return false
+        val expected = server.embedUrl(target).substringAfter("://").substringAfter('/').substringBefore('?')
+        return path == expected
     }
 
     fun serverFor(url: String): VortexServer? {
         val host = VortexAdShield.hostOf(url) ?: return null
-        return VortexServer.entries.firstOrNull { host == it.host || host.endsWith(".${it.host}") }
+        return serversByHost[host] ?: serversByHost.entries.firstOrNull { host.endsWith(".${it.key}") }?.value
     }
 
-    /**
-     * Servers the app offers and tries, in order. Only Servers 1 and 2 reliably play in the app;
-     * the others stay defined so old links still parse, but are never offered or raced.
-     */
+    // SERVER3 through SERVER6 remain readable for saved links only.
     val priorityOrder: List<VortexServer> = listOf(
         VortexServer.SERVER2,
         VortexServer.SERVER1,
+        VortexServer.VIDLINK,
+        VortexServer.VIDFAST,
+        VortexServer.SERVER7,
+        VortexServer.VIDSRC,
+        VortexServer.VIDNEST,
+        VortexServer.MAPPLE,
+        VortexServer.VIDKING,
     )
 
     /** Server the viewer chose by hand in this session; automatic fallbacks never change it. */
@@ -212,6 +231,16 @@ object VortexServers {
         val query = cleanUrl.substringAfter('?', "")
         val segments = path.split('/').filter(String::isNotBlank)
 
+        if (segments.size == 3 && segments[0] == "watch" && segments[1] == "tv") {
+            val parts = segments[2].split('-')
+            if (parts.size != 3) return null
+            return VortexEmbedTarget(
+                tmdbId = parts[0].toIntOrNull() ?: return null,
+                isSeries = true,
+                season = parts[1].toIntOrNull() ?: return null,
+                episode = parts[2].toIntOrNull() ?: return null,
+            )
+        }
         val tvIndex = segments.indexOf("tv")
         if (tvIndex >= 0 && segments.size >= tvIndex + 4) {
             val id = segments[tvIndex + 1].toIntOrNull() ?: return null

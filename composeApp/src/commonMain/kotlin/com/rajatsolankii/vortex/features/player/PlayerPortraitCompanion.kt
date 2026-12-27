@@ -1,8 +1,13 @@
 package com.rajatsolankii.vortex.features.player
 
+import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.animateColorAsState
 import androidx.compose.animation.animateContentSize
 import androidx.compose.animation.core.tween
+import androidx.compose.animation.expandVertically
+import androidx.compose.animation.fadeIn
+import androidx.compose.animation.fadeOut
+import androidx.compose.animation.shrinkVertically
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
@@ -31,9 +36,13 @@ import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.rounded.List
 import androidx.compose.material.icons.rounded.Check
 import androidx.compose.material.icons.rounded.Download
+import androidx.compose.material.icons.rounded.KeyboardArrowDown
+import androidx.compose.material.icons.rounded.KeyboardArrowUp
 import androidx.compose.material.icons.rounded.PlayArrow
 import androidx.compose.material.icons.rounded.Refresh
 import androidx.compose.material.icons.rounded.Share
+import com.rajatsolankii.vortex.features.streams.BestServerRanker
+import com.rajatsolankii.vortex.features.streams.RankedStreamOption
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
@@ -47,6 +56,7 @@ import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.produceState
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import com.rajatsolankii.vortex.features.vortex.CinemetaApi
 import androidx.compose.ui.Alignment
@@ -312,7 +322,16 @@ internal fun PlayerPortraitCompanion(
         (groupedEpisodes[selectedSeason] ?: emptyList()).sortedBy { it.episode ?: 0 }
     }
 
-    val episodeRowState = rememberLazyListState()
+    val initialEpisodeIndex = remember(seasonEpisodes, selectedSeason, activeSeasonNumber, activeEpisodeNumber) {
+        if (selectedSeason == activeSeasonNumber && activeEpisodeNumber != null) {
+            seasonEpisodes.indexOfFirst { it.season == activeSeasonNumber && it.episode == activeEpisodeNumber }
+                .coerceAtLeast(0)
+        } else {
+            0
+        }
+    }
+    val episodeRowState = rememberLazyListState(initialFirstVisibleItemIndex = initialEpisodeIndex)
+    var positionedEpisodeSeason by remember { mutableStateOf<Int?>(null) }
     LaunchedEffect(selectedSeason, seasonEpisodes, activeSeasonNumber, activeEpisodeNumber) {
         if (seasonEpisodes.isEmpty()) return@LaunchedEffect
         val activeIdx = if (selectedSeason == activeSeasonNumber && activeEpisodeNumber != null) {
@@ -321,7 +340,14 @@ internal fun PlayerPortraitCompanion(
             -1
         }
         if (activeIdx >= 0) {
-            episodeRowState.animateScrollToItem(activeIdx)
+            val isJump = positionedEpisodeSeason != selectedSeason ||
+                kotlin.math.abs(episodeRowState.firstVisibleItemIndex - activeIdx) > 3
+            if (isJump) {
+                episodeRowState.scrollToItem(activeIdx)
+            } else if (episodeRowState.firstVisibleItemIndex != activeIdx) {
+                episodeRowState.animateScrollToItem(activeIdx)
+            }
+            positionedEpisodeSeason = selectedSeason
         }
     }
 
@@ -570,6 +596,10 @@ internal fun PlayerPortraitCompanion(
                 var selectedAddonFilter by remember(parentMetaId, activeSeasonNumber, activeEpisodeNumber) {
                     mutableStateOf<String?>(null)
                 }
+                // Hidden by default; tap the Servers header to expand via dropdown.
+                var serversExpanded by rememberSaveable(parentMetaId, activeSeasonNumber, activeEpisodeNumber) {
+                    mutableStateOf(false)
+                }
                 val selectedQuality by VideoQualitySettings.quality.collectAsState()
                 LaunchedEffect(Unit) { VideoQualitySettings.ensureLoaded() }
                 val providerTabs = remember(cleanServers) {
@@ -580,7 +610,7 @@ internal fun PlayerPortraitCompanion(
                             addonId to label
                         }
                 }
-                val visibleServers = remember(cleanServers, isAnimeServers, dubSelected, selectedQuality, selectedAddonFilter) {
+                val rankedVisible = remember(cleanServers, isAnimeServers, dubSelected, selectedQuality, selectedAddonFilter, isSeries) {
                     val byAddon = if (selectedAddonFilter != null && cleanServers.any { it.addonId == selectedAddonFilter }) {
                         cleanServers.filter { it.addonId == selectedAddonFilter }
                     } else {
@@ -598,10 +628,45 @@ internal fun PlayerPortraitCompanion(
                         val (animeList, externalList) = animeSorted.partition {
                             com.rajatsolankii.vortex.features.vortex.VortexAnimeBackend.isAnimeStreamUrl(it.playableDirectUrl)
                         }
-                        animeList + sortStreamsByQuality(externalList, selectedQuality)
+                        val animeRanked = animeList.mapIndexed { idx, stream ->
+                            BestServerRanker.rank(
+                                streams = listOf(stream),
+                                preferredQuality = selectedQuality,
+                                isEpisode = isSeries,
+                            ).first().copy(originalIndex = idx, isBestMatch = idx == 0)
+                        }
+                        val externalRanked = BestServerRanker.rank(
+                            streams = externalList,
+                            preferredQuality = selectedQuality,
+                            isEpisode = isSeries,
+                        ).map { it.copy(isBestMatch = animeRanked.isEmpty() && it.isBestMatch) }
+                        animeRanked + externalRanked
                     } else {
-                        sortStreamsByQuality(byAddon, selectedQuality)
+                        val filteredByQuality = filterStreamsByExactQuality(
+                            streams = byAddon,
+                            quality = selectedQuality,
+                        )
+                        BestServerRanker.rank(
+                            streams = filteredByQuality,
+                            preferredQuality = selectedQuality,
+                            isEpisode = isSeries,
+                        )
                     }
+                }
+                val visibleServers = remember(rankedVisible) { rankedVisible.map { it.stream } }
+                val bestOption = remember(rankedVisible) { rankedVisible.firstOrNull { it.isBestMatch } }
+                val selectedServerIndex = remember(
+                    visibleServers,
+                    activeSourceUrl,
+                    activeVortexEmbedUrl,
+                    activeStreamTitle,
+                ) {
+                    resolveSelectedServerIndex(
+                        allServers = visibleServers,
+                        activeSourceUrl = activeSourceUrl,
+                        activeVortexEmbedUrl = activeVortexEmbedUrl,
+                        activeStreamTitle = activeStreamTitle,
+                    )
                 }
                 val subCount = remember(cleanServers, isAnimeServers) {
                     if (isAnimeServers) com.rajatsolankii.vortex.features.vortex.VortexAnimeServerRegistry.filterByAudioBucket(cleanServers, false).size else 0
@@ -613,7 +678,8 @@ internal fun PlayerPortraitCompanion(
                 Row(
                     modifier = Modifier
                         .fillMaxWidth()
-                        .padding(horizontal = 16.dp),
+                        .clickable { serversExpanded = !serversExpanded }
+                        .padding(horizontal = 16.dp, vertical = 4.dp),
                     verticalAlignment = Alignment.CenterVertically,
                 ) {
                     Box(
@@ -630,7 +696,7 @@ internal fun PlayerPortraitCompanion(
                         style = MaterialTheme.typography.titleMedium.copy(fontWeight = FontWeight.ExtraBold),
                     )
                     Spacer(Modifier.width(8.dp))
-                    if (isAnimeServers) {
+                    if (isAnimeServers && serversExpanded) {
                         AnimeAudioBucketToggle(
                             dubSelected = dubSelected,
                             subCount = subCount,
@@ -640,12 +706,19 @@ internal fun PlayerPortraitCompanion(
                     } else {
                         Text(
                             text = when {
-                                visibleServers.isNotEmpty() -> "${visibleServers.size} servers"
+                                visibleServers.isNotEmpty() -> {
+                                    val summary = bestOption?.serverName?.let { "$it · ${visibleServers.size}" }
+                                        ?: "${visibleServers.size} servers"
+                                    summary
+                                }
                                 isLocalPlayback && !isSourcesLoading -> "Playing offline"
                                 else -> "Searching..."
                             },
                             color = tokens.colors.textMuted,
                             style = MaterialTheme.typography.labelMedium,
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis,
+                            modifier = Modifier.weight(1f, fill = false),
                         )
                     }
                     Spacer(Modifier.weight(1f))
@@ -655,7 +728,8 @@ internal fun PlayerPortraitCompanion(
                             strokeWidth = 2.dp,
                             color = tokens.colors.textPrimary,
                         )
-                    } else {
+                        Spacer(Modifier.width(6.dp))
+                    } else if (serversExpanded) {
                         IconButton(
                             onClick = onReloadServers,
                             modifier = Modifier.size(32.dp),
@@ -668,134 +742,182 @@ internal fun PlayerPortraitCompanion(
                             )
                         }
                     }
+                    Icon(
+                        imageVector = if (serversExpanded) Icons.Rounded.KeyboardArrowUp else Icons.Rounded.KeyboardArrowDown,
+                        contentDescription = if (serversExpanded) "Hide servers" else "Show servers",
+                        tint = tokens.colors.textSecondary,
+                        modifier = Modifier.size(22.dp),
+                    )
                 }
 
-                Spacer(Modifier.height(10.dp))
+                AnimatedVisibility(
+                    visible = serversExpanded,
+                    enter = expandVertically(tween(220)) + fadeIn(tween(180)),
+                    exit = shrinkVertically(tween(180)) + fadeOut(tween(140)),
+                ) {
+                    Column {
+                        Spacer(Modifier.height(10.dp))
 
-                if (providerTabs.size > 1) {
-                    LazyRow(
-                        contentPadding = PaddingValues(horizontal = 16.dp),
-                        horizontalArrangement = Arrangement.spacedBy(6.dp),
-                        verticalAlignment = Alignment.CenterVertically,
-                    ) {
-                        item(key = "provider_all") {
-                            val active = selectedAddonFilter == null
+                        if (bestOption != null && selectedServerIndex != 0 && !isLocalPlayback) {
+                            Row(
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .padding(horizontal = 16.dp)
+                                    .clip(RoundedCornerShape(14.dp))
+                                    .background(Color(0xFFF59E0B))
+                                    .clickable { onServerSelected(bestOption.stream) }
+                                    .padding(horizontal = 14.dp, vertical = 10.dp),
+                                verticalAlignment = Alignment.CenterVertically,
+                                horizontalArrangement = Arrangement.spacedBy(10.dp),
+                            ) {
+                                Icon(
+                                    imageVector = Icons.Rounded.PlayArrow,
+                                    contentDescription = null,
+                                    tint = Color(0xFF141006),
+                                    modifier = Modifier.size(20.dp),
+                                )
+                                Column(modifier = Modifier.weight(1f)) {
+                                    Text(
+                                        text = "Play best for this device",
+                                        color = Color(0xFF141006),
+                                        fontSize = 13.sp,
+                                        fontWeight = FontWeight.ExtraBold,
+                                        maxLines = 1,
+                                    )
+                                    Text(
+                                        text = listOfNotNull(
+                                            bestOption.qualityLabel,
+                                            bestOption.codecLabel,
+                                            bestOption.sizeLabel,
+                                            bestOption.serverName,
+                                        ).joinToString(" · "),
+                                        color = Color(0xFF141006).copy(alpha = 0.80f),
+                                        fontSize = 11.sp,
+                                        fontWeight = FontWeight.SemiBold,
+                                        maxLines = 1,
+                                        overflow = TextOverflow.Ellipsis,
+                                    )
+                                }
+                            }
+                            Spacer(Modifier.height(10.dp))
+                        }
+
+                        if (providerTabs.size > 1) {
+                            LazyRow(
+                                contentPadding = PaddingValues(horizontal = 16.dp),
+                                horizontalArrangement = Arrangement.spacedBy(6.dp),
+                                verticalAlignment = Alignment.CenterVertically,
+                            ) {
+                                item(key = "provider_all") {
+                                    val active = selectedAddonFilter == null
+                                    Box(
+                                        modifier = Modifier
+                                            .clip(RoundedCornerShape(NuvioTokens.Radius.full))
+                                            .background(if (active) Color.White.copy(alpha = 0.22f) else Color.White.copy(alpha = 0.06f))
+                                            .border(
+                                                0.75.dp,
+                                                if (active) Color.White.copy(alpha = 0.55f) else Color.White.copy(alpha = 0.12f),
+                                                RoundedCornerShape(NuvioTokens.Radius.full),
+                                            )
+                                            .clickable { selectedAddonFilter = null }
+                                            .padding(horizontal = 10.dp, vertical = 4.dp),
+                                    ) {
+                                        Text(
+                                            text = "All (${cleanServers.size})",
+                                            color = if (active) Color.White else Color.White.copy(alpha = 0.72f),
+                                            fontSize = 11.sp,
+                                            fontWeight = if (active) FontWeight.Bold else FontWeight.Medium,
+                                            maxLines = 1,
+                                            softWrap = false,
+                                        )
+                                    }
+                                }
+                                items(providerTabs, key = { it.first }) { (addonId, addonLabel) ->
+                                    val active = selectedAddonFilter == addonId
+                                    val count = cleanServers.count { it.addonId == addonId }
+                                    Box(
+                                        modifier = Modifier
+                                            .clip(RoundedCornerShape(NuvioTokens.Radius.full))
+                                            .background(if (active) Color.White.copy(alpha = 0.22f) else Color.White.copy(alpha = 0.06f))
+                                            .border(
+                                                0.75.dp,
+                                                if (active) Color.White.copy(alpha = 0.55f) else Color.White.copy(alpha = 0.12f),
+                                                RoundedCornerShape(NuvioTokens.Radius.full),
+                                            )
+                                            .clickable { selectedAddonFilter = if (active) null else addonId }
+                                            .padding(horizontal = 10.dp, vertical = 4.dp),
+                                    ) {
+                                        Text(
+                                            text = "$addonLabel ($count)",
+                                            color = if (active) Color.White else Color.White.copy(alpha = 0.72f),
+                                            fontSize = 11.sp,
+                                            fontWeight = if (active) FontWeight.Bold else FontWeight.Medium,
+                                            maxLines = 1,
+                                            softWrap = false,
+                                        )
+                                    }
+                                }
+                            }
+                            Spacer(Modifier.height(8.dp))
+                        }
+
+                        if (rankedVisible.isEmpty()) {
                             Box(
                                 modifier = Modifier
-                                    .clip(RoundedCornerShape(NuvioTokens.Radius.full))
-                                    .background(if (active) Color.White.copy(alpha = 0.22f) else Color.White.copy(alpha = 0.06f))
-                                    .border(
-                                        0.75.dp,
-                                        if (active) Color.White.copy(alpha = 0.55f) else Color.White.copy(alpha = 0.12f),
-                                        RoundedCornerShape(NuvioTokens.Radius.full),
+                                    .fillMaxWidth()
+                                    .padding(horizontal = 16.dp)
+                                    .nuvioGlassSurface(
+                                        shape = RoundedCornerShape(NuvioTokens.Radius.lg),
+                                        hazeState = glassHazeState,
+                                        fillColor = Color(0xFF1C1C1E).copy(alpha = 0.52f),
+                                        borderColor = Color.White.copy(alpha = 0.12f),
                                     )
-                                    .clickable { selectedAddonFilter = null }
-                                    .padding(horizontal = 10.dp, vertical = 4.dp),
+                                    .padding(horizontal = 14.dp, vertical = 12.dp),
                             ) {
                                 Text(
-                                    text = "All (${cleanServers.size})",
-                                    color = if (active) Color.White else Color.White.copy(alpha = 0.72f),
-                                    fontSize = 11.sp,
-                                    fontWeight = if (active) FontWeight.Bold else FontWeight.Medium,
-                                    maxLines = 1,
-                                    softWrap = false,
+                                    text = when {
+                                        isSourcesLoading -> "Fetching servers..."
+                                        isLocalPlayback -> "Playing downloaded file offline. Tap Refresh to browse online servers."
+                                        selectedQuality != VideoQualityOption.AUTO -> "No ${selectedQuality.label} servers confirmed for this title."
+                                        else -> "No servers reported yet — tap Refresh to retry."
+                                    },
+                                    color = tokens.colors.textSecondary,
+                                    style = MaterialTheme.typography.bodySmall,
                                 )
                             }
-                        }
-                        items(providerTabs, key = { it.first }) { (addonId, addonLabel) ->
-                            val active = selectedAddonFilter == addonId
-                            val count = cleanServers.count { it.addonId == addonId }
-                            Box(
-                                modifier = Modifier
-                                    .clip(RoundedCornerShape(NuvioTokens.Radius.full))
-                                    .background(if (active) Color.White.copy(alpha = 0.22f) else Color.White.copy(alpha = 0.06f))
-                                    .border(
-                                        0.75.dp,
-                                        if (active) Color.White.copy(alpha = 0.55f) else Color.White.copy(alpha = 0.12f),
-                                        RoundedCornerShape(NuvioTokens.Radius.full),
-                                    )
-                                    .clickable { selectedAddonFilter = if (active) null else addonId }
-                                    .padding(horizontal = 10.dp, vertical = 4.dp),
+                        } else {
+                            LazyRow(
+                                contentPadding = PaddingValues(horizontal = 16.dp),
+                                horizontalArrangement = Arrangement.spacedBy(10.dp),
                             ) {
-                                Text(
-                                    text = "$addonLabel ($count)",
-                                    color = if (active) Color.White else Color.White.copy(alpha = 0.72f),
-                                    fontSize = 11.sp,
-                                    fontWeight = if (active) FontWeight.Bold else FontWeight.Medium,
-                                    maxLines = 1,
-                                    softWrap = false,
-                                )
+                                itemsIndexed(
+                                    items = rankedVisible,
+                                    key = { idx, item ->
+                                        "${item.stream.addonId}:${item.stream.playableDirectUrl ?: item.stream.externalUrl ?: item.serverName}#$idx"
+                                    },
+                                ) { idx, ranked ->
+                                    val stream = ranked.stream
+                                    val isSelected = idx == selectedServerIndex
+                                    val chipStream = if (com.rajatsolankii.vortex.features.vortex.VortexAnimeBackend.isAnimeStreamUrl(stream.playableDirectUrl)) {
+                                        val compact = com.rajatsolankii.vortex.features.vortex.VortexAnimeServerRegistry.compactLabelFor(stream)
+                                        stream.copy(name = compact, title = compact)
+                                    } else {
+                                        stream
+                                    }
+                                    ServerChipCard(
+                                        stream = chipStream,
+                                        ranked = ranked,
+                                        isSelected = isSelected,
+                                        isExtracting = isSelected && isExtractingStream,
+                                        hazeState = glassHazeState,
+                                        onClick = { onServerSelected(stream) },
+                                    )
+                                }
                             }
-                        }
-                    }
-                    Spacer(Modifier.height(8.dp))
-                }
-
-                if (visibleServers.isEmpty()) {
-                    Box(
-                        modifier = Modifier
-                            .fillMaxWidth()
-                            .padding(horizontal = 16.dp)
-                            .nuvioGlassSurface(
-                                shape = RoundedCornerShape(NuvioTokens.Radius.lg),
-                                hazeState = glassHazeState,
-                                fillColor = Color(0xFF1C1C1E).copy(alpha = 0.52f),
-                                borderColor = Color.White.copy(alpha = 0.12f),
-                            )
-                            .padding(horizontal = 14.dp, vertical = 12.dp),
-                    ) {
-                        Text(
-                            text = when {
-                                isSourcesLoading -> "Fetching servers..."
-                                isLocalPlayback -> "Playing downloaded file offline. Tap Refresh to browse online servers."
-                                else -> "No servers reported yet — tap Refresh to retry."
-                            },
-                            color = tokens.colors.textSecondary,
-                            style = MaterialTheme.typography.bodySmall,
-                        )
-                    }
-                } else {
-                    val selectedServerIndex = remember(
-                        visibleServers,
-                        activeSourceUrl,
-                        activeVortexEmbedUrl,
-                        activeStreamTitle,
-                    ) {
-                        resolveSelectedServerIndex(
-                            allServers = visibleServers,
-                            activeSourceUrl = activeSourceUrl,
-                            activeVortexEmbedUrl = activeVortexEmbedUrl,
-                            activeStreamTitle = activeStreamTitle,
-                        )
-                    }
-                    LazyRow(
-                        contentPadding = PaddingValues(horizontal = 16.dp),
-                        horizontalArrangement = Arrangement.spacedBy(10.dp),
-                    ) {
-                        itemsIndexed(
-                            items = visibleServers,
-                            key = { idx, item ->
-                                "${item.addonId}:${item.playableDirectUrl ?: item.externalUrl ?: item.displayServerLabel()}#$idx"
-                            },
-                        ) { idx, stream ->
-                            val isSelected = idx == selectedServerIndex
-                            val chipStream = if (com.rajatsolankii.vortex.features.vortex.VortexAnimeBackend.isAnimeStreamUrl(stream.playableDirectUrl)) {
-                                val compact = com.rajatsolankii.vortex.features.vortex.VortexAnimeServerRegistry.compactLabelFor(stream)
-                                stream.copy(name = compact, title = compact)
-                            } else {
-                                stream
-                            }
-                            ServerChipCard(
-                                stream = chipStream,
-                                isSelected = isSelected,
-                                isExtracting = isSelected && isExtractingStream,
-                                hazeState = glassHazeState,
-                                onClick = { onServerSelected(stream) },
-                            )
                         }
                     }
                 }
-                Spacer(Modifier.height(20.dp))
+                Spacer(Modifier.height(16.dp))
             }
 
             // 4. Seasons, then that season's episodes
@@ -1156,6 +1278,7 @@ private fun QuickActionPill(
 @Composable
 private fun ServerChipCard(
     stream: StreamItem,
+    ranked: RankedStreamOption? = null,
     isSelected: Boolean,
     isExtracting: Boolean,
     hazeState: HazeState? = null,
@@ -1163,21 +1286,24 @@ private fun ServerChipCard(
 ) {
     val tokens = MaterialTheme.nuvio
     val label = stream.displayServerLabel()
-    val qualityLabel = remember(stream) { detectStreamQualityLabel(stream) }
-    val subtitle = stream.streamSubtitle
-        ?.lineSequence()
-        ?.firstOrNull { it.isNotBlank() && !it.equals(label, ignoreCase = true) }
+    val qualityLabel = ranked?.qualityLabel ?: remember(stream) { detectStreamQualityLabel(stream) }
+    val subtitle = ranked?.summary?.takeIf { it.isNotBlank() }
+        ?: stream.streamSubtitle
+            ?.lineSequence()
+            ?.firstOrNull { it.isNotBlank() && !it.equals(label, ignoreCase = true) }
         ?: stream.addonName
+    val isBestMatch = ranked?.isBestMatch == true
     val badgeText = when {
         isExtracting -> "Loading"
         isSelected -> "Playing"
+        isBestMatch -> "Best match"
         else -> qualityLabel
     }
     val cardFill by animateColorAsState(
-        targetValue = if (isSelected) {
-            Color.White.copy(alpha = 0.16f)
-        } else {
-            Color(0xFF1A1A1F).copy(alpha = 0.65f)
+        targetValue = when {
+            isSelected -> Color.White.copy(alpha = 0.16f)
+            isBestMatch -> Color(0xFFF59E0B).copy(alpha = 0.14f)
+            else -> Color(0xFF1A1A1F).copy(alpha = 0.65f)
         },
         animationSpec = tween(
             durationMillis = NuvioTokens.Motion.normalMillis,
@@ -1188,6 +1314,7 @@ private fun ServerChipCard(
     val borderColor by animateColorAsState(
         targetValue = when {
             isExtracting || isSelected -> Color.White.copy(alpha = 0.55f)
+            isBestMatch -> Color(0xFFF59E0B).copy(alpha = 0.60f)
             else -> Color.White.copy(alpha = 0.10f)
         },
         animationSpec = tween(
@@ -1199,13 +1326,13 @@ private fun ServerChipCard(
 
     Column(
         modifier = Modifier
-            .width(168.dp)
+            .width(184.dp)
             .nuvioGlassSurface(
                 shape = RoundedCornerShape(14.dp),
                 hazeState = hazeState,
                 fillColor = cardFill,
                 borderColor = borderColor,
-                borderWidth = if (isSelected) 1.dp else 0.7.dp,
+                borderWidth = if (isSelected || isBestMatch) 1.dp else 0.7.dp,
             )
             .clickable(onClick = onClick)
             .padding(horizontal = 12.dp, vertical = 10.dp),
@@ -1219,7 +1346,7 @@ private fun ServerChipCard(
                 text = label,
                 color = tokens.colors.textPrimary,
                 fontSize = 12.5.sp,
-                fontWeight = if (isSelected) FontWeight.ExtraBold else FontWeight.SemiBold,
+                fontWeight = if (isSelected || isBestMatch) FontWeight.ExtraBold else FontWeight.SemiBold,
                 maxLines = 1,
                 overflow = TextOverflow.Ellipsis,
                 modifier = Modifier.weight(1f),
@@ -1229,12 +1356,18 @@ private fun ServerChipCard(
                 Box(
                     modifier = Modifier
                         .clip(RoundedCornerShape(NuvioTokens.Radius.full))
-                        .background(if (isSelected) Color.White else Color.White.copy(alpha = 0.14f))
+                        .background(
+                            when {
+                                isSelected -> Color.White
+                                isBestMatch -> Color(0xFFF59E0B)
+                                else -> Color.White.copy(alpha = 0.14f)
+                            },
+                        )
                         .padding(horizontal = 6.dp, vertical = 2.dp),
                 ) {
                     Text(
                         text = badgeText,
-                        color = if (isSelected) Color.Black else Color.White,
+                        color = if (isSelected || isBestMatch) Color(0xFF141006) else Color.White,
                         fontSize = 9.sp,
                         fontWeight = FontWeight.ExtraBold,
                     )

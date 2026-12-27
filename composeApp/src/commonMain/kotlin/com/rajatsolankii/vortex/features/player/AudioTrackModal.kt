@@ -412,16 +412,27 @@ private fun AudioTrackRow(
             modifier = Modifier.weight(1f),
             verticalArrangement = Arrangement.spacedBy(4.dp),
         ) {
+            val displayName = localizedTrackDisplayName(track.label, track.language, track.index)
             Text(
-                text = localizedTrackDisplayName(track.label, track.language, track.index),
+                text = displayName,
                 color = primaryColor,
                 style = MaterialTheme.typography.titleMedium,
                 maxLines = 1,
                 overflow = TextOverflow.Ellipsis,
             )
-            track.language?.takeIf { it.isNotBlank() && it != "und" }?.let { language ->
+            val secondaryText = track.detail?.takeIf { it.isNotBlank() }
+                ?: track.language
+                    ?.takeIf {
+                        it.isNotBlank() &&
+                            !it.equals("und", ignoreCase = true) &&
+                            !it.equals("unk", ignoreCase = true) &&
+                            !it.equals("unknown", ignoreCase = true)
+                    }
+                    ?.let { languageLabelForCode(it) }
+                    ?.takeIf { !it.equals(displayName, ignoreCase = true) }
+            if (!secondaryText.isNullOrBlank()) {
                 Text(
-                    text = languageLabelForCode(language),
+                    text = secondaryText,
                     color = secondaryColor,
                     style = MaterialTheme.typography.bodySmall,
                     maxLines = 1,

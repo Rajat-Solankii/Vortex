@@ -41,7 +41,7 @@ object CollectionMobileSettingsRepository {
 
     fun isFolderGifEnabled(collectionId: String, folderId: String): Boolean {
         ensureLoaded()
-        return _uiState.value.folderGifOverrides[folderKey(collectionId, folderId)] ?: true
+        return _uiState.value.folderGifOverrides[folderKey(collectionId, folderId)] ?: false
     }
 
     fun applyToCollections(collections: List<Collection>): List<Collection> {

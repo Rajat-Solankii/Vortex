@@ -109,7 +109,7 @@ class XperienceFilterEngineTest {
             ),
             cards.map { it.id },
         )
-        assertTrue(cards.all { !it.gifUrl.isNullOrBlank() && it.hasEmbeddedTitle })
+        assertTrue(cards.all { !it.gifUrl.isNullOrBlank() && !it.logoUrl.isNullOrBlank() && it.hasEmbeddedTitle })
     }
 
     @Test
@@ -127,13 +127,43 @@ class XperienceFilterEngineTest {
         val animeProviders = XperienceHubRepository.animeStreamingProviderHubCards()
         assertTrue(animeProviders.size >= 6)
         assertEquals("provider:anime:crunchyroll", animeProviders.first().id)
-        assertTrue(animeProviders.all { !it.gifUrl.isNullOrBlank() && it.hasEmbeddedTitle })
+        assertTrue(animeProviders.all { !it.gifUrl.isNullOrBlank() && !it.logoUrl.isNullOrBlank() && it.hasEmbeddedTitle })
+    }
+
+    @Test
+    fun aniListPlatformFilteringMatchesSitesAndReturnsAniListIdsOnly() {
+        val entries = listOf(
+            XperienceHubRepository.AniListPlatformEntry(
+                preview = MetaPreview(id = "anilist:1", type = "series", name = "Attack on Titan"),
+                sitesLower = setOf("crunchyroll", "hulu"),
+                isMovie = false,
+                score = 88,
+            ),
+            XperienceHubRepository.AniListPlatformEntry(
+                preview = MetaPreview(id = "anilist:2", type = "movie", name = "Spirited Away"),
+                sitesLower = setOf("max"),
+                isMovie = true,
+                score = 90,
+            ),
+        )
+        val crunchyTv = XperienceHubRepository.filterAniListPlatformItems(entries, listOf("Crunchyroll"), isMovie = false)
+        assertEquals(listOf("anilist:1"), crunchyTv.map { it.id })
+        val maxMovies = XperienceHubRepository.filterAniListPlatformItems(entries, listOf("Max", "HBO Max"), isMovie = true)
+        assertEquals(listOf("anilist:2"), maxMovies.map { it.id })
+        assertTrue(XperienceHubRepository.filterAniListPlatformItems(entries, listOf("Disney Plus"), isMovie = false).isEmpty())
     }
 
     @Test
     fun artworkEffectDefaultsAndSpeedIntensityOrderAreConsistent() {
         val defaults = XperienceSettingsState()
-        assertEquals(XperienceArtworkEffect.SHIMMER_SWEEP, defaults.artworkEffect)
+        assertFalse(defaults.hubAnimationsEnabled)
+        assertFalse(defaults.canvasProvidersEnabled)
+        assertFalse(defaults.canvasUniversesEnabled)
+        assertFalse(defaults.canvasCategoriesEnabled)
+        assertFalse(defaults.canvasContinueWatchingEnabled)
+        assertFalse(defaults.canvasArtworkEnabled)
+        assertFalse(defaults.canvasCollectionsEnabled)
+        assertEquals(XperienceArtworkEffect.STATIC, defaults.artworkEffect)
         assertEquals(XperienceEffectSpeed.NORMAL, defaults.artworkEffectSpeed)
         assertEquals(XperienceEffectIntensity.NORMAL, defaults.artworkEffectIntensity)
         assertTrue(XperienceEffectSpeed.SLOW.shimmerDurationMs > XperienceEffectSpeed.NORMAL.shimmerDurationMs)

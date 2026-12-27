@@ -499,7 +499,7 @@ internal fun PlayerScreenRuntime.switchToEpisodeStream(
                     videoIdHint = episode.id,
                     seasonHint = episode.season,
                     episodeHint = episode.episode,
-                    preferRequestedFirst = true,
+                    preferRequestedFirst = autoSelection == null && VortexServers.userPickedServer != null,
                     allowWebFallback = true,
                     onStatusUpdate = { label -> extractionServerLabel = "$label$epSuffix" },
                 )
@@ -884,7 +884,13 @@ internal fun PlayerScreenRuntime.trySwitchToInstantEpisode(episode: MetaVideo): 
 }
 
 internal fun PlayerScreenRuntime.switchToPortraitEpisode(episode: MetaVideo) {
-    if (trySwitchToInstantEpisode(episode)) return
+    // Keep external addon servers (e.g. PenguPlay) in control of episode switching instead of
+    // silently hijacking onto a built-in Vortex mirror.
+    val activeAddon = activeProviderAddonId
+    val isBuiltInVortex = activeAddon.isNullOrBlank() ||
+        activeAddon == VortexBuiltinAddon.ADDON_ID ||
+        VortexMediaExtractor.isResolvableUrl(activeVortexEmbedUrl ?: activeSourceUrl)
+    if (isBuiltInVortex && trySwitchToInstantEpisode(episode)) return
     val mediaType = contentType ?: parentMetaType
     PlayerStreamsRepository.loadEpisodeStreams(
         type = mediaType,

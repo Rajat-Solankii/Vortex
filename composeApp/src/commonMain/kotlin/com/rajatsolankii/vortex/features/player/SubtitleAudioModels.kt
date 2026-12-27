@@ -15,6 +15,21 @@ data class AudioTrack(
     val label: String,
     val language: String? = null,
     val isSelected: Boolean = false,
+    val detail: String? = null,
+    val groupIndex: Int = -1,
+    val trackIndex: Int = -1,
+    val formatKey: String? = null,
+)
+
+data class VideoQualityTrack(
+    val index: Int,
+    val label: String,
+    val width: Int,
+    val height: Int,
+    val bitrate: Int = 0,
+    val codec: String? = null,
+    val isAuto: Boolean = false,
+    val isSelected: Boolean = false,
 )
 
 data class SubtitleTrack(
@@ -196,7 +211,23 @@ data class SubtitleAudioUiState(
 
 @Composable
 fun localizedTrackDisplayName(label: String?, language: String?, index: Int): String {
-    if (!label.isNullOrBlank()) return label
-    if (!language.isNullOrBlank()) return languageLabelForCode(language)
+    val cleanLabel = label?.trim()?.takeUnless { isGenericUnknownTrackLabel(it) }
+    if (!cleanLabel.isNullOrBlank()) return cleanLabel
+    val cleanLanguage = language?.trim()?.takeUnless {
+        it.isBlank() || it.equals("und", ignoreCase = true) ||
+            it.equals("unk", ignoreCase = true) || it.equals("unknown", ignoreCase = true)
+    }
+    if (!cleanLanguage.isNullOrBlank()) return languageLabelForCode(cleanLanguage)
     return stringResource(Res.string.compose_player_track_number, index + 1)
+}
+
+internal fun isGenericUnknownTrackLabel(label: String): Boolean {
+    val normalized = label.trim().lowercase()
+    return normalized.isEmpty() ||
+        normalized == "und" ||
+        normalized == "unk" ||
+        normalized == "unknown" ||
+        normalized.startsWith("unknown (") ||
+        normalized.startsWith("unknown,") ||
+        normalized.startsWith("unknown -")
 }

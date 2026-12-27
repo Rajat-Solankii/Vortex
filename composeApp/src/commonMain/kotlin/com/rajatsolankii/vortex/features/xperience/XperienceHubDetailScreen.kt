@@ -167,8 +167,8 @@ fun XperienceHubDetailScreen(
             val accent = Color(loaded.accentHex)
             var heroLoaded by remember(loaded.backdropUrl) { mutableStateOf(false) }
             val heroAlpha by animateFloatAsState(
-                targetValue = if (heroLoaded || loaded.backdropUrl.isNullOrBlank()) 1f else 0f,
-                animationSpec = tween(durationMillis = 500, easing = FastOutSlowInEasing),
+                targetValue = if (!animationsEnabled || heroLoaded || loaded.backdropUrl.isNullOrBlank()) 1f else 0f,
+                animationSpec = tween(durationMillis = if (animationsEnabled) 500 else 0, easing = FastOutSlowInEasing),
                 label = "hub_hero_fade",
             )
             LazyColumn(
@@ -257,7 +257,7 @@ fun XperienceHubDetailScreen(
                     }
                 }
 
-                if (loaded.isProviderHub && !loaded.isLiveTmdb) {
+                if (loaded.isProviderHub && !loaded.isLiveTmdb && !loaded.usesAniListOnly) {
                     item(key = "hub_tmdb_notice") {
                         TmdbProviderNoticeBanner(
                             onAddKeyClick = onOpenSourcesSettings,
@@ -276,10 +276,13 @@ fun XperienceHubDetailScreen(
                             verticalArrangement = Arrangement.spacedBy(8.dp),
                         ) {
                             Text(
-                                text = if (loaded.isLiveTmdb) {
-                                    "No ${loaded.title} titles returned from TMDB right now. Check your TMDB key or network connection."
-                                } else {
-                                    "No titles available for ${loaded.title} right now."
+                                text = when {
+                                    loaded.usesAniListOnly ->
+                                        "No ${loaded.title} titles returned from AniList right now. Check your network connection and try again."
+                                    loaded.isLiveTmdb ->
+                                        "No ${loaded.title} titles returned from TMDB right now. Check your TMDB key or network connection."
+                                    else ->
+                                        "No titles available for ${loaded.title} right now."
                                 },
                                 style = MaterialTheme.typography.bodyMedium,
                                 color = colors.textSecondary,
@@ -507,8 +510,8 @@ private fun HubLandscapeCard(
     )
     var imageLoaded by remember(artworkUrl) { mutableStateOf(false) }
     val imageAlpha by animateFloatAsState(
-        targetValue = if (imageLoaded || artworkUrl.isNullOrBlank()) 1f else 0f,
-        animationSpec = tween(durationMillis = 360, easing = FastOutSlowInEasing),
+        targetValue = if (!animationsEnabled || imageLoaded || artworkUrl.isNullOrBlank()) 1f else 0f,
+        animationSpec = tween(durationMillis = if (animationsEnabled) 360 else 0, easing = FastOutSlowInEasing),
         label = "hub_item_fade",
     )
     val cardShape = remember { RoundedCornerShape(14.dp) }

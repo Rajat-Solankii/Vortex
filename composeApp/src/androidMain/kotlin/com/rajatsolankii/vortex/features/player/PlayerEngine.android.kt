@@ -78,14 +78,9 @@ import androidx.media3.ui.SubtitleView
 import androidx.media3.ui.CaptionStyleCompat
 import com.rajatsolankii.vortex.features.autosync.AutoSyncExtractorsFactory
 import com.rajatsolankii.vortex.features.autosync.AutoSyncPreferencesRepository
-import com.rajatsolankii.vortex.features.autosync.LIBMPV_AUTOSYNC_FILE_PREFIX
 import com.rajatsolankii.vortex.features.autosync.rememberAutoSyncCoordinator
-import com.rajatsolankii.vortex.features.autosync.rememberLibmpvAutoSyncCoordinator
 import com.rajatsolankii.vortex.R
 import com.rajatsolankii.vortex.features.streams.normalizeStreamType
-import `is`.xyz.mpv.MPV
-import `is`.xyz.mpv.MPVNode
-import `is`.xyz.mpv.Utils
 import com.nuvio.tv.libass.media.widget.AssSubtitleSurfaceView
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.Dispatchers
@@ -131,81 +126,26 @@ actual fun PlatformPlayerSurface(
     onSnapshot: (PlayerPlaybackSnapshot) -> Unit,
     onError: (String?) -> Unit,
 ) {
-    val playerSettings = remember {
-        PlayerSettingsRepository.ensureLoaded()
-        PlayerSettingsRepository.uiState.value
-    }
-    val playerSourceKey = listOf(
-        sourceUrl,
-        sourceAudioUrl.orEmpty(),
-        sanitizePlaybackHeaders(sourceHeaders),
-        sanitizePlaybackResponseHeaders(sourceResponseHeaders),
-        normalizeStreamType(streamType).orEmpty(),
-        useYoutubeChunkedPlayback,
-        initialPositionRequestKey.orEmpty(),
+    ExoPlayerSurface(
+        sourceUrl = sourceUrl,
+        sourceAudioUrl = sourceAudioUrl,
+        sourceHeaders = sourceHeaders,
+        sourceResponseHeaders = sourceResponseHeaders,
+        externalSubtitles = externalSubtitles,
+        streamType = streamType,
+        useYoutubeChunkedPlayback = useYoutubeChunkedPlayback,
+        modifier = modifier,
+        playWhenReady = playWhenReady,
+        initialPositionMs = initialPositionMs,
+        initialPositionRequestKey = initialPositionRequestKey,
+        resizeMode = resizeMode,
+        useNativeController = useNativeController,
+        onInitialPositionHandled = onInitialPositionHandled,
+        onControllerReady = onControllerReady,
+        onSnapshot = onSnapshot,
+        onError = onError,
     )
-    val requestedEngine = playbackEngine ?: playerSettings.androidPlaybackEngine
-    val activeEngine by remember(playerSourceKey, requestedEngine) {
-        mutableStateOf(requestedEngine.initialAndroidEngine())
-    }
-
-    when (activeEngine) {
-        ResolvedAndroidPlaybackEngine.ExoPlayer -> ExoPlayerSurface(
-            sourceUrl = sourceUrl,
-            sourceAudioUrl = sourceAudioUrl,
-            sourceHeaders = sourceHeaders,
-            sourceResponseHeaders = sourceResponseHeaders,
-            externalSubtitles = externalSubtitles,
-            streamType = streamType,
-            useYoutubeChunkedPlayback = useYoutubeChunkedPlayback,
-            modifier = modifier,
-            playWhenReady = playWhenReady,
-            initialPositionMs = initialPositionMs,
-            initialPositionRequestKey = initialPositionRequestKey,
-            resizeMode = resizeMode,
-            useNativeController = useNativeController,
-            onInitialPositionHandled = onInitialPositionHandled,
-            onControllerReady = onControllerReady,
-            onSnapshot = onSnapshot,
-            onError = onError,
-        )
-        ResolvedAndroidPlaybackEngine.Libmpv -> {
-            LaunchedEffect(initialPositionRequestKey) {
-                initialPositionRequestKey?.let { key ->
-                    onInitialPositionHandled(key, false)
-                }
-            }
-            LibmpvPlayerSurface(
-                sourceUrl = sourceUrl,
-                sourceAudioUrl = sourceAudioUrl,
-                sourceHeaders = sourceHeaders,
-                externalSubtitles = externalSubtitles,
-                modifier = modifier,
-                playWhenReady = playWhenReady,
-                resizeMode = resizeMode,
-                videoOutput = playerSettings.androidLibmpvVideoOutput,
-                hardwareDecodingEnabled = playerSettings.androidLibmpvHardwareDecodingEnabled,
-                yuv420pEnabled = playerSettings.androidLibmpvYuv420pEnabled,
-                preferredSubtitleLanguage = playerSettings.preferredSubtitleLanguage,
-                onControllerReady = onControllerReady,
-                onSnapshot = onSnapshot,
-                onError = onError,
-            )
-        }
-    }
 }
-
-private enum class ResolvedAndroidPlaybackEngine {
-    ExoPlayer,
-    Libmpv,
-}
-
-private fun AndroidPlaybackEngine.initialAndroidEngine(): ResolvedAndroidPlaybackEngine =
-    when (this) {
-        AndroidPlaybackEngine.Auto,
-        AndroidPlaybackEngine.ExoPlayer -> ResolvedAndroidPlaybackEngine.ExoPlayer
-        AndroidPlaybackEngine.Libmpv -> ResolvedAndroidPlaybackEngine.Libmpv
-    }
 
 @androidx.annotation.OptIn(UnstableApi::class)
 @Composable
@@ -714,10 +654,19 @@ private fun ExoPlayerSurface(
     }
 
     val preferredVideoQuality by VideoQualitySettings.quality.collectAsState()
+    var manualVideoQualityTrack by remember(exoPlayer) { mutableStateOf<VideoQualityTrack?>(null) }
+    val lastAppliedGlobalQuality = remember(exoPlayer) { mutableStateOf(preferredVideoQuality) }
     LaunchedEffect(exoPlayer, preferredVideoQuality) {
         VideoQualitySettings.ensureLoaded()
+        if (manualVideoQualityTrack != null && preferredVideoQuality == lastAppliedGlobalQuality.value) {
+            return@LaunchedEffect
+        }
+        manualVideoQualityTrack = null
+        lastAppliedGlobalQuality.value = preferredVideoQuality
         val maxHeight = preferredVideoQuality.maxHeight
         val updated = exoPlayer.trackSelectionParameters.buildUpon().apply {
+            clearOverridesOfType(C.TRACK_TYPE_VIDEO)
+            setMinVideoSize(0, 0)
             if (maxHeight != null) {
                 if (maxHeight >= 2160) {
                     clearViewportSizeConstraints()
@@ -903,11 +852,19 @@ private fun ExoPlayerSurface(
 
             override fun onVideoSizeChanged(videoSize: VideoSize) {
                 latestOnSnapshot.value(exoPlayer.snapshot())
-                if (videoSize.width > 0 && videoSize.height > 0) {
-                    videoAspectRatio = videoSize.width.toFloat() / videoSize.height.toFloat()
+                val ratio = if (videoSize.width > 0 && videoSize.height > 0) {
+                    val par = if (videoSize.pixelWidthHeightRatio > 0f) videoSize.pixelWidthHeightRatio else 1f
+                    (videoSize.width * par) / videoSize.height.toFloat()
+                } else {
+                    0f
                 }
+                if (ratio > 0f) {
+                    videoAspectRatio = ratio
+                }
+                val resolvedFallback = if (ratio > 0f) ratio else latestVideoAspectRatio.value
+                playerViewRef?.applyExoResizeMode(latestResizeMode.value, exoPlayer, resolvedFallback)
                 playerViewRef?.post {
-                    playerViewRef?.applyExoResizeMode(latestResizeMode.value, exoPlayer)
+                    playerViewRef?.applyExoResizeMode(latestResizeMode.value, exoPlayer, latestVideoAspectRatio.value)
                     playerViewRef?.syncLibassOverlayGeometry()
                 }
             }
@@ -1056,6 +1013,7 @@ private fun ExoPlayerSurface(
                 override val playbackEngine = AndroidPlaybackEngine.ExoPlayer
 
                 private val audioTrackCache = AudioTrackCache()
+                private val videoQualityCache = VideoQualityCache()
 
                 override fun play() {
                     exoPlayer.playWhenReady = true
@@ -1108,6 +1066,33 @@ private fun ExoPlayerSurface(
                 override fun getAudioTracks(): List<AudioTrack> =
                     audioTrackCache.tracks(exoPlayer, context)
 
+                override fun getVideoQualityTracks(): List<VideoQualityTrack> =
+                    videoQualityCache.tracks(exoPlayer, manualVideoQualityTrack)
+
+                override fun selectVideoQualityTrack(track: VideoQualityTrack?) {
+                    if (track == null || track.isAuto || track.height <= 0) {
+                        manualVideoQualityTrack = null
+                        exoPlayer.trackSelectionParameters = exoPlayer.trackSelectionParameters
+                            .buildUpon()
+                            .clearVideoSizeConstraints()
+                            .setMinVideoSize(0, 0)
+                            .clearOverridesOfType(C.TRACK_TYPE_VIDEO)
+                            .build()
+                    } else {
+                        manualVideoQualityTrack = track
+                        val minW = if (track.width > 0) track.width else 0
+                        val maxW = if (track.width > 0) track.width else Int.MAX_VALUE
+                        exoPlayer.trackSelectionParameters = exoPlayer.trackSelectionParameters
+                            .buildUpon()
+                            .clearViewportSizeConstraints()
+                            .clearOverridesOfType(C.TRACK_TYPE_VIDEO)
+                            .setMinVideoSize(minW, track.height)
+                            .setMaxVideoSize(maxW, track.height)
+                            .build()
+                    }
+                    dispatchExoPlayerSnapshot()
+                }
+
                 override suspend fun getMediaInfo(): PlayerMediaInfo {
                     val video = exoPlayer.videoFormat
                     val audio = exoPlayer.audioFormat
@@ -1136,7 +1121,26 @@ private fun ExoPlayerSurface(
                 }
 
                 override fun selectAudioTrack(index: Int) {
-                    exoPlayer.selectTrackByIndex(C.TRACK_TYPE_AUDIO, index)
+                    val option = audioTrackCache.tracks(exoPlayer, context)
+                        .firstOrNull { it.index == index }
+                    val target = option?.let {
+                        OpenStreamTrackSelection.findAudioTrackTarget(exoPlayer.currentTracks, it)
+                    }
+                    if (target != null) {
+                        val (trackGroup, trackIndex) = target
+                        exoPlayer.trackSelectionParameters = exoPlayer.trackSelectionParameters
+                            .buildUpon()
+                            .setTrackTypeDisabled(C.TRACK_TYPE_AUDIO, false)
+                            .apply {
+                                if (!option.language.isNullOrBlank()) {
+                                    setPreferredAudioLanguage(option.language)
+                                }
+                            }
+                            .setOverrideForType(TrackSelectionOverride(trackGroup, listOf(trackIndex)))
+                            .build()
+                    } else {
+                        exoPlayer.selectTrackByIndex(C.TRACK_TYPE_AUDIO, index)
+                    }
                 }
 
                 override fun applyAudioLanguagePreferences(languages: List<String>) {
@@ -1387,7 +1391,7 @@ private fun ExoPlayerSurface(
                     layoutParams = android.view.ViewGroup.LayoutParams(MATCH_PARENT, MATCH_PARENT)
                     player = exoPlayer
                     keepScreenOn = exoPlayer.shouldKeepPlayerScreenOn()
-                    applyExoResizeMode(resizeMode, exoPlayer)
+                    applyExoResizeMode(resizeMode, exoPlayer, latestVideoAspectRatio.value)
                     setShutterBackgroundColor(android.graphics.Color.BLACK)
                     playerViewRef = this
                     sidecarController.bindSubtitleView(this.subtitleView)
@@ -1416,7 +1420,7 @@ private fun ExoPlayerSurface(
                     playerView.player = exoPlayer
                 }
                 playerView.useController = useNativeController
-                playerView.applyExoResizeMode(resizeMode, exoPlayer)
+                playerView.applyExoResizeMode(resizeMode, exoPlayer, latestVideoAspectRatio.value)
                 playerViewRef = playerView
                 sidecarController.bindSubtitleView(playerView.subtitleView)
                 syncPlayerViewKeepScreenOn()
@@ -1434,1007 +1438,6 @@ private fun ExoPlayerSurface(
         StyledSubtitleOverlay(subtitlePresenter.cues, currentSubtitleStyle)
     }
 }
-
-@Composable
-private fun LibmpvPlayerSurface(
-    sourceUrl: String,
-    sourceAudioUrl: String?,
-    sourceHeaders: Map<String, String>,
-    externalSubtitles: List<com.rajatsolankii.vortex.features.streams.StreamSubtitle>,
-    modifier: Modifier,
-    playWhenReady: Boolean,
-    resizeMode: PlayerResizeMode,
-    videoOutput: AndroidLibmpvVideoOutput,
-    hardwareDecodingEnabled: Boolean,
-    yuv420pEnabled: Boolean,
-    preferredSubtitleLanguage: String?,
-    onControllerReady: (PlayerEngineController) -> Unit,
-    onSnapshot: (PlayerPlaybackSnapshot) -> Unit,
-    onError: (String?) -> Unit,
-) {
-    val context = LocalContext.current
-    val lifecycleOwner = LocalLifecycleOwner.current
-    val latestOnSnapshot = rememberUpdatedState(onSnapshot)
-    val latestOnError = rememberUpdatedState(onError)
-    val latestPlayWhenReady = rememberUpdatedState(playWhenReady)
-    val coroutineScope = rememberCoroutineScope()
-    val playbackDiagnostics = remember { PlaybackDiagnostics() }
-    val sanitizedSourceHeaders = remember(sourceHeaders) {
-        sanitizePlaybackHeaders(sourceHeaders)
-    }
-    val autoSyncCoordinator = rememberLibmpvAutoSyncCoordinator( // AutoSync hook
-        scope = coroutineScope,
-        sourceUrl = sourceUrl,
-        sourceHeaders = sanitizedSourceHeaders,
-        externalSubtitles = externalSubtitles,
-        preferredSubtitleLanguage = preferredSubtitleLanguage,
-    )
-    var playerViewRef by remember { mutableStateOf<NuvioLibmpvView?>(null) }
-    val nowPlayingController = remember(context, playerViewRef) {
-        playerViewRef?.let { view ->
-            AndroidPlayerNowPlayingController(
-                context = context,
-                controls = AndroidPlayerNowPlayingController.PlaybackControls(
-                    play = { view.setPaused(false) },
-                    pause = { view.setPaused(true) },
-                    seekTo = { positionMs -> view.seekToMs(positionMs) },
-                    seekBy = { offsetMs -> view.seekByMs(offsetMs) },
-                ),
-            )
-        }
-    }
-
-    DisposableEffect(nowPlayingController) {
-        onDispose { nowPlayingController?.release() }
-    }
-
-    val mpvPaused = remember { AtomicBoolean(true) }
-    val audioFocus = remember(context) {
-        PlayerAudioFocus(
-            context = context,
-            playWhenReady = { !mpvPaused.get() },
-            pause = { playerViewRef?.setPaused(true) },
-            resume = { playerViewRef?.setPaused(false) },
-        )
-    }
-
-    DisposableEffect(audioFocus) {
-        onDispose { audioFocus.abandon() }
-    }
-
-    DisposableEffect(lifecycleOwner, nowPlayingController) {
-        val activity = context.findActivity()
-        val observer = LifecycleEventObserver { _, event ->
-            val view = playerViewRef ?: return@LifecycleEventObserver
-            when (event) {
-                Lifecycle.Event.ON_START -> view.setPaused(!latestPlayWhenReady.value)
-                Lifecycle.Event.ON_STOP -> {
-                    val isInPictureInPicture =
-                        Build.VERSION.SDK_INT >= Build.VERSION_CODES.N && activity?.isInPictureInPictureMode == true
-                    val isFinishing = activity?.isFinishing == true
-                    val hasActiveNowPlayingSession = nowPlayingController?.isActive == true
-                    if ((!isInPictureInPicture && !hasActiveNowPlayingSession) || isFinishing) {
-                        view.setPaused(true)
-                    }
-                }
-                else -> Unit
-            }
-        }
-        lifecycleOwner.lifecycle.addObserver(observer)
-        onDispose {
-            lifecycleOwner.lifecycle.removeObserver(observer)
-        }
-    }
-
-    DisposableEffect(playerViewRef, nowPlayingController) {
-        val view = playerViewRef ?: return@DisposableEffect onDispose {}
-        fun dispatchSnapshot(updateKeepScreenOn: Boolean = false) {
-            coroutineScope.launch(Dispatchers.Main.immediate) {
-                val snapshot = view.snapshot()
-                latestOnSnapshot.value(snapshot)
-                nowPlayingController?.syncPlayback(snapshot)
-                if (updateKeepScreenOn) {
-                    view.keepScreenOn = snapshot.isPlaying || snapshot.isLoading
-                }
-            }
-        }
-        val errorLog = MpvErrorLog()
-        val observer = object : MPV.EventObserver {
-            override fun eventProperty(property: String) {
-                if (property == "sub-text" || property == "sid") view.updateStyledSubtitle()
-            }
-            override fun eventProperty(property: String, value: Long) {
-                if (property == "sid") view.updateStyledSubtitle()
-                if (property == "cache-buffering-state") {
-                    dispatchSnapshot(updateKeepScreenOn = true)
-                }
-            }
-            override fun eventProperty(property: String, value: Boolean) {
-                if (property == "eof-reached" && value) {
-                    Log.w(
-                        PLAYER_DIAGNOSTIC_TAG,
-                        "mpv_property=eof-reached value=true attempt=${playbackDiagnostics.attempt} " +
-                            "elapsedMs=${diagnosticElapsedSince(playbackDiagnostics.prepareStartedAtMs)}",
-                    )
-                }
-                if (property == "pause") {
-                    mpvPaused.set(value)
-                    if (!value) coroutineScope.launch(Dispatchers.Main.immediate) { audioFocus.request() }
-                }
-                if (property == "eof-reached" || property == "pause" || property == "paused-for-cache" || property == "seeking") {
-                    dispatchSnapshot(updateKeepScreenOn = true)
-                }
-            }
-            override fun eventProperty(property: String, value: String) {
-                if (property == "sub-text" || property == "sid") view.updateStyledSubtitle()
-            }
-            override fun eventProperty(property: String, value: Double) {
-                if (property == "duration" || property == "time-pos" || property == "speed") {
-                    dispatchSnapshot()
-                }
-            }
-            override fun eventProperty(property: String, value: MPVNode) {
-                if (property == "track-list") {
-                    view.refreshTracks(context)
-                    view.updateStyledSubtitle()
-                    dispatchSnapshot()
-                }
-            }
-            override fun event(eventId: Int, data: MPVNode) {
-                when (eventId) {
-                    MPV.mpvEvent.MPV_EVENT_START_FILE -> {
-                        view.onFileStarted()
-                        errorLog.clear()
-                        Log.i(
-                            PLAYER_DIAGNOSTIC_TAG,
-                            "mpv_event=START_FILE attempt=${playbackDiagnostics.attempt} " +
-                                "elapsedMs=${diagnosticElapsedSince(playbackDiagnostics.prepareStartedAtMs)}",
-                        )
-                        coroutineScope.launch(Dispatchers.Main.immediate) {
-                            latestOnError.value(null)
-                            val snapshot = PlayerPlaybackSnapshot()
-                            latestOnSnapshot.value(snapshot)
-                            nowPlayingController?.syncPlayback(snapshot)
-                        }
-                    }
-                    MPV.mpvEvent.MPV_EVENT_FILE_LOADED,
-                    MPV.mpvEvent.MPV_EVENT_PLAYBACK_RESTART -> {
-                        if (eventId == MPV.mpvEvent.MPV_EVENT_FILE_LOADED) {
-                            view.onFileLoaded()
-                            view.attachStartupSubtitles()
-                        }
-                        coroutineScope.launch(Dispatchers.Main.immediate) {
-                            latestOnError.value(null)
-                            val snapshot = view.snapshot()
-                            Log.i(
-                                PLAYER_DIAGNOSTIC_TAG,
-                                "mpv_event=${if (eventId == MPV.mpvEvent.MPV_EVENT_FILE_LOADED) "FILE_LOADED" else "PLAYBACK_RESTART"} " +
-                                    "attempt=${playbackDiagnostics.attempt} " +
-                                    "elapsedMs=${diagnosticElapsedSince(playbackDiagnostics.prepareStartedAtMs)} " +
-                                    "positionMs=${snapshot.positionMs} bufferedMs=${snapshot.bufferedPositionMs} " +
-                                    "durationMs=${snapshot.durationMs}",
-                            )
-                            latestOnSnapshot.value(snapshot)
-                            nowPlayingController?.syncPlayback(snapshot)
-                        }
-                    }
-                    MPV.mpvEvent.MPV_EVENT_END_FILE -> {
-                        val endReason = data.nodeString("reason")
-                        val fileError = data.nodeString("file_error")
-                        val endFileJson = data.toJson()
-                        coroutineScope.launch(Dispatchers.Main.immediate) {
-                            val snapshot = view.snapshot()
-                            Log.w(
-                                PLAYER_DIAGNOSTIC_TAG,
-                                "mpv_event=END_FILE attempt=${playbackDiagnostics.attempt} " +
-                                    "elapsedMs=${diagnosticElapsedSince(playbackDiagnostics.prepareStartedAtMs)} " +
-                                    "positionMs=${snapshot.positionMs} bufferedMs=${snapshot.bufferedPositionMs} " +
-                                    "durationMs=${snapshot.durationMs} eof=${snapshot.isEnded} " +
-                                    "data=${diagnosticPlayerMessage(endFileJson)}",
-                            )
-                            latestOnSnapshot.value(snapshot)
-                            nowPlayingController?.syncPlayback(snapshot)
-                            view.keepScreenOn = snapshot.isPlaying || snapshot.isLoading
-                            if (endReason.equals("error", ignoreCase = true)) {
-                                Log.e(
-                                    PLAYER_DIAGNOSTIC_TAG,
-                                    "mpv_error attempt=${playbackDiagnostics.attempt} " +
-                                        "fileError=${diagnosticPlayerMessage(fileError)}",
-                                )
-                                val logLine = errorLog.logLine()
-                                val httpCode = mpvHttpStatusCode(logLine)
-                                val codecContext = if (httpCode == null) {
-                                    runCatching { mpvCodecContextLine(view.mpv, logLine.orEmpty()) }.getOrNull()
-                                } else {
-                                    null
-                                }
-                                latestOnError.value(
-                                    mpvErrorMessage(
-                                        fileError = fileError,
-                                        logLine = logLine,
-                                        codecContext = codecContext,
-                                        fallback = getString(Res.string.player_unable_to_play_stream),
-                                        httpExplanation = httpCode?.let { httpStatusExplanationText(it) }.orEmpty(),
-                                        statusExplanation = if (httpCode == null) {
-                                            mpvNonHttpExplanationText(fileError, logLine)
-                                        } else {
-                                            ""
-                                        },
-                                    ),
-                                )
-                            }
-                        }
-                    }
-                }
-            }
-        }
-        val logObserver = object : MPV.LogObserver {
-            override fun logMessage(prefix: String, level: Int, text: String) {
-                Log.w(
-                    PLAYER_DIAGNOSTIC_TAG,
-                    "mpv_log level=$level prefix=${diagnosticPlayerMessage(prefix)} " +
-                        "message=${diagnosticPlayerMessage(text)}",
-                )
-                errorLog.onLog(prefix, level, text)
-            }
-        }
-        view.mpv.addObserver(observer)
-        view.mpv.addLogObserver(logObserver)
-        onDispose {
-            view.mpv.removeObserver(observer)
-            view.mpv.removeLogObserver(logObserver)
-        }
-    }
-
-    DisposableEffect(playerViewRef) {
-        val view = playerViewRef ?: return@DisposableEffect onDispose {}
-        PlayerPictureInPictureManager.registerPausePlaybackCallback {
-            view.setPaused(true)
-        }
-        PlayerPictureInPictureManager.registerTogglePlaybackCallback {
-            coroutineScope.launch {
-                val snapshot = view.snapshot()
-                if (snapshot.isPlaying) {
-                    view.setPaused(true)
-                } else {
-                    if (snapshot.isEnded) {
-                        view.seekToMs(0L)
-                    }
-                    view.setPaused(false)
-                }
-            }
-        }
-        onDispose {
-            PlayerPictureInPictureManager.registerPausePlaybackCallback(null)
-            PlayerPictureInPictureManager.registerTogglePlaybackCallback(null)
-            view.keepScreenOn = false
-        }
-    }
-
-    LaunchedEffect(playerViewRef, sourceUrl, sourceAudioUrl, sanitizedSourceHeaders, externalSubtitles) {
-        val view = playerViewRef ?: return@LaunchedEffect
-        playbackDiagnostics.attempt += 1
-        playbackDiagnostics.prepareStartedAtMs = SystemClock.elapsedRealtime()
-        Log.i(
-            PLAYER_DIAGNOSTIC_TAG,
-            "mpv_prepare_begin attempt=${playbackDiagnostics.attempt} " +
-                "source=${diagnosticPlaybackSource(sourceUrl)} audioSource=${!sourceAudioUrl.isNullOrBlank()}",
-        )
-        val snapshot = PlayerPlaybackSnapshot()
-        latestOnSnapshot.value(snapshot)
-        nowPlayingController?.syncPlayback(snapshot)
-        view.loadSource(
-            sourceUrl = sourceUrl,
-            sourceAudioUrl = sourceAudioUrl,
-            requestHeaders = sanitizedSourceHeaders,
-            externalSubtitles = externalSubtitles,
-            playWhenReady = latestPlayWhenReady.value,
-        )
-    }
-
-    LaunchedEffect(playerViewRef, playWhenReady) {
-        val view = playerViewRef ?: return@LaunchedEffect
-        view.setPaused(!latestPlayWhenReady.value)
-        val snapshot = view.snapshot()
-        view.keepScreenOn = snapshot.isPlaying || snapshot.isLoading
-        latestOnSnapshot.value(snapshot)
-        nowPlayingController?.syncPlayback(snapshot)
-    }
-
-    LaunchedEffect(playerViewRef, resizeMode) {
-        playerViewRef?.applyResizeMode(resizeMode)
-    }
-
-    LaunchedEffect(playerViewRef, sourceUrl, sourceAudioUrl, sanitizedSourceHeaders, externalSubtitles) {
-        val view = playerViewRef ?: return@LaunchedEffect
-        onControllerReady(
-            autoSyncCoordinator.wrap( // AutoSync hook
-                view.controller(context, nowPlayingController),
-                view::replaceExternalSubtitle,
-            ),
-        )
-    }
-
-    LaunchedEffect(playerViewRef) {
-        val view = playerViewRef ?: return@LaunchedEffect
-        while (isActive) {
-            val snapshot = view.snapshot()
-            latestOnSnapshot.value(snapshot)
-            nowPlayingController?.syncPlayback(snapshot)
-            view.keepScreenOn = snapshot.isPlaying || snapshot.isLoading
-            delay(250L)
-        }
-    }
-
-    Box(modifier = modifier) {
-        AndroidView(
-            modifier = Modifier.fillMaxSize(),
-            factory = { viewContext ->
-                NuvioLibmpvView(
-                    context = viewContext,
-                    videoOutput = videoOutput,
-                    hardwareDecodingEnabled = hardwareDecodingEnabled,
-                    yuv420pEnabled = yuv420pEnabled,
-                ).apply {
-                    layoutParams = android.view.ViewGroup.LayoutParams(MATCH_PARENT, MATCH_PARENT)
-                    keepScreenOn = false
-                    runCatching {
-                        Utils.copyAssets(viewContext)
-                        initialize(viewContext.filesDir.path, viewContext.cacheDir.path)
-                    }.onFailure { error ->
-                        Log.e(TAG, "Failed to initialize libmpv", error)
-                        latestOnError.value(error.localizedMessage ?: "libmpv unavailable")
-                    }
-                    playerViewRef = this
-                }
-            },
-            update = { view ->
-                playerViewRef = view
-                view.applyResizeMode(resizeMode)
-            },
-            onRelease = { view ->
-                if (playerViewRef === view) playerViewRef = null
-                view.releaseMpv()
-            },
-        )
-        playerViewRef?.let { view -> StyledSubtitleOverlay(view.subtitleCues, view.subtitleStyle) }
-    }
-}
-
-private tailrec fun Context.findActivity(): Activity? =
-    when (this) {
-        is Activity -> this
-        is ContextWrapper -> baseContext.findActivity()
-        else -> null
-    }
-
-private class NuvioLibmpvView(
-    context: Context,
-    videoOutput: AndroidLibmpvVideoOutput,
-    private val hardwareDecodingEnabled: Boolean,
-    private val yuv420pEnabled: Boolean,
-) : MpvSurfaceView(context, videoOutput.mpvValue) {
-    private var currentSourceUrl: String? = null
-    private var currentSourceAudioUrl: String? = null
-    private var currentRequestHeaders: Map<String, String> = emptyMap()
-    private var currentExternalSubtitles: List<com.rajatsolankii.vortex.features.streams.StreamSubtitle> = emptyList()
-    @Volatile
-    private var latestSnapshot = PlayerPlaybackSnapshot()
-    /** mpv has opened the current file and read its tracks. */
-    @Volatile
-    private var fileLoaded = false
-    @Volatile
-    private var latestAudioTracks: List<LibmpvTrack> = emptyList()
-    @Volatile
-    private var latestSubtitleTracks: List<LibmpvTrack> = emptyList()
-
-    var subtitleCues by mutableStateOf(StyledSubtitleCues())
-        private set
-    var subtitleStyle by mutableStateOf(SubtitleStyleState.DEFAULT)
-        private set
-    private var appliedSubtitleStyle = SubtitleStyleState.DEFAULT
-    private var styledSubtitleVisible = false
-
-    fun updateStyledSubtitle() {
-        executeMpv {
-            val styled = appliedSubtitleStyle.usesStyledOverlay && SubtitleRendering.supportsTextOverlay(
-                mpv.getPropertyString("current-tracks/sub/codec").orEmpty(),
-            )
-            if (styled != styledSubtitleVisible) {
-                mpv.setPropertyBoolean("sub-visibility", !styled)
-                styledSubtitleVisible = styled
-            }
-            val text = if (styled) {
-                mpv.getPropertyString("sub-text/ass") ?: mpv.getPropertyString("sub-text").orEmpty()
-            } else {
-                ""
-            }
-            val cues = parseMpvSubtitleText(text)
-            val style = appliedSubtitleStyle
-            post {
-                if (!released.get()) {
-                    subtitleCues = cues
-                    subtitleStyle = style
-                }
-            }
-        }
-    }
-
-    override fun initOptions() {
-        mpv.command("apply-profile", "fast")
-        mpv.setOptionString("hwdec", if (hardwareDecodingEnabled) "auto" else "no")
-        if (yuv420pEnabled) {
-            mpv.setOptionString("vf", "format=yuv420p")
-        }
-        mpv.setOptionString("msg-level", "all=warn")
-        // Android has no youtube-dl, so mpv's fallback to it can only fail and bury the real error.
-        mpv.setOptionString("ytdl", "no").logIfMpvError("ytdl")
-        mpv.setOptionString("tls-verify", "yes")
-        mpv.setOptionString("tls-ca-file", "${context.filesDir.path}/cacert.pem")
-        mpv.setOptionString("demuxer-max-bytes", "${libmpvCacheBytes()}").logIfMpvError("demuxer-max-bytes")
-        mpv.setOptionString("demuxer-max-back-bytes", "${libmpvCacheBytes()}").logIfMpvError("demuxer-max-back-bytes")
-        // Room above 100% for the player's amplification (+10 dB is about 316%).
-        mpv.setOptionString("volume-max", "$LIBMPV_MAX_VOLUME_PERCENT").logIfMpvError("volume-max")
-        mpv.setOptionString("vd-lavc-film-grain", "cpu")
-        mpv.setPropertyBoolean("keep-open", true)
-        mpv.setPropertyBoolean("input-default-bindings", true)
-        mpv.setPropertyBoolean("audio-fallback-to-null", true)
-    }
-
-    override fun observeProperties() {
-        val props = mapOf(
-            "pause" to MPV.mpvFormat.MPV_FORMAT_FLAG,
-            "paused-for-cache" to MPV.mpvFormat.MPV_FORMAT_FLAG,
-            "core-idle" to MPV.mpvFormat.MPV_FORMAT_FLAG,
-            "eof-reached" to MPV.mpvFormat.MPV_FORMAT_FLAG,
-            "seeking" to MPV.mpvFormat.MPV_FORMAT_FLAG,
-            "cache-buffering-state" to MPV.mpvFormat.MPV_FORMAT_INT64,
-            "duration" to MPV.mpvFormat.MPV_FORMAT_DOUBLE,
-            "time-pos" to MPV.mpvFormat.MPV_FORMAT_DOUBLE,
-            "demuxer-cache-time" to MPV.mpvFormat.MPV_FORMAT_DOUBLE,
-            "speed" to MPV.mpvFormat.MPV_FORMAT_DOUBLE,
-            "track-list" to MPV.mpvFormat.MPV_FORMAT_NODE,
-            "sid" to MPV.mpvFormat.MPV_FORMAT_INT64,
-            "sub-text" to MPV.mpvFormat.MPV_FORMAT_STRING,
-        )
-        props.forEach { (name, format) -> mpv.observeProperty(name, format) }
-    }
-
-    suspend fun loadSource(
-        sourceUrl: String,
-        sourceAudioUrl: String?,
-        requestHeaders: Map<String, String>,
-        externalSubtitles: List<com.rajatsolankii.vortex.features.streams.StreamSubtitle>,
-        playWhenReady: Boolean,
-    ) {
-        surfaceReady.await()
-        withContext(mpvDispatcher) {
-            if (!released.get()) {
-                val sameSource =
-                    currentSourceUrl == sourceUrl &&
-                        currentSourceAudioUrl == sourceAudioUrl &&
-                        currentRequestHeaders == requestHeaders &&
-                        currentExternalSubtitles == externalSubtitles
-                currentSourceUrl = sourceUrl
-                currentSourceAudioUrl = sourceAudioUrl
-                currentRequestHeaders = requestHeaders
-                currentExternalSubtitles = externalSubtitles
-                if (!sameSource) {
-                    loadCurrentSourceNow(playWhenReady = playWhenReady)
-                } else {
-                    applyRequestHeadersNow(requestHeaders)
-                    setPausedNow(!playWhenReady)
-                }
-            }
-        }
-    }
-
-    private fun loadCurrentSourceNow(playWhenReady: Boolean) {
-        val sourceUrl = currentSourceUrl ?: return
-        applyRequestHeadersNow(currentRequestHeaders)
-        setPausedNow(!playWhenReady)
-        mpv.setPropertyString("aid", "auto")
-        fileLoaded = false
-        mpv.command("loadfile", sourceUrl.toMpvSource(), "replace")
-        currentSourceAudioUrl?.takeIf { it.isNotBlank() }?.let { sourceAudioUrl ->
-            mpv.command("audio-add", sourceAudioUrl.toMpvSource(), "auto")
-        }
-        setPausedNow(!playWhenReady)
-    }
-
-    fun onFileStarted() {
-        fileLoaded = false
-    }
-
-    fun onFileLoaded() {
-        fileLoaded = true
-    }
-
-    fun attachStartupSubtitles() {
-        executeMpv {
-            currentExternalSubtitles.forEachIndexed { index, subtitle ->
-                val flag = if (index == 0) "auto" else "cached"
-                mpv.command("sub-add", subtitle.url.toMpvSource(), flag, subtitle.name ?: subtitle.language, subtitle.language)
-            }
-        }
-    }
-
-    private fun String.toMpvSource(): String =
-        if (!startsWith("file:", ignoreCase = true)) {
-            this
-        } else {
-            runCatching { File(URI(this)).absolutePath }.getOrDefault(this)
-        }
-
-    fun setPaused(paused: Boolean) {
-        executeMpv { setPausedNow(paused) }
-    }
-
-    fun seekToMs(positionMs: Long) {
-        executeMpv {
-            mpv.command("seek", (positionMs.coerceAtLeast(0L) / 1000.0).toString(), "absolute")
-        }
-    }
-
-    /** mpv lists the chapters of the loaded file itself. */
-    suspend fun readChapters(): List<PlayerChapter> {
-        if (released.get()) return emptyList()
-        return runCatching {
-            withContext(mpvDispatcher) {
-                if (released.get()) return@withContext emptyList()
-                val count = mpv.getPropertyInt("chapter-list/count") ?: 0
-                (0 until count).mapNotNull { i ->
-                    val seconds = mpv.getPropertyDouble("chapter-list/$i/time") ?: return@mapNotNull null
-                    PlayerChapter(
-                        startMs = (seconds * 1000.0).toLong(),
-                        title = mpv.getPropertyString("chapter-list/$i/title")?.trim()?.takeIf { it.isNotBlank() },
-                    )
-                }
-            }
-        }.getOrDefault(emptyList())
-    }
-
-    suspend fun snapshot(): PlayerPlaybackSnapshot {
-        if (released.get()) return latestSnapshot
-        return withContext(mpvDispatcher) {
-            if (released.get()) {
-                latestSnapshot
-            } else {
-                runCatching { readSnapshotNow() }
-                    .onSuccess { latestSnapshot = it }
-                    .getOrDefault(latestSnapshot)
-            }
-        }
-    }
-
-    suspend fun mediaInfo(): PlayerMediaInfo {
-        if (released.get()) return PlayerMediaInfo()
-        return withContext(mpvDispatcher) {
-            if (released.get()) {
-                PlayerMediaInfo()
-            } else {
-                runCatching { mpvMediaInfo(mpv::getPropertyString) }.getOrDefault(PlayerMediaInfo())
-            }
-        }
-    }
-
-    private fun readSnapshotNow(): PlayerPlaybackSnapshot {
-        val paused = mpv.getPropertyBoolean("pause") ?: true
-        val pausedForCache = mpv.getPropertyBoolean("paused-for-cache") ?: false
-        val idle = mpv.getPropertyBoolean("core-idle") ?: false
-        val ended = mpv.getPropertyBoolean("eof-reached") ?: false
-        val seeking = mpv.getPropertyBoolean("seeking") ?: false
-        val cacheBufferingState = mpv.getPropertyInt("cache-buffering-state")
-        val durationMs = mpv.getPropertyDouble("duration").toMillis()
-        val positionMs = mpv.getPropertyDouble("time-pos")
-            ?.let { timePos ->
-                mpvPlaybackPositionSec(
-                    timePosSec = timePos,
-                    audioPtsSec = mpv.getPropertyDouble("audio-pts"),
-                    seeking = seeking,
-                    audioDelaySec = mpv.getPropertyDouble("audio-delay") ?: 0.0,
-                )
-            }
-            .toMillis()
-        val cachePositionMs = mpv.getPropertyDouble("demuxer-cache-time").toMillis()
-        val isCacheBuffering = cacheBufferingState != null && cacheBufferingState in 0 until 100
-        val isLoading = pausedForCache ||
-            (!paused && !ended && (seeking || isCacheBuffering || (idle && durationMs <= 0L)))
-        val videoWidth = mpv.getPropertyInt("video-out-params/dw")
-            ?: mpv.getPropertyInt("video-params/dw")
-            ?: 0
-        val videoHeight = mpv.getPropertyInt("video-out-params/dh")
-            ?: mpv.getPropertyInt("video-params/dh")
-            ?: 0
-        return PlayerPlaybackSnapshot(
-            isLoading = isLoading,
-            isOpening = !fileLoaded,
-            isPlaying = !paused && !isLoading && !idle && !ended,
-            isEnded = ended,
-            durationMs = durationMs,
-            positionMs = positionMs,
-            bufferedPositionMs = maxOf(positionMs, cachePositionMs),
-            playbackSpeed = (mpv.getPropertyDouble("speed") ?: 1.0).toFloat(),
-            videoWidth = videoWidth,
-            videoHeight = videoHeight,
-        )
-    }
-
-    fun applyResizeMode(resizeMode: PlayerResizeMode) {
-        executeMpv {
-            when (resizeMode) {
-                PlayerResizeMode.Fit -> {
-                    mpv.setPropertyDouble("panscan", 0.0)
-                    mpv.setPropertyString("video-aspect-override", "no")
-                }
-                PlayerResizeMode.Fill -> {
-                    mpv.setPropertyDouble("panscan", 1.0)
-                    mpv.setPropertyString("video-aspect-override", "no")
-                }
-                PlayerResizeMode.Zoom -> {
-                    mpv.setPropertyDouble("panscan", 0.5)
-                    mpv.setPropertyString("video-aspect-override", "no")
-                }
-                PlayerResizeMode.FitWidth -> {
-                    mpv.setPropertyDouble("panscan", 0.25)
-                    mpv.setPropertyString("video-aspect-override", "no")
-                }
-                PlayerResizeMode.FitHeight -> {
-                    mpv.setPropertyDouble("panscan", 0.75)
-                    mpv.setPropertyString("video-aspect-override", "no")
-                }
-                PlayerResizeMode.Ratio16x9 -> {
-                    mpv.setPropertyDouble("panscan", 0.0)
-                    mpv.setPropertyString("video-aspect-override", "16:9")
-                }
-                PlayerResizeMode.Ratio4x3 -> {
-                    mpv.setPropertyDouble("panscan", 0.0)
-                    mpv.setPropertyString("video-aspect-override", "4:3")
-                }
-            }
-        }
-    }
-
-    fun seekByMs(offsetMs: Long) {
-        executeMpv {
-            mpv.command("seek", (offsetMs / 1000.0).toString(), "relative")
-        }
-    }
-
-    fun controller(
-        context: Context,
-        nowPlayingController: AndroidPlayerNowPlayingController?,
-    ): PlayerEngineController =
-        object : PlayerEngineController {
-            override val playbackEngine = AndroidPlaybackEngine.Libmpv
-
-            override fun play() = setPaused(false)
-
-            override fun pause() = setPaused(true)
-
-            override fun seekTo(positionMs: Long) = this@NuvioLibmpvView.seekToMs(positionMs)
-
-            override fun seekBy(offsetMs: Long) = this@NuvioLibmpvView.seekByMs(offsetMs)
-
-            override suspend fun getChapters(): List<PlayerChapter> = this@NuvioLibmpvView.readChapters()
-
-            override fun retry() {
-                executeMpv { loadCurrentSourceNow(playWhenReady = true) }
-            }
-
-            override suspend fun getMediaInfo(): PlayerMediaInfo = mediaInfo()
-
-            override fun setPlaybackSpeed(speed: Float) {
-                executeMpv {
-                    mpv.setPropertyDouble("speed", speed.coerceIn(0.25f, 4f).toDouble())
-                }
-            }
-
-            override fun updateNowPlayingMetadata(info: PlayerNowPlayingInfo) {
-                nowPlayingController?.updateMetadata(info)
-            }
-
-            override fun clearNowPlayingInfo() {
-                nowPlayingController?.clear()
-            }
-
-            override fun setMuted(muted: Boolean) {
-                executeMpv { mpv.setPropertyBoolean("mute", muted) }
-            }
-
-            override fun getAudioTracks(): List<AudioTrack> =
-                latestAudioTracks.mapIndexed { index, track ->
-                    AudioTrack(
-                        index = index,
-                        id = track.id.toString(),
-                        label = track.label,
-                        language = track.language,
-                        isSelected = track.isSelected,
-                    )
-                }
-
-            override fun getSubtitleTracks(): List<SubtitleTrack> =
-                latestSubtitleTracks.mapIndexed { index, track ->
-                    SubtitleTrack(
-                        index = index,
-                        id = track.id.toString(),
-                        label = track.label,
-                        language = track.language,
-                        isSelected = track.isSelected,
-                        isForced = track.isForced,
-                    )
-                }
-
-            override fun selectAudioTrack(index: Int) {
-                if (index < 0) {
-                    executeMpv { mpv.setPropertyString("aid", "no") }
-                } else {
-                    latestAudioTracks.getOrNull(index)?.let { track ->
-                        executeMpv { mpv.setPropertyInt("aid", track.id) }
-                    }
-                }
-            }
-
-            override fun applyAudioLanguagePreferences(languages: List<String>) {
-                executeMpv {
-                    mpv.setPropertyString("alang", languages.joinToString(","))
-                    mpv.getPropertyString("aid")?.takeIf { it.toIntOrNull() != null }?.let { currentId ->
-                        mpv.setPropertyString("aid", currentId)
-                    }
-                    mpv.setPropertyString("aid", "auto")
-                }
-            }
-
-            override fun selectSubtitleTrack(index: Int) {
-                if (index < 0) {
-                    executeMpv { mpv.setPropertyString("sid", "no") }
-                } else {
-                    latestSubtitleTracks.getOrNull(index)?.let { track ->
-                        executeMpv { mpv.setPropertyInt("sid", track.id) }
-                    }
-                }
-            }
-
-            override fun setSubtitleUri(url: String) {
-                executeMpv { mpv.command("sub-add", url, "select") }
-            }
-
-            override fun clearExternalSubtitle() {
-                executeMpv { mpv.setPropertyString("sid", "no") }
-            }
-
-            override fun clearExternalSubtitleAndSelect(trackIndex: Int) {
-                selectSubtitleTrack(trackIndex)
-            }
-
-            override fun applySubtitlePreferences(
-                preferredLanguage: String,
-                secondaryPreferredLanguage: String?,
-                useForcedSubtitles: Boolean,
-                autoSelectionApplied: Boolean,
-                hasActiveSubtitle: Boolean,
-                useCustomSubtitles: Boolean,
-            ) {
-                if ((hasActiveSubtitle || useCustomSubtitles) && autoSelectionApplied) {
-                    return
-                }
-                val languages = listOfNotNull(
-                    preferredLanguage.takeIf { language ->
-                        language.isNotBlank() &&
-                            !language.equals(SubtitleLanguageOption.NONE, ignoreCase = true) &&
-                            !language.equals(SubtitleLanguageOption.FORCED, ignoreCase = true)
-                    },
-                    secondaryPreferredLanguage?.takeIf { language ->
-                        language.isNotBlank() &&
-                            !language.equals(SubtitleLanguageOption.NONE, ignoreCase = true) &&
-                            !language.equals(SubtitleLanguageOption.FORCED, ignoreCase = true)
-                    },
-                )
-                executeMpv {
-                    if (languages.isEmpty()) {
-                        mpv.setPropertyString("sid", "no")
-                    } else {
-                        mpv.setPropertyString("slang", languages.joinToString(","))
-                    }
-                }
-            }
-
-            override fun applySubtitleStyle(style: SubtitleStyleState) {
-                executeMpv {
-                    appliedSubtitleStyle = style
-                    mpv.setPropertyString("sub-ass-override", "no")
-                    mpv.setPropertyString("sub-color", style.textColor.toMpvColor())
-                    mpv.setPropertyString("sub-back-color", style.backgroundColor.toMpvColor())
-                    mpv.setPropertyString("sub-outline-color", style.outlineColor.toMpvColor())
-                    mpv.setPropertyString("sub-border-color", style.outlineColor.toMpvColor())
-                    mpv.setPropertyString("sub-border-style", style.toMpvSubtitleBorderStyle())
-                    mpv.setPropertyString("sub-bold", if (style.bold) "yes" else "no")
-                    mpv.setPropertyInt("sub-font-size", style.toMpvSubtitleFontSize())
-                    mpv.setPropertyInt("sub-outline-size", style.toMpvSubtitleOutlineSize())
-                    mpv.setPropertyInt("sub-border-size", style.toMpvSubtitleOutlineSize())
-                    mpv.setPropertyInt("sub-pos", (100 - style.bottomOffset / 10).coerceIn(0, 100))
-                    mpv.setPropertyBoolean("sub-filter-sdh", style.stripSdh)
-                    mpv.setPropertyBoolean("sub-filter-sdh-harder", style.stripSdh)
-                    updateStyledSubtitle()
-                }
-            }
-
-            override fun setSubtitleDelayMs(delayMs: Int) {
-                executeMpv {
-                    mpv.setPropertyDouble(
-                        "sub-delay",
-                        delayMs.coerceIn(SUBTITLE_DELAY_MIN_MS, SUBTITLE_DELAY_MAX_MS) / 1000.0,
-                    )
-                }
-            }
-
-            override val supportsAudioDelay = true
-
-            override fun setAudioDelayMs(delayMs: Int) {
-                executeMpv {
-                    mpv.setPropertyDouble(
-                        "audio-delay",
-                        delayMs.coerceIn(AUDIO_DELAY_MIN_MS, AUDIO_DELAY_MAX_MS) / 1000.0,
-                    )
-                }
-            }
-
-            override val supportsAudioAmplification = true
-
-            override fun setAudioAmplificationDb(db: Int) {
-                executeMpv {
-                    mpv.setPropertyDouble("volume", 100.0 * audioAmplificationGain(db))
-                }
-            }
-        }
-
-    /**
-     * Loads the local subtitle file at [path] in place of the external track loaded from
-     * [replacedUrl], under that track's label and language. Earlier AutoSync copies are dropped too.
-     */
-    fun replaceExternalSubtitle(replacedUrl: String, path: String) {
-        executeMpv {
-            fun externalSubtitleTracks() = mpv.getPropertyNode("track-list")?.asArray()?.toList().orEmpty()
-                .filter { node -> node.nodeString("type") == "sub" && node.nodeBoolean("external") == true }
-
-            val replacedSource = replacedUrl.toMpvSource()
-            val earlierCopyPrefix = "${path.substringBeforeLast('/')}/$LIBMPV_AUTOSYNC_FILE_PREFIX"
-            val replaced = externalSubtitleTracks()
-                .lastOrNull { node -> node.nodeString("external-filename") == replacedSource }
-            val title = replaced?.let { node ->
-                node.nodeString("title") ?: node.nodeString("external-filename")?.substringAfterLast('/')
-            }
-            val language = replaced?.nodeString("lang")
-            when {
-                title != null && language != null -> mpv.command("sub-add", path, "cached", title, language)
-                title != null -> mpv.command("sub-add", path, "cached", title)
-                else -> mpv.command("sub-add", path, "cached")
-            }
-            externalSubtitleTracks()
-                .filter { node ->
-                    val filename = node.nodeString("external-filename") ?: return@filter false
-                    filename != path &&
-                        (filename == replacedSource || filename.startsWith(earlierCopyPrefix))
-                }
-                .mapNotNull { node -> node.nodeInt("id") }
-                .forEach { id -> mpv.command("sub-remove", id.toString()) }
-        }
-    }
-
-    fun refreshTracks(context: Context) {
-        executeMpv {
-            latestAudioTracks = extractLibmpvTracks(context, type = "audio")
-            latestSubtitleTracks = extractLibmpvTracks(context, type = "sub")
-        }
-    }
-
-    private fun setPausedNow(paused: Boolean) {
-        runCatching { mpv.setPropertyBoolean("pause", paused) }
-    }
-
-    private fun applyRequestHeadersNow(headers: Map<String, String>) {
-        val userAgent = headers.entries.firstOrNull { it.key.equals("User-Agent", ignoreCase = true) }?.value
-        if (!userAgent.isNullOrBlank()) {
-            mpv.setPropertyString("user-agent", userAgent)
-        }
-        val serialized = headers
-            .filterKeys { !it.equals("User-Agent", ignoreCase = true) }
-            .map { (key, value) -> "${key}: ${value.replace(",", "\\,")}" }
-            .joinToString(",")
-        mpv.setPropertyString("http-header-fields", serialized)
-    }
-
-    private fun extractLibmpvTracks(context: Context, type: String): List<LibmpvTrack> {
-        val nodes = mpv.getPropertyNode("track-list")?.asArray()?.toList().orEmpty()
-        return nodes
-            .filter { node -> node.nodeString("type") == type }
-            .mapIndexedNotNull { index, node ->
-                val id = node.nodeInt("id") ?: return@mapIndexedNotNull null
-                val rawLabel = node.nodeString("title")
-                    ?: node.nodeString("external-filename")?.substringAfterLast('/')
-                    ?: node.nodeString("codec")
-                val language = node.nodeString("lang") ?: normalizeLanguageCode(rawLabel)
-                val label = rawLabel?.takeIf { it.isNotBlank() }
-                    ?: runBlocking { getString(Res.string.compose_player_track_number, index + 1) }
-                LibmpvTrack(
-                    id = id,
-                    label = label,
-                    language = language,
-                    isSelected = node.nodeBoolean("selected") ?: false,
-                    isForced = inferForcedSubtitleTrack(
-                        label = label,
-                        language = language,
-                        trackId = id.toString(),
-                        hasForcedSelectionFlag = node.nodeBoolean("forced") ?: false,
-                    ),
-                )
-            }
-    }
-}
-
-private data class LibmpvTrack(
-    val id: Int,
-    val label: String,
-    val language: String?,
-    val isSelected: Boolean,
-    val isForced: Boolean,
-)
-
-private const val LIBMPV_MAX_VOLUME_PERCENT = 400
-
-private fun libmpvCacheBytes(): Int =
-    if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O_MR1) 64 * 1024 * 1024 else 32 * 1024 * 1024
-
-private fun Int.logIfMpvError(option: String) {
-    if (this < 0) Log.w(TAG, "libmpv option failed: $option status=$this")
-}
-
-private fun Double?.toMillis(): Long =
-    this?.takeIf { it.isFinite() && it > 0.0 }?.let { (it * 1000.0).toLong() } ?: 0L
-
-private fun MPVNode.nodeString(key: String): String? =
-    runCatching { this[key]?.asString() }.getOrNull()?.takeIf { it.isNotBlank() }
-
-private fun MPVNode.nodeInt(key: String): Int? =
-    runCatching { this[key]?.asInt()?.toInt() }.getOrNull()
-
-private fun MPVNode.nodeBoolean(key: String): Boolean? =
-    runCatching { this[key]?.asBoolean() }.getOrNull()
-
-private fun androidx.compose.ui.graphics.Color.toMpvColor(): String {
-    val argb = toArgb()
-    val alpha = (argb ushr 24) and 0xff
-    val red = (argb shr 16) and 0xff
-    val green = (argb shr 8) and 0xff
-    val blue = argb and 0xff
-    return "#%02X%02X%02X%02X".format(alpha, red, green, blue)
-}
-
-private fun androidx.compose.ui.graphics.Color.alphaByte(): Int =
-    (toArgb() ushr 24) and 0xff
-
-private fun SubtitleStyleState.toMpvSubtitleFontSize(): Int =
-    (fontSizeSp * MPV_SUBTITLE_FONT_SIZE_SCALE).toInt().coerceIn(
-        MPV_SUBTITLE_FONT_SIZE_MIN,
-        MPV_SUBTITLE_FONT_SIZE_MAX,
-    )
-
-private fun SubtitleStyleState.toMpvSubtitleOutlineSize(): Int =
-    if (!outlineEnabled) 0 else (outlineWidth * MPV_SUBTITLE_OUTLINE_SIZE_SCALE).toInt().coerceAtLeast(1)
-
-private fun SubtitleStyleState.toMpvSubtitleBorderStyle(): String =
-    if (outlineEnabled) {
-        "outline-and-shadow"
-    } else if (backgroundColor.alphaByte() > 0) {
-        "opaque-box"
-    } else {
-        "outline-and-shadow"
-    }
-
-private const val MPV_SUBTITLE_FONT_SIZE_SCALE = 55.0 / 18.0
-private const val MPV_SUBTITLE_FONT_SIZE_MIN = 36
-private const val MPV_SUBTITLE_FONT_SIZE_MAX = 122
-private const val MPV_SUBTITLE_OUTLINE_SIZE_SCALE = 1.5
 
 private fun ExoPlayer.snapshot(): PlayerPlaybackSnapshot {
     val (videoWidth, videoHeight) = videoDimensions()
@@ -2575,6 +1578,7 @@ private fun PlayerResizeMode.toExoResizeMode(): Int =
 private fun PlayerView.applyExoResizeMode(
     mode: PlayerResizeMode,
     player: ExoPlayer,
+    fallbackAspectRatio: Float = 0f,
 ) {
     resizeMode = mode.toExoResizeMode()
     val contentFrame = getTag(androidx.media3.ui.R.id.exo_content_frame) as? AspectRatioFrameLayout
@@ -2587,13 +1591,19 @@ private fun PlayerView.applyExoResizeMode(
         else -> {
             val videoSize = player.videoSize
             if (videoSize.width > 0 && videoSize.height > 0) {
-                (videoSize.width * videoSize.pixelWidthHeightRatio) / videoSize.height.toFloat()
+                val par = if (videoSize.pixelWidthHeightRatio > 0f) videoSize.pixelWidthHeightRatio else 1f
+                (videoSize.width * par) / videoSize.height.toFloat()
             } else {
-                0f
+                // Keep the last valid ratio during track switches when ExoPlayer transiently emits 0x0.
+                fallbackAspectRatio
             }
         }
     }
-    contentFrame.setAspectRatio(targetRatio)
+    // Always re-apply when > 0f so we also override any transient 0f reset from PlayerView
+    // during quality/track switches; never pass 0f once a valid aspect ratio is known.
+    if (targetRatio > 0f) {
+        contentFrame.setAspectRatio(targetRatio)
+    }
 }
 
 private fun PlayerView.syncLibassOverlay(
@@ -2820,62 +1830,98 @@ private fun MediaItem.isLocalFileSource(): Boolean {
     }
 }
 
-/**
- * Cheap fingerprint of the player's audio groups and their selection. The full track list is
- * only rebuilt when this signature changes, so the runtime tick does not allocate a new list.
- */
-private fun ExoPlayer.audioTrackSignature(): String {
-    val signature = StringBuilder()
-    for (group in currentTracks.groups) {
-        if (group.type != C.TRACK_TYPE_AUDIO) continue
-        signature.append(group.length).append(':')
-            .append(group.isSelected).append(':')
-        val trackCount = group.mediaTrackGroup.length
-        if (trackCount > 0) {
-            val format = group.mediaTrackGroup.getFormat(0)
-            signature.append(format.id).append(':').append(format.language)
-        }
-        signature.append(';')
-    }
-    return signature.toString()
-}
-
-/** Caches the audio track list and rebuilds it only when the track signature changes. */
+/** Caches the audio track list and rebuilds it only when the full track signature changes. */
 private class AudioTrackCache {
     private var signature: String? = null
     private var tracks: List<AudioTrack> = emptyList()
 
-    fun tracks(player: ExoPlayer, context: Context): List<AudioTrack> {
-        val currentSignature = player.audioTrackSignature()
+    fun tracks(player: ExoPlayer, @Suppress("UNUSED_PARAMETER") context: Context): List<AudioTrack> {
+        val currentSignature = OpenStreamTrackSelection.audioTrackSignature(player.currentTracks)
         if (currentSignature != signature) {
             signature = currentSignature
-            tracks = player.extractAudioTracks(context)
+            tracks = player.extractAudioTracks()
         }
         return tracks
     }
 }
 
-private fun ExoPlayer.extractAudioTracks(context: Context): List<AudioTrack> {
-    val tracks = mutableListOf<AudioTrack>()
-    val trackNameProvider = CustomDefaultTrackNameProvider(context.resources)
-    var idx = 0
-    for (group in currentTracks.groups) {
-        if (group.type != C.TRACK_TYPE_AUDIO) continue
-        val format = group.mediaTrackGroup.getFormat(0)
-        val label = trackNameProvider.getTrackName(format).takeIf { it.isNotBlank() }
-            ?: runBlocking { getString(Res.string.compose_player_track_number, idx + 1) }
-        tracks.add(
-            AudioTrack(
-                index = idx,
-                id = format.id ?: idx.toString(),
-                label = label,
-                language = format.language,
-                isSelected = group.isSelected,
-            )
-        )
-        idx++
+/** Caches real video rendition options from ExoPlayer's active tracks. */
+private class VideoQualityCache {
+    private var signature: String? = null
+    private var tracks: List<VideoQualityTrack> = emptyList()
+
+    fun tracks(player: ExoPlayer, manualSelection: VideoQualityTrack?): List<VideoQualityTrack> {
+        val currentSignature = OpenStreamTrackSelection.videoTrackSignature(player.currentTracks, manualSelection)
+        if (currentSignature != signature) {
+            signature = currentSignature
+            val candidates = mutableListOf<VideoQualityTrack>()
+            for (group in player.currentTracks.groups) {
+                if (group.type != C.TRACK_TYPE_VIDEO) continue
+                for (trackIndex in 0 until group.length) {
+                    if (!group.isTrackSupported(trackIndex)) continue
+                    val format = group.getTrackFormat(trackIndex)
+                    if (format.height <= 0) continue
+                    candidates += VideoQualityTrack(
+                        index = candidates.size + 1,
+                        label = if (format.height >= 2160) "4K" else "${format.height}p",
+                        width = format.width.coerceAtLeast(0),
+                        height = format.height,
+                        bitrate = format.bitrate.coerceAtLeast(0),
+                        codec = format.codecs?.takeIf { it.isNotBlank() },
+                    )
+                }
+            }
+            tracks = OpenStreamTrackSelection.buildVideoQualityOptions(candidates, manualSelection)
+        }
+        return tracks
     }
-    return tracks
+}
+
+private fun ExoPlayer.extractAudioTracks(): List<AudioTrack> {
+    val rawTracks = mutableListOf<AudioTrack>()
+    val groups = currentTracks.groups
+    val totalSupportedAudio = groups.sumOf { group ->
+        if (group.type != C.TRACK_TYPE_AUDIO) 0
+        else (0 until group.length).count { group.isTrackSupported(it) }
+    }
+    for (groupIndex in groups.indices) {
+        val group = groups[groupIndex]
+        if (group.type != C.TRACK_TYPE_AUDIO) continue
+        for (trackIndex in 0 until group.length) {
+            if (!group.isTrackSupported(trackIndex)) continue
+            val format = group.getTrackFormat(trackIndex)
+            val languageName = OpenStreamTrackSelection.displayLanguageOrNull(format.language)
+            val language = format.language?.takeIf { languageName != null }
+            val codecName = CustomDefaultTrackNameProvider.resolveCodecName(format.sampleMimeType, format.codecs)
+            val channelLayout = CustomDefaultTrackNameProvider.getChannelLayoutName(format.channelCount)
+            val label = OpenStreamTrackSelection.buildAudioTrackLabel(
+                languageName = languageName,
+                rawLabel = format.label,
+                isSingleTrack = totalSupportedAudio <= 1,
+                ordinal = rawTracks.size + 1,
+            )
+            val detail = OpenStreamTrackSelection.buildAudioTrackDetail(
+                languageName = languageName,
+                rawLabel = format.label,
+                codecName = codecName,
+                channelLayout = channelLayout,
+            )
+            rawTracks.add(
+                AudioTrack(
+                    index = rawTracks.size,
+                    id = format.id ?: "$groupIndex:$trackIndex",
+                    label = label,
+                    language = language,
+                    isSelected = group.isTrackSelected(trackIndex),
+                    detail = detail,
+                    groupIndex = groupIndex,
+                    trackIndex = trackIndex,
+                    formatKey = OpenStreamTrackSelection.audioFormatKey(format),
+                ),
+            )
+        }
+    }
+    return OpenStreamTrackSelection.deduplicateAudioTracks(rawTracks)
 }
 
 private fun ExoPlayer.applySubtitleTrackPreferences(
@@ -2972,22 +2018,24 @@ private fun ExoPlayer.selectTrackByPredicate(
     var idx = 0
     for (group in currentTracks.groups) {
         if (group.type != trackType) continue
-        val format = group.mediaTrackGroup.getFormat(0)
-        if (!predicate(idx, format)) {
-            idx++
-            continue
+        for (trackIndex in 0 until group.length) {
+            val format = group.getTrackFormat(trackIndex)
+            if (!predicate(idx, format)) {
+                idx++
+                continue
+            }
+            Log.d(TAG, "selectTrack: found group idx=$idx trackIndex=$trackIndex, format.id=${format.id}, lang=${format.language}, label=${format.label}")
+            trackSelectionParameters = trackSelectionParameters
+                .buildUpon()
+                .setOverrideForType(
+                    TrackSelectionOverride(group.mediaTrackGroup, listOf(trackIndex)),
+                )
+                .build()
+            Log.d(TAG, "selectTrack: override applied")
+            return true
         }
-        Log.d(TAG, "selectTrack: found group at idx=$idx, format.id=${format.id}, lang=${format.language}, label=${format.label}")
-        trackSelectionParameters = trackSelectionParameters
-            .buildUpon()
-            .setOverrideForType(
-                TrackSelectionOverride(group.mediaTrackGroup, listOf(0))
-            )
-            .build()
-        Log.d(TAG, "selectTrack: override applied")
-        return true
     }
-    Log.w(TAG, "selectTrack: no group found for type=$typeName target=$targetDescription (total groups scanned=$idx)")
+    Log.w(TAG, "selectTrack: no group found for type=$typeName target=$targetDescription (total tracks scanned=$idx)")
     return false
 }
 
@@ -2999,14 +2047,19 @@ private fun ExoPlayer.ensurePlayableAudioTrackSelected(context: String) {
     if (audioGroups.isEmpty()) return
 
     val audioDisabled = trackSelectionParameters.disabledTrackTypes.contains(C.TRACK_TYPE_AUDIO)
-    val selectedSupportedGroup = audioGroups.firstOrNull { it.isSelected && it.isSupported }
+    val selectedSupportedGroup = audioGroups.firstOrNull { group ->
+        (0 until group.length).any { group.isTrackSelected(it) && group.isTrackSupported(it) }
+    }
     if (!audioDisabled && selectedSupportedGroup != null) return
 
-    val targetGroup = audioGroups.firstOrNull { it.isSupported } ?: audioGroups.first()
-    val targetFormat = targetGroup.mediaTrackGroup.getFormat(0)
+    val targetGroup = audioGroups.firstOrNull { group ->
+        (0 until group.length).any { group.isTrackSupported(it) }
+    } ?: audioGroups.first()
+    val targetTrackIndex = (0 until targetGroup.length).firstOrNull { targetGroup.isTrackSupported(it) } ?: 0
+    val targetFormat = targetGroup.getTrackFormat(targetTrackIndex)
     trackSelectionParameters = trackSelectionParameters.buildUpon()
         .setTrackTypeDisabled(C.TRACK_TYPE_AUDIO, false)
-        .setOverrideForType(TrackSelectionOverride(targetGroup.mediaTrackGroup, listOf(0)))
+        .setOverrideForType(TrackSelectionOverride(targetGroup.mediaTrackGroup, listOf(targetTrackIndex)))
         .build()
     Log.i(
         PLAYER_DIAGNOSTIC_TAG,

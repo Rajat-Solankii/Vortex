@@ -147,7 +147,7 @@ internal fun PlayerScreenRuntime.BindPlayerRuntimeEffects() {
         clearWebEmbedFallback()
         val expectedServer = VortexAnimeBackend.displayNameForStreamUrl(pendingUrl)
             ?: VortexServers.serverFor(pendingUrl)?.displayName
-            ?: activeStreamTitle.ifBlank { activeProviderName }.ifBlank { "Vortex Server" }
+            ?: activeStreamTitle.ifBlank { activeProviderName }.ifBlank { "Vortex Player" }
         activeVortexEmbedUrl = if (pendingUrl == VortexMediaExtractor.PENDING_EXTRACT_URL) {
             null
         } else {
@@ -157,19 +157,14 @@ internal fun PlayerScreenRuntime.BindPlayerRuntimeEffects() {
         extractionServerLabel = expectedServer
         errorMessage = null
 
-        val useResumeServerOnce = args.useSourceServerOnce && pendingUrl == args.sourceUrl
         val resolution = try {
             resolveVortexOrAnimeWithBackup(
                 requestedUrl = pendingUrl,
                 requestedLabel = expectedServer,
-                // Try the saved Continue Watching server first for this resume only; otherwise
-                // race every server and play the first stream found, unless the viewer picked a
-                // server by hand this session.
-                preferRequestedFirst = useResumeServerOnce || (
-                    VortexServers.userPickedServer != null &&
-                        !args.sourceAutoSelected &&
-                        pendingUrl != VortexMediaExtractor.PENDING_EXTRACT_URL
-                ),
+                // A saved server gets a place in the first batch without blocking other sources.
+                preferRequestedFirst = !args.sourceAutoSelected &&
+                    !args.useSourceServerOnce &&
+                    pendingUrl != VortexMediaExtractor.PENDING_EXTRACT_URL,
                 allowWebFallback = true,
                 onStatusUpdate = { status -> extractionServerLabel = status },
             )

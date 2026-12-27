@@ -255,7 +255,6 @@ private fun PlaybackEngineDialog(
 ) {
     val engineOrder = listOf(
         AndroidPlaybackEngine.ExoPlayer,
-        AndroidPlaybackEngine.Libmpv,
         AndroidPlaybackEngine.Auto,
     )
     val descriptions = mapOf(

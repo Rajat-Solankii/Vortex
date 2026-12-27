@@ -16,6 +16,9 @@ internal expect object DownloadsPlatformDownloader {
     /** True when this platform can download HLS (.m3u8) streams into a single local file. */
     val supportsHlsDownloads: Boolean
 
+    /** True when this platform can download DASH (.mpd) streams into a single local file. */
+    val supportsDashDownloads: Boolean
+
     fun start(
         request: DownloadPlatformRequest,
         onProgress: (downloadedBytes: Long, totalBytes: Long?) -> Unit,

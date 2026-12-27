@@ -27,9 +27,9 @@ import okhttp3.OkHttpClient
 import okhttp3.Request
 import okhttp3.Response
 
-private const val MAX_CONCURRENT_SEGMENTS = 4
-private const val MAX_AUTO_HEIGHT_PIXELS = 1920L * 1080L
-private const val MAX_AUTO_BANDWIDTH_BPS = 5_000_000L
+internal const val MAX_CONCURRENT_SEGMENTS = 4
+internal const val MAX_AUTO_HEIGHT_PIXELS = 1920L * 1080L
+internal const val MAX_AUTO_BANDWIDTH_BPS = 5_000_000L
 private const val MAX_SUBTITLE_RENDITIONS = 3
 
 /**
@@ -111,17 +111,17 @@ internal suspend fun CoroutineScope.transferHlsDownload(
         }
     }
 
-    val sourceUrl = item.sourceUrl.toHttpUrlOrNull() ?: throw IOException("Invalid HLS playlist URL")
+    val sourceUrl = item.sourceUrl.toHttpUrlOrNull() ?: throw NonRetryableDownloadException("Invalid HLS playlist URL")
     var (playlistUrl, playlist) = fetchText(sourceUrl)
     if (!playlist.trimStart('\uFEFF', ' ', '\t', '\r', '\n').startsWith("#EXTM3U")) {
-        throw IOException("Stream is not a valid HLS playlist")
+        throw NonRetryableDownloadException("Stream is not a valid HLS playlist")
     }
     var audioRendition: HlsRendition? = null
     var subtitleRenditions = emptyList<HlsRendition>()
     if (playlist.contains("#EXT-X-STREAM-INF")) {
         val master = parseHlsMasterPlaylist(playlist, playlistUrl)
         val variant = selectPreferredHlsVariant(master.variants)
-            ?: throw IOException("HLS playlist has no playable variants")
+            ?: throw NonRetryableDownloadException("HLS playlist has no playable variants")
         audioRendition = selectHlsAudioRendition(master, variant)
         runCatching {
             android.util.Log.i(
@@ -141,11 +141,11 @@ internal suspend fun CoroutineScope.transferHlsDownload(
         playlist = fetched.second
     }
     val video = parseHlsMediaPlaylist(playlist, playlistUrl)
-    if (video.segments.isEmpty()) throw IOException("HLS playlist has no segments")
+    if (video.segments.isEmpty()) throw NonRetryableDownloadException("HLS playlist has no segments")
     val audio = audioRendition?.url?.let { url ->
         val (audioUrl, audioText) = fetchText(url)
         parseHlsMediaPlaylist(audioText, audioUrl).takeIf { it.segments.isNotEmpty() }
-            ?: throw IOException("HLS audio playlist has no segments")
+            ?: throw NonRetryableDownloadException("HLS audio playlist has no segments")
     }
 
     onHeaders(null, null)
@@ -278,7 +278,7 @@ internal suspend fun CoroutineScope.transferHlsDownload(
     if (!remuxed) {
         if (audio != null) {
             partial.delete()
-            throw IOException(
+            throw NonRetryableDownloadException(
                 "Could not combine video and audio tracks (${remuxError?.message ?: "unsupported codec"})",
                 remuxError,
             )
@@ -306,7 +306,7 @@ internal suspend fun CoroutineScope.transferHlsDownload(
     return destination
 }
 
-private fun skipFully(input: java.io.InputStream, bytes: Long) {
+internal fun skipFully(input: java.io.InputStream, bytes: Long) {
     var remaining = bytes
     while (remaining > 0L) {
         val skipped = input.skip(remaining)
@@ -547,7 +547,7 @@ internal fun parseHlsMediaPlaylist(playlist: String, baseUrl: HttpUrl): HlsMedia
                             iv = attrs["IV"]?.let(::parseHexIv),
                         )
                     }
-                    else -> throw IOException("This stream uses ${attrs["METHOD"]} encryption and can't be downloaded")
+                    else -> throw NonRetryableDownloadException("This stream uses ${attrs["METHOD"]} encryption and can't be downloaded")
                 }
             }
             line.startsWith("#EXT-X-MAP:") -> if (initSegment == null) {
@@ -614,7 +614,7 @@ private fun decryptAes128(data: ByteArray, key: ByteArray, iv: ByteArray): ByteA
 }
 
 /** Drops junk some hosts put in front of segments (often a fake PNG header). */
-private fun ByteArray.withoutJunkPrefix(): ByteArray {
+internal fun ByteArray.withoutJunkPrefix(): ByteArray {
     val offset = mediaDataOffset(copyOfRange(0, minOf(size, 256 * 1024)))
     return if (offset == 0) this else copyOfRange(offset, size)
 }

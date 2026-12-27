@@ -163,7 +163,7 @@ object DownloadsRepository {
             ?.takeIf { it.isNotBlank() }
             ?: return DownloadEnqueueResult.MissingUrl
 
-        if (!sourceUrl.isSupportedDownloadUrl()) {
+        if (!isSupportedDownloadSource(sourceUrl, stream.streamType)) {
             return DownloadEnqueueResult.UnsupportedFormat
         }
 
@@ -193,6 +193,7 @@ object DownloadsRepository {
             episodeTitle = episodeTitle,
             fallbackTitle = stream.streamLabel,
             sourceUrl = sourceUrl,
+            streamType = stream.streamType,
             downloadId = downloadId,
         )
 
@@ -618,6 +619,7 @@ private fun buildFileName(
     episodeTitle: String?,
     fallbackTitle: String,
     sourceUrl: String,
+    streamType: String?,
     downloadId: String,
 ): String {
     val baseTitle = if (seasonNumber != null && episodeNumber != null) {
@@ -636,7 +638,7 @@ private fun buildFileName(
         title.ifBlank { fallbackTitle }
     }
 
-    val extension = sourceUrl.fileExtensionFromUrl()
+    val extension = sourceUrl.fileExtensionFromUrl(streamType)
     return buildString {
         append(baseTitle.sanitizeFileName().ifBlank { "download" }.take(92))
         append('_')
@@ -660,13 +662,22 @@ internal fun String.isHlsDownloadUrl(): Boolean {
         ("/playlist/" in path && "token=" in lower)
 }
 
+internal fun String.isDashDownloadUrl(): Boolean {
+    val lower = trim().lowercase()
+    val path = lower.substringBefore('#').substringBefore('?')
+    return path.endsWith(".mpd") || lower.contains(".mpd?") || lower.contains(".mpd#")
+}
+
 private val KNOWN_VIDEO_EXTENSIONS = setOf(
     "mp4", "m4v", "mkv", "webm", "mov", "avi", "ts", "m2ts", "flv", "wmv", "3gp", "mpg", "mpeg",
 )
 
-private fun String.fileExtensionFromUrl(): String {
-    // HLS playlists are downloaded segment by segment and remuxed into one MP4.
-    if (isHlsDownloadUrl()) return "mp4"
+internal fun String.fileExtensionFromUrl(streamType: String? = null): String {
+    val normalizedType = streamType?.trim()?.lowercase()
+    // HLS playlists and DASH manifests are downloaded segment by segment and remuxed into one MP4.
+    if (isHlsDownloadUrl() || isDashDownloadUrl() ||
+        normalizedType == "hls" || normalizedType == "dash" || normalizedType == "mpd"
+    ) return "mp4"
     val withoutQuery = substringBefore('?').substringBefore('#')
     val suffix = withoutQuery.substringAfterLast('.', missingDelimiterValue = "")
         .lowercase()
@@ -676,11 +687,21 @@ private fun String.fileExtensionFromUrl(): String {
     return suffix.takeIf { it in KNOWN_VIDEO_EXTENSIONS } ?: "mp4"
 }
 
-private fun String.isSupportedDownloadUrl(): Boolean {
-    val normalized = trim().lowercase()
+internal fun isSupportedDownloadSource(
+    sourceUrl: String,
+    streamType: String? = null,
+    supportsHls: Boolean = DownloadsPlatformDownloader.supportsHlsDownloads,
+    supportsDash: Boolean = DownloadsPlatformDownloader.supportsDashDownloads,
+): Boolean {
+    val normalized = sourceUrl.trim().lowercase()
+    val normalizedType = streamType?.trim()?.lowercase()
     if (normalized.startsWith("magnet:")) return false
-    if (normalized.isHlsDownloadUrl() && !DownloadsPlatformDownloader.supportsHlsDownloads) return false
-    if (normalized.endsWith(".mpd") || normalized.contains(".mpd?")) return false
-    if (normalized.endsWith(".torrent") || normalized.contains(".torrent?")) return false
+    if ((normalized.isHlsDownloadUrl() || normalizedType == "hls") && !supportsHls) return false
+    if ((normalized.isDashDownloadUrl() || normalizedType == "dash" || normalizedType == "mpd") && !supportsDash) {
+        return false
+    }
+    if (normalized.endsWith(".torrent") || normalized.contains(".torrent?") || normalized.contains(".torrent#")) {
+        return false
+    }
     return normalized.startsWith("http://") || normalized.startsWith("https://")
 }

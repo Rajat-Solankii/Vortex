@@ -99,6 +99,11 @@ internal fun PlayerScreenRuntime.RenderPlayerRuntimeUi(
     val isEpisode = activeSeasonNumber != null && activeEpisodeNumber != null
     val currentGestureFeedback = liveGestureFeedback ?: gestureFeedback
     val isP2pPlaybackActive = activeTorrentInfoHash != null
+    // Keep the surface mounted behind a single full-screen transition until native playback
+    // reports ready. Subsequent seeks and manual switches keep their in-player controls.
+    val enteredPlayer = remember { mutableStateOf(false) }
+    val preparing = !enteredPlayer.value && !isInPip && !isP2pPlaybackActive &&
+        !isLocalPlaybackUrl(activeSourceUrl) && errorMessage == null && !initialLoadCompleted
     val allServers = rememberMergedAllServers()
     val mergedSourceStreamsState = remember(sourceStreamsState, allServers) {
         mergeInstantStreamsIntoUiState(sourceStreamsState, allServers)
@@ -319,6 +324,7 @@ internal fun PlayerScreenRuntime.RenderPlayerRuntimeUi(
                         onLoadingChange = { loading ->
                             webFallbackLoading = loading
                             if (!loading) {
+                                enteredPlayer.value = true
                                 initialLoadCompleted = true
                             }
                         },
@@ -329,7 +335,7 @@ internal fun PlayerScreenRuntime.RenderPlayerRuntimeUi(
                         },
                     )
                 }
-                if (webFallbackLoading && errorMessage == null) {
+                if (!preparing && webFallbackLoading && errorMessage == null) {
                     Box(
                         modifier = Modifier
                             .align(Alignment.Center)
@@ -517,7 +523,10 @@ internal fun PlayerScreenRuntime.RenderPlayerRuntimeUi(
                         onSnapshot = { snapshot ->
                             if (!active.value || !updatePlaybackSnapshot(snapshot, playbackKey)) return@PlatformPlayerSurface
                             refreshAudioTracksIfChanged()
-                            if (!snapshot.isLoading) initialLoadCompleted = true
+                            if (!snapshot.isLoading) {
+                                enteredPlayer.value = true
+                                initialLoadCompleted = true
+                            }
                             if (snapshot.isEnded) {
                                 shouldPlay = false
                                 controlsVisible = !playerControlsLocked
@@ -551,7 +560,7 @@ internal fun PlayerScreenRuntime.RenderPlayerRuntimeUi(
             }
 
             AnimatedVisibility(
-                visible = !isP2pPlaybackActive &&
+                visible = !preparing && !isP2pPlaybackActive &&
                     webFallbackEmbedUrl == null &&
                     errorMessage == null &&
                     !controlsVisible &&
@@ -569,6 +578,8 @@ internal fun PlayerScreenRuntime.RenderPlayerRuntimeUi(
                         extractionServerLabel ?: activeStreamTitle.ifBlank { activeProviderName }
                     },
                     isLocalPlayback = isLocalPlaybackUrl(activeSourceUrl),
+                    title = title,
+                    logo = logo,
                     modifier = videoModifier,
                 )
             }
@@ -598,13 +609,14 @@ internal fun PlayerScreenRuntime.RenderPlayerRuntimeUi(
                 )
             }
 
-            if (webFallbackEmbedUrl == null) {
+            if (!preparing && webFallbackEmbedUrl == null) {
                 RenderPlayerControls(
                     displayedPositionMs = displayedPositionMs,
                     isEpisode = isEpisode,
                     folded = fold != null,
                     compactPortraitLayout = isPortraitViewport,
                     isFullscreen = !isPortraitViewport && !isInPip && fold == null,
+                    availableStreams = allServers,
                     onToggleFullscreen = if (!isInPip && fold == null) {
                         {
                             if (isPlayerFullscreen || !isPortraitViewport) {
@@ -621,7 +633,7 @@ internal fun PlayerScreenRuntime.RenderPlayerRuntimeUi(
                     modifier = if (isPortraitViewport) Modifier.fillMaxSize() else panelModifier,
                 )
             }
-            Box(modifier = videoModifier) {
+            if (!preparing) Box(modifier = videoModifier) {
                 val backupNextServer = remember(
                     allServers,
                     activeSourceUrl,
@@ -676,7 +688,7 @@ internal fun PlayerScreenRuntime.RenderPlayerRuntimeUi(
             .background(MaterialTheme.nuvio.colors.background),
     ) {
         renderVideoBox(viewportContainerModifier)
-        if (isPortraitViewport) {
+        if (isPortraitViewport && !preparing) {
             val resolvedMeta = playerMeta ?: metaUiState.meta?.takeIf { it.id == parentMetaId }
             val hasSeriesContent = isSeries || playerMetaVideos.isNotEmpty()
             PlayerPortraitCompanion(
@@ -755,6 +767,36 @@ internal fun PlayerScreenRuntime.RenderPlayerRuntimeUi(
                     .fillMaxWidth(),
             )
         }
+    }
+
+    if (preparing) {
+        val startupMeta = playerMeta ?: metaUiState.meta?.takeIf { it.id == parentMetaId }
+        val startupServer = extractionServerLabel
+            ?: activeStreamTitle.takeIf { it.isNotBlank() }
+            ?: VortexAnimeBackend.displayNameForStreamUrl(activeVortexEmbedUrl ?: activeSourceUrl)
+            ?: VortexServers.serverFor(activeVortexEmbedUrl ?: activeSourceUrl)?.displayName
+            ?: activeProviderName.takeIf { it.isNotBlank() }
+        PlaybackStartupScreen(
+            title = title,
+            stage = when {
+                webFallbackEmbedUrl != null -> PlaybackStartupStage.Preparing
+                !isExtractingStream && !VortexMediaExtractor.isResolvableUrl(activeSourceUrl) ->
+                    PlaybackStartupStage.Preparing
+                activeVortexEmbedUrl != null -> PlaybackStartupStage.FindingNode
+                extractionServerLabel != null -> PlaybackStartupStage.Selecting
+                else -> PlaybackStartupStage.Loading
+            },
+            onCancel = args.onBack,
+            backdropArtwork = background ?: poster ?: startupMeta?.background ?: startupMeta?.poster,
+            logoUrl = logo?.takeIf { it.isNotBlank() } ?: startupMeta?.logo,
+            seasonNumber = activeSeasonNumber,
+            episodeNumber = activeEpisodeNumber,
+            episodeTitle = activeEpisodeTitle,
+            releaseInfo = startupMeta?.releaseInfo,
+            serverLabel = startupServer,
+            genres = startupMeta?.genres.orEmpty(),
+        )
+        return
     }
 
     Box(modifier = panelModifier) {
@@ -895,6 +937,7 @@ private fun PlayerScreenRuntime.RenderPlayerControls(
     folded: Boolean,
     compactPortraitLayout: Boolean = false,
     isFullscreen: Boolean = false,
+    availableStreams: List<com.rajatsolankii.vortex.features.streams.StreamItem> = emptyList(),
     onToggleFullscreen: (() -> Unit)? = null,
     modifier: Modifier,
 ) {
@@ -996,6 +1039,18 @@ private fun PlayerScreenRuntime.RenderPlayerControls(
             ) { { openEpisodesPanel() } } else null,
             chapters = chapters,
             skipIntervals = skipIntervals,
+            videoQualityTracks = videoQualityTracks,
+            onSelectVideoQualityTrack = { track ->
+                playerController?.selectVideoQualityTrack(track)
+                videoQualityTracks = playerController?.getVideoQualityTracks().orEmpty()
+            },
+            availableStreams = availableStreams,
+            activeSourceUrl = activeSourceUrl,
+            activeVortexEmbedUrl = activeVortexEmbedUrl,
+            activeStreamTitle = activeStreamTitle,
+            activeStream = activeStream,
+            isEpisode = isEpisode,
+            onServerSelected = { stream -> switchToSource(stream) },
             onChaptersClick = if (chapters.isNotEmpty()) { { openChaptersPanel() } } else null,
             onOpenInExternalPlayer = args.onOpenInExternalPlayer
                 ?.takeUnless { ServerStreams.isServerSourceId(activeProviderAddonId) }
@@ -1040,11 +1095,7 @@ private fun PlayerScreenRuntime.RenderPlayerControls(
             } else {
                 null
             },
-            onSwitchEngineClick = if (playerController?.playbackEngine != null) {
-                { showSwitchEngineConfirm = true }
-            } else {
-                null
-            },
+            onSwitchEngineClick = null,
             onStreamInfoClick = { openStreamInfo() },
             parentalWarnings = parentalWarnings,
             showParentalGuide = showParentalGuide,
@@ -1320,6 +1371,7 @@ private fun PlayerScreenRuntime.RenderPlayerModals(
         onResizeModalDismissed = { showResizeModal = false },
         showSourcesPanel = showSourcesPanel,
         sourceStreamsState = sourceStreamsUiState,
+        activeVideoQualityTracks = videoQualityTracks,
         contentTitle = title,
         activeEpisodeTitle = activeEpisodeTitle,
         currentStream = PlayerCurrentStream(

@@ -13,8 +13,6 @@ import kotlinx.atomicfu.locks.SynchronizedObject
 import kotlinx.atomicfu.locks.synchronized
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CompletableDeferred
-import kotlinx.coroutines.Job
-import kotlinx.coroutines.joinAll
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.async
 import kotlinx.coroutines.channels.Channel
@@ -58,12 +56,9 @@ object VortexMediaExtractor {
     private const val HTTP_TIMEOUT_MS = 2_800L
     private const val PROXY_FETCH_TIMEOUT_MS = 2_200L
     private const val PROXY_BACKUP_GRACE_MS = 140L
-    // Parallel WebView sniffers in the multi-server race (the Android sniffer caps real WebViews).
-    private const val PARALLEL_SNIFF_WORKERS = 3
-    // Cold WebView initialization and heavy JS embeds need more headroom than 5.5s so a healthy
-    // server isn't killed before its manifest request fires (losers cancel as soon as a winner returns).
     private const val SNIFFER_TIMEOUT_MS = 10_000L
-    private const val TOTAL_SNIFF_BUDGET_MS = 22_000L
+    private const val RACE_SNIFF_TIMEOUT_MS = 6_000L
+    private const val TOTAL_SNIFF_BUDGET_MS = 15_000L
 
     private const val BROWSER_USER_AGENT =
         "Mozilla/5.0 (Linux; Android 13; Pixel 7) AppleWebKit/537.36 " +
@@ -130,6 +125,7 @@ object VortexMediaExtractor {
             VortexServer.SERVER1 -> 1_700.0
             VortexServer.SERVER7 -> 2_100.0
             VortexServer.SERVER4 -> 4_500.0
+            else -> 3_000.0
         }
         s.resolveMs + (1.0 - s.successRate) * 3_500.0
     }
@@ -379,135 +375,43 @@ object VortexMediaExtractor {
         return winner.second
     }
 
-    /**
-     * Finds a playable stream for [target], racing all available servers in parallel and retrying
-     * individually if renderer contention causes the parallel race to return `null`.
-     */
+    /** Prefer cached media, otherwise take the first playable result within one shared budget. */
     suspend fun extractBestForTarget(
         target: VortexEmbedTarget,
         preferredServer: VortexServer = VortexServers.preferredServer,
         excludedServers: Set<VortexServer> = emptySet(),
     ): VortexExtractedMedia? {
-        val allSources = VortexServers.sourcesFor(target).filter { it.server !in excludedServers }
-        if (allSources.isEmpty()) return null
+        val sources = VortexServers.sourcesFor(target)
+            .filter { it.server !in excludedServers }
+            .sortedBy { if (it.server == preferredServer) -1.0 else serverScore(it.server) }
+        sources.firstNotNullOfOrNull { cached(it.url) }?.let { return it }
+        if (sources.isEmpty()) return null
 
-        // Return immediately if ANY available server already has a warm cached stream.
-        allSources.firstNotNullOfOrNull { cached(it.url) }?.let { return it }
-
-        // Race every available server simultaneously (no priority or sticky head start)
-        // so playback starts on whichever server responds first.
-        log.i {
-            "Racing ${allSources.size} servers for tmdb=${target.tmdbId} tv=${target.isSeries} " +
-                "s=${target.season} e=${target.episode}: ${allSources.map { it.server.displayName }}"
-        }
-        val raceScope = CoroutineScope(SupervisorJob() + Dispatchers.Default)
-        var winner = try { with(raceScope) {
-            val channel = Channel<Triple<VortexEmbedSource, VortexExtractedMedia, String>>(Channel.UNLIMITED)
-
-            suspend fun tryHttp(source: VortexEmbedSource): Boolean {
-                val mark = clock.markNow()
-                val res = runCatching {
-                    withTimeoutOrNull(HTTP_TIMEOUT_MS) { extractViaHttp(source.url) }
-                }.onFailure { if (it is CancellationException) throw it }
-                    .getOrNull()
-                val elapsedMs = mark.elapsedNow().inWholeMilliseconds
-                if (res != null) {
-                    recordServerOutcome(source.server, succeeded = true, durationMs = elapsedMs)
-                    channel.trySend(Triple(source, res, "HTTP (${elapsedMs}ms)"))
-                } else {
-                    log.d { "HTTP miss for ${source.server.displayName} (${VortexAdShield.hostOf(source.url)}) after ${elapsedMs}ms" }
-                }
-                return res != null
-            }
-
-            suspend fun trySniff(source: VortexEmbedSource): Boolean {
-                val mark = clock.markNow()
-                val sniffed = runCatching {
-                    VortexPlatformSniffer.sniff(source.url, SNIFFER_TIMEOUT_MS)
-                }.onFailure { if (it is CancellationException) throw it }
-                    .getOrNull()
-                val elapsedMs = mark.elapsedNow().inWholeMilliseconds
-                if (sniffed != null) {
-                    recordServerOutcome(source.server, succeeded = true, durationMs = elapsedMs)
-                    channel.trySend(Triple(source, sniffed, "WebView sniffer (${elapsedMs}ms)"))
-                } else {
-                    log.w { "Sniffer returned null for ${source.server.displayName} (${VortexAdShield.hostOf(source.url)}) after ${elapsedMs}ms" }
-                }
-                return sniffed != null
-            }
-
-            val jobs = mutableListOf<Job>()
-            allSources.forEach { source ->
-                if (source.server.fetchStrategy.triesHttp) {
-                    jobs += launch { tryHttp(source) }
-                }
-            }
-            val queue = Channel<VortexEmbedSource>(Channel.UNLIMITED)
-            allSources.forEach { queue.trySend(it) }
-            queue.close()
-            jobs += launch {
-                withTimeoutOrNull(TOTAL_SNIFF_BUDGET_MS) {
-                    coroutineScope {
-                        repeat(PARALLEL_SNIFF_WORKERS.coerceAtMost(allSources.size)) {
-                            launch {
-                                for (source in queue) {
-                                    currentCoroutineContext().ensureActive()
-                                    if (trySniff(source)) break
-                                }
-                            }
+        val winner = withContext(Dispatchers.Default) {
+            withTimeoutOrNull(TOTAL_SNIFF_BUDGET_MS) {
+                racePlayerSources(sources) { source, http ->
+                    val start = clock.markNow()
+                    val media = try {
+                        if (http) {
+                            withTimeoutOrNull(HTTP_TIMEOUT_MS) { extractViaHttp(source.url) }
+                        } else {
+                            VortexPlatformSniffer.sniff(source.url, RACE_SNIFF_TIMEOUT_MS)
                         }
+                    } catch (cancelled: CancellationException) {
+                        throw cancelled
+                    } catch (_: Exception) {
+                        null
                     }
+                    // A miss on the cheap HTTP path does not imply the web player is broken.
+                    if (media != null || !http) {
+                        recordServerOutcome(source.server, media != null, start.elapsedNow().inWholeMilliseconds)
+                    }
+                    media
                 }
             }
-            launch {
-                jobs.joinAll()
-                channel.close()
-            }
-            val found = channel.receiveCatching().getOrNull()
-            jobs.forEach { if (it.isActive) it.cancel() }
-            found
-        } } finally {
-            raceScope.cancel()
-        }
-
-        // If the parallel race failed while multiple WebViews shared Chromium, retry each server
-        // sequentially so a heavy iframe on one server cannot starve a healthy server into a Web Player fallback.
-        if (winner == null && allSources.size > 1) {
-            val soloOrder = allSources.sortedBy { source ->
-                if (source.server.fetchStrategy == VortexFetchStrategy.WEBVIEW_FIRST) 0 else 1
-            }
-            log.w {
-                "Parallel race returned null for tmdb=${target.tmdbId}; retrying solo: " +
-                    soloOrder.map { it.server.displayName }
-            }
-            for (source in soloOrder) {
-                currentCoroutineContext().ensureActive()
-                val mark = clock.markNow()
-                val sniffed = runCatching {
-                    VortexPlatformSniffer.sniff(source.url, SNIFFER_TIMEOUT_MS)
-                }.onFailure { if (it is CancellationException) throw it }
-                    .getOrNull()
-                val elapsedMs = mark.elapsedNow().inWholeMilliseconds
-                recordServerOutcome(source.server, succeeded = sniffed != null, durationMs = elapsedMs)
-                if (sniffed != null) {
-                    winner = Triple(source, sniffed, "solo WebView retry (${elapsedMs}ms)")
-                    break
-                } else {
-                    log.w { "Solo retry failed for ${source.server.displayName} (${VortexAdShield.hostOf(source.url)}) after ${elapsedMs}ms" }
-                }
-            }
-        } else if (winner == null) {
-            allSources.forEach { source ->
-                recordServerOutcome(source.server, succeeded = false, durationMs = 0L)
-            }
-            log.w { "Direct extraction failed for all candidates tmdb=${target.tmdbId}: ${allSources.map { it.server.displayName }}" }
-        }
-
-        val resolvedWinner = winner ?: return null
-        val (source, extracted, how) = resolvedWinner
-        log.i { "Winner ${source.server.displayName} via $how: type=${extracted.streamType}" }
-        remember(source.url, extracted)
-        return extracted
+        } ?: return null
+        remember(winner.embedUrl, winner)
+        return winner
     }
 
     /**

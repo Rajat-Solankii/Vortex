@@ -68,6 +68,7 @@ fun pauseDownloadsForAppBackground() {
 @OptIn(ExperimentalForeignApi::class)
 internal actual object DownloadsPlatformDownloader {
     actual val supportsHlsDownloads: Boolean = false
+    actual val supportsDashDownloads: Boolean = false
 
     actual fun start(
         request: DownloadPlatformRequest,

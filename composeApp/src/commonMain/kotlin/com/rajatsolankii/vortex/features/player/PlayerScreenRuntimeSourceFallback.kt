@@ -301,7 +301,7 @@ internal suspend fun PlayerScreenRuntime.resolveVortexOrAnimeWithBackup(
                 excludedServers = triedVortexServers,
             )
             if (backup != null) {
-                val winnerLabel = backup.displayNameOverride ?: backup.server?.displayName ?: "Vortex Server"
+                val winnerLabel = backup.displayNameOverride ?: backup.server?.displayName ?: "Vortex Player"
                 return VortexBackupResolution.Extracted(
                     media = backup,
                     serverLabel = winnerLabel,
@@ -411,8 +411,8 @@ internal fun PlayerScreenRuntime.retryCurrentServerExtraction() {
         if (serverObj != null) triedVortexServers.remove(serverObj)
         triedAnimeUrls.remove(retryTargetUrl)
         val stream = activeStream?.copy(url = retryTargetUrl) ?: StreamItem(
-            name = activeStreamTitle.ifBlank { serverObj?.displayName ?: "Vortex Server" },
-            title = activeStreamTitle.ifBlank { serverObj?.displayName ?: "Vortex Server" },
+            name = activeStreamTitle.ifBlank { serverObj?.displayName ?: "Vortex Player" },
+            title = activeStreamTitle.ifBlank { serverObj?.displayName ?: "Vortex Player" },
             url = retryTargetUrl,
             addonName = activeProviderName,
             addonId = VortexBuiltinAddon.ADDON_ID,
@@ -499,7 +499,7 @@ internal fun PlayerScreenRuntime.tryFallbackToNextVortexServerAfterError(message
 
     errorMessage = null
     isExtractingStream = true
-    extractionServerLabel = "Switching Vortex Server..."
+    extractionServerLabel = "Switching Vortex Player..."
     vortexExtractionJob = scope.launch {
         val nextExtracted = if (target != null) {
             VortexMediaExtractor.extractBestForTarget(
@@ -517,7 +517,7 @@ internal fun PlayerScreenRuntime.tryFallbackToNextVortexServerAfterError(message
             playReplacementSource(replacement, nextExtracted.url, vid)
         } else if (VortexServers.isEmbedUrl(embedUrl)) {
             val fallbackLabel = VortexServers.serverFor(embedUrl)?.displayName
-                ?: activeStreamTitle.ifBlank { "Vortex Server" }
+                ?: activeStreamTitle.ifBlank { "Vortex Player" }
             activateWebEmbedFallback(embedUrl = embedUrl, serverLabel = fallbackLabel)
         } else {
             isExtractingStream = false

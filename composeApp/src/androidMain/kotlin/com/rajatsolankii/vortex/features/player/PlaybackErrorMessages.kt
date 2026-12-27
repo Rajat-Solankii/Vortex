@@ -14,7 +14,6 @@ import com.rajatsolankii.vortex.generated.resources.player_error_stream_expired
 import com.rajatsolankii.vortex.generated.resources.player_error_stream_rate_limited
 import com.rajatsolankii.vortex.generated.resources.player_error_stream_removed
 import com.rajatsolankii.vortex.generated.resources.player_error_stream_unavailable
-import com.rajatsolankii.vortex.generated.resources.player_error_unsupported_format
 import org.jetbrains.compose.resources.StringResource
 import org.jetbrains.compose.resources.getString
 
@@ -33,19 +32,6 @@ internal fun httpStatusExplanation(code: Int): StringResource? = when (code) {
 
 internal suspend fun httpStatusExplanationText(code: Int): String =
     httpStatusExplanation(code)?.let { getString(it) }.orEmpty()
-
-/** The reason shown above an mpv error that carries no HTTP status. */
-internal suspend fun mpvNonHttpExplanationText(fileError: String?, logLine: String?): String {
-    val raw = when (mpvNonHttpExplanationKind(fileError, logLine)) {
-        MpvNonHttpExplanationKind.InvalidContent ->
-            getString(Res.string.player_error_source_invalid_content, "")
-        MpvNonHttpExplanationKind.UnsupportedFormat ->
-            getString(Res.string.player_error_unsupported_format, "")
-        MpvNonHttpExplanationKind.OpenFailed ->
-            getString(Res.string.player_error_stream_unavailable)
-    }
-    return raw.trim().removeSuffix("[]").trim()
-}
 
 internal fun PlaybackException.findInvalidResponseCodeException(): HttpDataSource.InvalidResponseCodeException? =
     findCause<HttpDataSource.InvalidResponseCodeException>()

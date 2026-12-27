@@ -11,6 +11,7 @@ import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.widthIn
@@ -24,6 +25,7 @@ import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.rounded.OpenInNew
 import androidx.compose.material.icons.automirrored.rounded.Toc
 import androidx.compose.material.icons.rounded.Build
+import androidx.compose.material.icons.rounded.Check
 import androidx.compose.material.icons.rounded.Close
 import androidx.compose.material.icons.rounded.Flag
 import androidx.compose.material.icons.rounded.Fullscreen
@@ -33,10 +35,14 @@ import androidx.compose.material.icons.rounded.Info
 import androidx.compose.material.icons.rounded.Lock
 import androidx.compose.material.icons.rounded.LockOpen
 import androidx.compose.material.icons.rounded.MoreVert
+import androidx.compose.material.icons.rounded.PlayArrow
 import androidx.compose.material.icons.rounded.SkipNext
 import androidx.compose.material.icons.rounded.SkipPrevious
 import androidx.compose.material.icons.rounded.Speed
 import androidx.compose.material.icons.rounded.SwapHoriz
+import com.rajatsolankii.vortex.features.streams.BestServerRanker
+import com.rajatsolankii.vortex.features.streams.RankedStreamOption
+import com.rajatsolankii.vortex.features.streams.StreamItem
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
@@ -194,10 +200,46 @@ internal fun PlayerControlActions(
     onSwitchEngineClick: (() -> Unit)? = null,
     onPartyClick: (() -> Unit)? = null,
     partyActive: Boolean = false,
+    videoQualityTracks: List<VideoQualityTrack> = emptyList(),
+    onSelectVideoQualityTrack: (VideoQualityTrack) -> Unit = {},
+    availableStreams: List<StreamItem> = emptyList(),
+    activeSourceUrl: String = "",
+    activeVortexEmbedUrl: String? = null,
+    activeStreamTitle: String = "",
+    activeStream: StreamItem? = null,
+    isEpisode: Boolean = false,
+    onServerSelected: (StreamItem) -> Unit = {},
 ) {
     var showMoreSheet by remember { mutableStateOf(false) }
     val selectedQuality by VideoQualitySettings.quality.collectAsState()
     LaunchedEffect(Unit) { VideoQualitySettings.ensureLoaded() }
+    val rankedStreams = remember(availableStreams, selectedQuality, isEpisode, activeStream) {
+        BestServerRanker.rank(
+            streams = availableStreams,
+            preferredQuality = selectedQuality,
+            isEpisode = isEpisode,
+            preferredBingeGroup = activeStream?.behaviorHints?.bingeGroup,
+        )
+    }
+    val activeStreamIndex = remember(rankedStreams, activeSourceUrl, activeVortexEmbedUrl, activeStreamTitle) {
+        resolveSelectedServerIndex(
+            allServers = rankedStreams.map { it.stream },
+            activeSourceUrl = activeSourceUrl,
+            activeVortexEmbedUrl = activeVortexEmbedUrl,
+            activeStreamTitle = activeStreamTitle,
+        )
+    }
+    val activeQualityLabel = remember(videoQualityTracks, activeStream, selectedQuality, rankedStreams, activeStreamIndex) {
+        val explicitTrack = videoQualityTracks.firstOrNull { it.isSelected && !it.isAuto }
+        val activeStreamQuality = activeStream?.let(::detectStreamQualityLabel)
+            ?: rankedStreams.getOrNull(activeStreamIndex)?.qualityLabel
+        when {
+            explicitTrack != null -> explicitTrack.label
+            !activeStreamQuality.isNullOrBlank() -> activeStreamQuality
+            videoQualityTracks.size > 1 -> "Auto"
+            else -> selectedQuality.label
+        }
+    }
 
     val speedLabel = formatPlaybackSpeedLabel(playbackSnapshot.playbackSpeed)
     val speedTitle = stringResource(Res.string.compose_player_speed)
@@ -330,7 +372,7 @@ internal fun PlayerControlActions(
                     },
                 )
                 PlayerPillButton(
-                    label = selectedQuality.label,
+                    label = activeQualityLabel,
                     compact = true,
                     onClick = {
                         onInteraction()
@@ -458,10 +500,22 @@ internal fun PlayerControlActions(
 
     if (showMoreSheet) {
         PlayerMoreActionsDialog(
+            videoQualityTracks = videoQualityTracks,
+            onSelectVideoQualityTrack = { track ->
+                onSelectVideoQualityTrack(track)
+                onInteraction()
+            },
             selectedQuality = selectedQuality,
             onSelectQuality = { option ->
                 VideoQualitySettings.setQuality(option)
                 onInteraction()
+            },
+            rankedStreams = rankedStreams,
+            activeStreamIndex = activeStreamIndex,
+            onSelectStream = { stream ->
+                showMoreSheet = false
+                onInteraction()
+                onServerSelected(stream)
             },
             actions = secondaryActions,
             onDismiss = { showMoreSheet = false },
@@ -476,8 +530,13 @@ internal fun PlayerControlActions(
 
 @Composable
 private fun PlayerMoreActionsDialog(
+    videoQualityTracks: List<VideoQualityTrack>,
+    onSelectVideoQualityTrack: (VideoQualityTrack) -> Unit,
     selectedQuality: VideoQualityOption,
     onSelectQuality: (VideoQualityOption) -> Unit,
+    rankedStreams: List<RankedStreamOption>,
+    activeStreamIndex: Int,
+    onSelectStream: (StreamItem) -> Unit,
     actions: List<PlayerControlAction>,
     onDismiss: () -> Unit,
     onActionClick: (PlayerControlAction) -> Unit,
@@ -534,36 +593,244 @@ private fun PlayerMoreActionsDialog(
                     color = Color.White.copy(alpha = 0.56f),
                 )
                 LazyRow(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-                    items(VideoQualityOption.entries, key = { it.key }) { option ->
-                        val active = option == selectedQuality
-                        Box(
-                            modifier = Modifier
-                                .clip(CircleShape)
-                                .background(if (active) Color.White else Color.White.copy(alpha = 0.08f))
-                                .border(
-                                    0.75.dp,
-                                    if (active) Color.Transparent else Color.White.copy(alpha = 0.14f),
-                                    CircleShape,
+                    if (videoQualityTracks.size > 1) {
+                        items(videoQualityTracks, key = { "track_${it.index}_${it.height}_${it.codec.orEmpty()}" }) { track ->
+                            val active = track.isSelected
+                            Box(
+                                modifier = Modifier
+                                    .clip(CircleShape)
+                                    .background(if (active) Color.White else Color.White.copy(alpha = 0.08f))
+                                    .border(
+                                        0.75.dp,
+                                        if (active) Color.Transparent else Color.White.copy(alpha = 0.14f),
+                                        CircleShape,
+                                    )
+                                    .clickable { onSelectVideoQualityTrack(track) }
+                                    .padding(horizontal = 12.dp, vertical = 7.dp),
+                            ) {
+                                Text(
+                                    text = track.label,
+                                    color = if (active) Color(0xFF0E0E10) else Color.White.copy(alpha = 0.86f),
+                                    fontSize = 12.sp,
+                                    fontWeight = if (active) FontWeight.ExtraBold else FontWeight.SemiBold,
+                                    maxLines = 1,
                                 )
-                                .clickable { onSelectQuality(option) }
-                                .padding(horizontal = 12.dp, vertical = 7.dp),
-                        ) {
-                            Text(
-                                text = option.label,
-                                color = if (active) Color(0xFF0E0E10) else Color.White.copy(alpha = 0.86f),
-                                fontSize = 12.sp,
-                                fontWeight = if (active) FontWeight.ExtraBold else FontWeight.SemiBold,
-                                maxLines = 1,
-                            )
+                            }
+                        }
+                    } else {
+                        items(VideoQualityOption.entries, key = { it.key }) { option ->
+                            val active = option == selectedQuality
+                            Box(
+                                modifier = Modifier
+                                    .clip(CircleShape)
+                                    .background(if (active) Color.White else Color.White.copy(alpha = 0.08f))
+                                    .border(
+                                        0.75.dp,
+                                        if (active) Color.Transparent else Color.White.copy(alpha = 0.14f),
+                                        CircleShape,
+                                    )
+                                    .clickable { onSelectQuality(option) }
+                                    .padding(horizontal = 12.dp, vertical = 7.dp),
+                            ) {
+                                Text(
+                                    text = option.label,
+                                    color = if (active) Color(0xFF0E0E10) else Color.White.copy(alpha = 0.86f),
+                                    fontSize = 12.sp,
+                                    fontWeight = if (active) FontWeight.ExtraBold else FontWeight.SemiBold,
+                                    maxLines = 1,
+                                )
+                            }
                         }
                     }
                 }
             }
 
             Column(
-                modifier = Modifier.verticalScroll(rememberScrollState()),
+                modifier = Modifier
+                    .heightIn(max = 360.dp)
+                    .verticalScroll(rememberScrollState()),
                 verticalArrangement = Arrangement.spacedBy(6.dp),
             ) {
+                val activeFilterHeight = if (videoQualityTracks.size > 1) {
+                    videoQualityTracks.firstOrNull { it.isSelected && !it.isAuto }?.height
+                } else {
+                    selectedQuality.maxHeight
+                }
+                val activeFilterLabel = when {
+                    activeFilterHeight == null -> null
+                    activeFilterHeight >= 2160 -> "4K"
+                    else -> "${activeFilterHeight}p"
+                }
+                val activeTrackHeights = videoQualityTracks
+                    .filter { !it.isAuto && it.height > 0 }
+                    .map { it.height }
+                    .toSet()
+                val activeStreamRef = rankedStreams.getOrNull(activeStreamIndex)?.stream
+                val qualityFilteredRanked = if (activeFilterHeight == null) {
+                    rankedStreams
+                } else {
+                    val allowed = filterStreamsByExactHeight(
+                        streams = rankedStreams.map { it.stream },
+                        targetHeight = activeFilterHeight,
+                        currentStream = activeStreamRef,
+                        currentStreamHeights = activeTrackHeights,
+                    ).toSet()
+                    rankedStreams.filter { it.stream in allowed }
+                }
+                val streamsWithMeta = qualityFilteredRanked.filter {
+                    it.qualityLabel != null || it.sizeLabel != null || !it.serverName.startsWith("Vortex Player")
+                }.ifEmpty { qualityFilteredRanked }
+                if (activeFilterHeight != null && streamsWithMeta.isEmpty()) {
+                    Text(
+                        text = "No $activeFilterLabel servers available for this title.",
+                        color = Color.White.copy(alpha = 0.62f),
+                        fontSize = 11.5.sp,
+                        modifier = Modifier.padding(vertical = 6.dp, horizontal = 4.dp),
+                    )
+                } else if (streamsWithMeta.isNotEmpty()) {
+                    val bestOption = qualityFilteredRanked.firstOrNull { it.isBestMatch }
+                        ?: qualityFilteredRanked.firstOrNull()
+                    val isPlayingBest = bestOption != null && rankedStreams.indexOf(bestOption) == activeStreamIndex
+                    if (bestOption != null && !isPlayingBest) {
+                        Row(
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .clip(RoundedCornerShape(14.dp))
+                                .background(Color(0xFFF59E0B))
+                                .clickable { onSelectStream(bestOption.stream) }
+                                .padding(horizontal = 12.dp, vertical = 10.dp),
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.spacedBy(10.dp),
+                        ) {
+                            Icon(
+                                imageVector = Icons.Rounded.PlayArrow,
+                                contentDescription = null,
+                                tint = Color(0xFF141006),
+                                modifier = Modifier.size(18.dp),
+                            )
+                            Column(modifier = Modifier.weight(1f)) {
+                                Text(
+                                    text = "Play best match",
+                                    color = Color(0xFF141006),
+                                    fontSize = 12.5.sp,
+                                    fontWeight = FontWeight.ExtraBold,
+                                    maxLines = 1,
+                                )
+                                Text(
+                                    text = listOfNotNull(
+                                        bestOption.qualityLabel,
+                                        bestOption.codecLabel,
+                                        bestOption.sizeLabel,
+                                        bestOption.serverName,
+                                    ).joinToString(" · "),
+                                    color = Color(0xFF141006).copy(alpha = 0.80f),
+                                    fontSize = 10.5.sp,
+                                    fontWeight = FontWeight.SemiBold,
+                                    maxLines = 1,
+                                    overflow = TextOverflow.Ellipsis,
+                                )
+                            }
+                        }
+                    }
+
+                    Text(
+                        text = "SERVERS & FILE SIZES",
+                        style = MaterialTheme.typography.labelSmall,
+                        fontWeight = FontWeight.ExtraBold,
+                        letterSpacing = 0.8.sp,
+                        color = Color.White.copy(alpha = 0.56f),
+                        modifier = Modifier.padding(top = 4.dp),
+                    )
+                    streamsWithMeta.take(12).forEach { ranked ->
+                        val isPlaying = rankedStreams.indexOf(ranked) == activeStreamIndex
+                        val is4K = (ranked.qualityHeight ?: 0) >= 2160
+                        Row(
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .clip(RoundedCornerShape(12.dp))
+                                .background(
+                                    when {
+                                        isPlaying -> Color.White.copy(alpha = 0.16f)
+                                        ranked.isBestMatch -> Color(0xFFF59E0B).copy(alpha = 0.14f)
+                                        else -> Color.White.copy(alpha = 0.06f)
+                                    },
+                                )
+                                .border(
+                                    0.75.dp,
+                                    when {
+                                        isPlaying -> Color.White.copy(alpha = 0.50f)
+                                        ranked.isBestMatch -> Color(0xFFF59E0B).copy(alpha = 0.55f)
+                                        else -> Color.White.copy(alpha = 0.08f)
+                                    },
+                                    RoundedCornerShape(12.dp),
+                                )
+                                .clickable { onSelectStream(ranked.stream) }
+                                .padding(horizontal = 12.dp, vertical = 9.dp),
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.spacedBy(8.dp),
+                        ) {
+                            Box(
+                                modifier = Modifier
+                                    .clip(RoundedCornerShape(6.dp))
+                                    .background(
+                                        if (is4K) Color(0xFFF59E0B) else Color.White.copy(alpha = 0.14f),
+                                    )
+                                    .padding(horizontal = 6.dp, vertical = 3.dp),
+                            ) {
+                                Text(
+                                    text = ranked.qualityLabel ?: "Auto",
+                                    color = if (is4K) Color(0xFF141006) else Color.White,
+                                    fontSize = 10.sp,
+                                    fontWeight = FontWeight.ExtraBold,
+                                    maxLines = 1,
+                                )
+                            }
+                            Column(modifier = Modifier.weight(1f)) {
+                                Text(
+                                    text = ranked.serverName,
+                                    color = Color.White,
+                                    fontSize = 12.sp,
+                                    fontWeight = if (isPlaying || ranked.isBestMatch) FontWeight.Bold else FontWeight.Medium,
+                                    maxLines = 1,
+                                    overflow = TextOverflow.Ellipsis,
+                                )
+                                val meta = listOfNotNull(ranked.sizeLabel, ranked.codecLabel).joinToString(" · ")
+                                if (meta.isNotBlank()) {
+                                    Text(
+                                        text = meta,
+                                        color = Color.White.copy(alpha = 0.68f),
+                                        fontSize = 10.5.sp,
+                                        maxLines = 1,
+                                        overflow = TextOverflow.Ellipsis,
+                                    )
+                                }
+                            }
+                            when {
+                                isPlaying -> Icon(
+                                    imageVector = Icons.Rounded.Check,
+                                    contentDescription = "Playing",
+                                    tint = Color.White,
+                                    modifier = Modifier.size(16.dp),
+                                )
+                                ranked.isBestMatch -> Box(
+                                    modifier = Modifier
+                                        .clip(CircleShape)
+                                        .background(Color(0xFFF59E0B))
+                                        .padding(horizontal = 7.dp, vertical = 2.dp),
+                                ) {
+                                    Text(
+                                        text = "Best",
+                                        color = Color(0xFF141006),
+                                        fontSize = 9.5.sp,
+                                        fontWeight = FontWeight.ExtraBold,
+                                    )
+                                }
+                            }
+                        }
+                    }
+                    Spacer(Modifier.height(4.dp))
+                }
+
                 actions.forEach { action ->
                     Row(
                         modifier = Modifier

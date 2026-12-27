@@ -75,6 +75,7 @@ internal fun PlayerScreenModalHosts(
     onSourceStreamSelected: (StreamItem) -> Unit,
     onReloadSources: () -> Unit,
     onSourcesPanelDismissed: () -> Unit,
+    activeVideoQualityTracks: List<VideoQualityTrack> = emptyList(),
     isSeries: Boolean,
     showEpisodesPanel: Boolean,
     allEpisodes: List<MetaVideo>,
@@ -204,6 +205,7 @@ internal fun PlayerScreenModalHosts(
         onStreamSelected = onSourceStreamSelected,
         onReload = onReloadSources,
         onDismiss = onSourcesPanelDismissed,
+        activeVideoQualityTracks = activeVideoQualityTracks,
     )
 
     if (isSeries) {

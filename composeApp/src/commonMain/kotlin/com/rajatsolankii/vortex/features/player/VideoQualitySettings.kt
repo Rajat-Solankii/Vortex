@@ -50,6 +50,40 @@ internal fun detectStreamQualityLabel(stream: StreamItem): String? {
 }
 
 /**
+ * Strictly keeps only streams matching [quality]:
+ * - [VideoQualityOption.AUTO] keeps all streams.
+ * - Any explicit quality (`4K`, `1080p`, `720p`, `480p`, `360p`) keeps only streams whose
+ *   detected height matches that target, or [currentStream] when [currentStreamHeights]
+ *   confirms its live playback exposes that rendition.
+ */
+internal fun filterStreamsByExactQuality(
+    streams: List<StreamItem>,
+    quality: VideoQualityOption,
+    currentStream: StreamItem? = null,
+    currentStreamHeights: Set<Int> = emptySet(),
+): List<StreamItem> {
+    val target = quality.maxHeight ?: return streams
+    return filterStreamsByExactHeight(streams, target, currentStream, currentStreamHeights)
+}
+
+internal fun filterStreamsByExactHeight(
+    streams: List<StreamItem>,
+    targetHeight: Int?,
+    currentStream: StreamItem? = null,
+    currentStreamHeights: Set<Int> = emptySet(),
+): List<StreamItem> {
+    val target = targetHeight ?: return streams
+    return streams.filter { stream ->
+        val detected = detectStreamQualityHeight(stream)
+        if (detected != null) {
+            detected == target
+        } else {
+            stream == currentStream && target in currentStreamHeights
+        }
+    }
+}
+
+/**
  * Arranges addon/PenguPlay streams according to the chosen [quality]:
  * - `AUTO`: keeps original order (sorting streams with explicit heights cleanly highest-first within
  *   identical priority when multiple resolutions are offered).

@@ -16,6 +16,8 @@ import kotlinx.coroutines.awaitAll
 import kotlinx.coroutines.coroutineScope
 import kotlinx.coroutines.sync.Semaphore
 import kotlinx.coroutines.sync.withPermit
+import kotlin.time.TimeMark
+import kotlin.time.TimeSource
 import kotlinx.serialization.json.JsonArray
 import kotlinx.serialization.json.JsonObject
 import kotlinx.serialization.json.JsonPrimitive
@@ -41,6 +43,7 @@ data class XperienceHubCard(
     val gifUrl: String? = null,
     val hasEmbeddedTitle: Boolean = false,
     val logoUrl: String? = null,
+    val logoOnLightSurface: Boolean = false,
 )
 
 data class XperienceHubRow(
@@ -59,6 +62,7 @@ data class XperienceHubDetail(
     val watchOrderGuide: WatchOrderGuide? = null,
     val isProviderHub: Boolean = false,
     val isLiveTmdb: Boolean = false,
+    val usesAniListOnly: Boolean = false,
 )
 
 /**
@@ -71,12 +75,17 @@ object XperienceHubRepository {
     private val detailCache = LinkedHashMap<String, XperienceHubDetail>()
     private val dynamicProviders = LinkedHashMap<Int, com.rajatsolankii.vortex.features.tmdb.TmdbWatchProvider>()
     private val streamingProviderCardsCache = LinkedHashMap<String, List<XperienceHubCard>>()
-    private val aniListIdByTitleCache = LinkedHashMap<String, Int?>()
+    private val aniListPlatformClock = TimeSource.Monotonic
+    private var aniListPlatformCache: AniListPlatformSnapshot? = null
     private const val MAX_DETAIL_CACHE = 24
+    private const val ANILIST_PLATFORM_CACHE_TTL_MS = 15 * 60_000L
 
     init {
         ContentFilterSettings.registerChangeListener {
-            kotlinx.atomicfu.locks.synchronized(cacheLock) { detailCache.clear() }
+            kotlinx.atomicfu.locks.synchronized(cacheLock) {
+                detailCache.clear()
+                aniListPlatformCache = null
+            }
         }
         TmdbSettingsRepository.registerKeyChangeListener {
             kotlinx.atomicfu.locks.synchronized(cacheLock) {
@@ -114,9 +123,33 @@ object XperienceHubRepository {
         val title: String,
         val subtitle: String,
         val accentHex: Long,
+        val logoUrl: String,
         val gifUrl: String,
         val series: List<Pair<String, String>>,
         val movies: List<Pair<String, String>>,
+    )
+
+    private data class AnimeProviderSeed(
+        val slug: String,
+        val title: String,
+        val accentHex: Long,
+        val logoUrl: String,
+        val gifUrl: String,
+        val aniListSites: List<String>,
+        val logoOnLightSurface: Boolean = false,
+    )
+
+    internal data class AniListPlatformEntry(
+        val preview: MetaPreview,
+        val sitesLower: Set<String>,
+        val isMovie: Boolean,
+        val score: Int,
+    )
+
+    private data class AniListPlatformSnapshot(
+        val hideAdult: Boolean,
+        val entries: List<AniListPlatformEntry>,
+        val storedAt: TimeMark,
     )
 
     // Verified 200 image/gif official brand intro clips (disk-cached once by Coil).
@@ -132,6 +165,7 @@ object XperienceHubRepository {
             title = "Netflix",
             subtitle = "Originals & global hits",
             accentHex = 0xFFE50914L,
+            logoUrl = "https://image.tmdb.org/t/p/w500/pbpMk2JmcoNnQwx5JGpXngfoWtp.jpg",
             gifUrl = "https://64.media.tumblr.com/9f93a9fc2e02fb466eb02a7d2247cb6e/a5b604d3737fc559-49/s500x750/403804744183922f6091d48139021fc3da22f786.gifv",
             series = listOf(
                 "tt4574334" to "Stranger Things",
@@ -157,6 +191,7 @@ object XperienceHubRepository {
             title = "Apple TV+",
             subtitle = "Prestige originals",
             accentHex = 0xFF37474FL,
+            logoUrl = "https://image.tmdb.org/t/p/w500/peURlLlr8jggOwK53fJ5wdQl05y.jpg",
             gifUrl = "https://64.media.tumblr.com/d717319220a7d26bdaa88e72f6f76889/d9a7a808f588d8f4-63/s500x750/959b0ca57f53153b2ca9adaf414859e45e3734e6.gifv",
             series = listOf(
                 "tt11280740" to "Severance",
@@ -177,6 +212,7 @@ object XperienceHubRepository {
             title = "Prime Video",
             subtitle = "Amazon Originals & hits",
             accentHex = 0xFF00A8E1L,
+            logoUrl = "https://image.tmdb.org/t/p/w500/dQeAar5H991VYporEjUspolDarG.jpg",
             gifUrl = "https://64.media.tumblr.com/5c5ed8bf948c5b3ca63a11544b94c720/55dbe5d6db4b66a5-bf/s500x750/d6686beaab57aa152f1b92a4562f757a1c522a2f.gifv",
             series = listOf(
                 "tt1190634" to "The Boys",
@@ -198,6 +234,7 @@ object XperienceHubRepository {
             title = "Paramount+",
             subtitle = "Blockbusters & drama",
             accentHex = 0xFF5E35B1L,
+            logoUrl = "https://image.tmdb.org/t/p/w500/h5DcR0J2EESLitnhR8xLG1QymTE.jpg",
             gifUrl = "https://media.tenor.com/tbOTm5E6TeAAAAAC/paramount-logo-logos.gif",
             series = listOf(
                 "tt4236770" to "Yellowstone",
@@ -218,6 +255,7 @@ object XperienceHubRepository {
             title = "Disney+",
             subtitle = "Pixar, Marvel & Star Wars",
             accentHex = 0xFF1565C0L,
+            logoUrl = "https://image.tmdb.org/t/p/w500/97yvRBw1GzX7fXprcF80er19ot.jpg",
             gifUrl = "https://64.media.tumblr.com/ca6dc6d4e8a260c0c5f40c47c7334e57/eb71329b4dc482d5-50/s500x750/e9e82c5bca839be289f3d87863141ebf6d7fca28.gifv",
             series = listOf(
                 "tt8111088" to "The Mandalorian",
@@ -242,6 +280,7 @@ object XperienceHubRepository {
             title = "Max",
             subtitle = "HBO Originals & cinema",
             accentHex = 0xFF1A237EL,
+            logoUrl = "https://image.tmdb.org/t/p/w500/fksCUZ9QDWZMUwL2LgMtLckROUN.jpg",
             gifUrl = "https://64.media.tumblr.com/cca7a86d443a0bc88536a2ad6ce72aec/b495f88d5c1df470-a2/s640x960/4cb9b614191d17d02c946b4ca59548cd333c06fd.gifv",
             series = listOf(
                 "tt3581920" to "The Last of Us",
@@ -264,6 +303,7 @@ object XperienceHubRepository {
             title = "Hulu",
             subtitle = "FX & original series",
             accentHex = 0xFF1CE783L,
+            logoUrl = "https://image.tmdb.org/t/p/w500/bxBlRPEPpMVDc4jMhSrTf2339DW.jpg",
             gifUrl = "https://64.media.tumblr.com/3a7015de27b570e421a0182a66d0a69b/0ec3a7379449b39d-2d/s1280x1920/962f0dcfa0a2458bd6bf923ff47776f2404bf43a.gifv",
             series = listOf(
                 "tt14452776" to "The Bear",
@@ -297,29 +337,79 @@ object XperienceHubRepository {
         "hotstar" to "https://media.tenor.com/HuV_4YrH7QoAAAAC/jiohotstar-logo.gif",
     )
 
-    private val ANIME_PROVIDER_META = listOf(
-        Triple("crunchyroll", "Crunchyroll", 283) to (0xFFF47521L to "https://media.tenor.com/3XjCupTSdvYAAAAC/crunchyroll-original-crunchyroll.gif"),
-        Triple("netflix", "Netflix", 8) to (0xFFE50914L to "https://64.media.tumblr.com/9f93a9fc2e02fb466eb02a7d2247cb6e/a5b604d3737fc559-49/s500x750/403804744183922f6091d48139021fc3da22f786.gifv"),
-        Triple("hulu", "Hulu", 15) to (0xFF1CE783L to "https://64.media.tumblr.com/3a7015de27b570e421a0182a66d0a69b/0ec3a7379449b39d-2d/s1280x1920/962f0dcfa0a2458bd6bf923ff47776f2404bf43a.gifv"),
-        Triple("disney", "Disney+", 337) to (0xFF1565C0L to "https://64.media.tumblr.com/ca6dc6d4e8a260c0c5f40c47c7334e57/eb71329b4dc482d5-50/s500x750/e9e82c5bca839be289f3d87863141ebf6d7fca28.gifv"),
-        Triple("prime", "Prime Video", 9) to (0xFF00A8E1L to "https://64.media.tumblr.com/5c5ed8bf948c5b3ca63a11544b94c720/55dbe5d6db4b66a5-bf/s500x750/d6686beaab57aa152f1b92a4562f757a1c522a2f.gifv"),
-        Triple("max", "Max", 1899) to (0xFF1A237EL to "https://64.media.tumblr.com/cca7a86d443a0bc88536a2ad6ce72aec/b495f88d5c1df470-a2/s640x960/4cb9b614191d17d02c946b4ca59548cd333c06fd.gifv"),
-        Triple("adultswim", "Adult Swim", 318) to (0xFF263238L to "https://media.tenor.com/AoNDe5KuSkMAAAAC/adult-swim.gif"),
+    private val ANIME_PROVIDERS = listOf(
+        AnimeProviderSeed(
+            slug = "crunchyroll",
+            title = "Crunchyroll",
+            accentHex = 0xFFF47521L,
+            logoUrl = "https://image.tmdb.org/t/p/w500/mXeC4TrcgdU6ltE9bCBCEORwSQR.jpg",
+            gifUrl = "https://media.tenor.com/3XjCupTSdvYAAAAC/crunchyroll-original-crunchyroll.gif",
+            aniListSites = listOf("Crunchyroll"),
+        ),
+        AnimeProviderSeed(
+            slug = "netflix",
+            title = "Netflix",
+            accentHex = 0xFFE50914L,
+            logoUrl = "https://image.tmdb.org/t/p/w500/pbpMk2JmcoNnQwx5JGpXngfoWtp.jpg",
+            gifUrl = "https://64.media.tumblr.com/9f93a9fc2e02fb466eb02a7d2247cb6e/a5b604d3737fc559-49/s500x750/403804744183922f6091d48139021fc3da22f786.gifv",
+            aniListSites = listOf("Netflix"),
+        ),
+        AnimeProviderSeed(
+            slug = "hulu",
+            title = "Hulu",
+            accentHex = 0xFF1CE783L,
+            logoUrl = "https://image.tmdb.org/t/p/w500/bxBlRPEPpMVDc4jMhSrTf2339DW.jpg",
+            gifUrl = "https://64.media.tumblr.com/3a7015de27b570e421a0182a66d0a69b/0ec3a7379449b39d-2d/s1280x1920/962f0dcfa0a2458bd6bf923ff47776f2404bf43a.gifv",
+            aniListSites = listOf("Hulu"),
+        ),
+        AnimeProviderSeed(
+            slug = "disney",
+            title = "Disney+",
+            accentHex = 0xFF1565C0L,
+            logoUrl = "https://image.tmdb.org/t/p/w500/97yvRBw1GzX7fXprcF80er19ot.jpg",
+            gifUrl = "https://64.media.tumblr.com/ca6dc6d4e8a260c0c5f40c47c7334e57/eb71329b4dc482d5-50/s500x750/e9e82c5bca839be289f3d87863141ebf6d7fca28.gifv",
+            aniListSites = listOf("Disney Plus", "Disney+"),
+        ),
+        AnimeProviderSeed(
+            slug = "prime",
+            title = "Prime Video",
+            accentHex = 0xFF00A8E1L,
+            logoUrl = "https://image.tmdb.org/t/p/w500/dQeAar5H991VYporEjUspolDarG.jpg",
+            gifUrl = "https://64.media.tumblr.com/5c5ed8bf948c5b3ca63a11544b94c720/55dbe5d6db4b66a5-bf/s500x750/d6686beaab57aa152f1b92a4562f757a1c522a2f.gifv",
+            aniListSites = listOf("Amazon Prime Video", "Prime Video"),
+        ),
+        AnimeProviderSeed(
+            slug = "max",
+            title = "Max",
+            accentHex = 0xFF1A237EL,
+            logoUrl = "https://image.tmdb.org/t/p/w500/fksCUZ9QDWZMUwL2LgMtLckROUN.jpg",
+            gifUrl = "https://64.media.tumblr.com/cca7a86d443a0bc88536a2ad6ce72aec/b495f88d5c1df470-a2/s640x960/4cb9b614191d17d02c946b4ca59548cd333c06fd.gifv",
+            aniListSites = listOf("Max", "HBO Max"),
+        ),
+        AnimeProviderSeed(
+            slug = "adultswim",
+            title = "Adult Swim",
+            accentHex = 0xFF263238L,
+            logoUrl = "https://image.tmdb.org/t/p/w500/2ezVEkNx1tvBLONzDcViyfovWBH.png",
+            gifUrl = "https://media.tenor.com/AoNDe5KuSkMAAAAC/adult-swim.gif",
+            aniListSites = listOf("Adult Swim"),
+            logoOnLightSurface = true,
+        ),
     )
 
     fun animeStreamingProviderHubCards(): List<XperienceHubCard> =
-        ANIME_PROVIDER_META.map { (idPair, stylePair) ->
-            val (slug, title, _) = idPair
-            val (accent, gifUrl) = stylePair
+        ANIME_PROVIDERS.map { p ->
             XperienceHubCard(
-                id = "provider:anime:$slug",
-                title = title,
+                id = "provider:anime:${p.slug}",
+                title = p.title,
                 subtitle = "Anime streaming",
                 kind = XperienceHubKind.CATEGORY,
-                accentHex = accent,
+                accentHex = p.accentHex,
                 badgeText = "ANIME",
-                gifUrl = gifUrl,
+                gifUrl = p.gifUrl,
                 hasEmbeddedTitle = true,
+                logoUrl = p.logoUrl,
+                logoOnLightSurface = p.logoOnLightSurface,
             )
         }
 
@@ -334,6 +424,7 @@ object XperienceHubRepository {
                 badgeText = "STREAMING",
                 gifUrl = p.gifUrl,
                 hasEmbeddedTitle = true,
+                logoUrl = p.logoUrl,
             )
         }
 
@@ -370,6 +461,7 @@ object XperienceHubRepository {
                 badgeText = "STREAMING",
                 gifUrl = officialGif,
                 hasEmbeddedTitle = true,
+                logoUrl = provider.logoUrl,
             )
         }
         val combined = flagship + extraCards
@@ -559,51 +651,25 @@ object XperienceHubRepository {
     private suspend fun buildStreamingProviderHub(slug: String): XperienceHubDetail? = coroutineScope {
         if (slug.startsWith("anime:")) {
             val animeSlug = slug.removePrefix("anime:")
-            val entry = ANIME_PROVIDER_META.firstOrNull { it.first.first == animeSlug } ?: return@coroutineScope null
-            val (_, title, providerId) = entry.first
-            val accent = entry.second.first
-            if (DirectTmdbApi.hasPersonalKey()) {
-                val seriesDeferred = async { DirectTmdbApi.discoverAnimeByProvider(providerId, "series") }
-                val moviesDeferred = async { DirectTmdbApi.discoverAnimeByProvider(providerId, "movie") }
-                val rawSeries = seriesDeferred.await().distinctBy { it.id.lowercase() }
-                val rawMovies = moviesDeferred.await().distinctBy { it.id.lowercase() }
-                // Convert every TMDB anime entry to canonical anilist:<id> so playback routes
-                // through the Anime servers (SUB/DUB HLS/MP4) instead of movie/series WebView servers.
-                val seriesItems = mapAnimeItemsToAniListIds(rawSeries, isMovie = false)
-                val movieItems = mapAnimeItemsToAniListIds(rawMovies, isMovie = true)
-                return@coroutineScope XperienceHubDetail(
-                    id = "provider:$slug",
-                    title = "$title Anime",
-                    subtitle = "Japanese anime · Live from TMDB + AniList",
-                    backdropUrl = seriesItems.firstOrNull()?.banner ?: movieItems.firstOrNull()?.banner,
-                    accentHex = accent,
-                    rows = listOf(
-                        XperienceHubRow("$title Anime Series", seriesItems),
-                        XperienceHubRow("$title Anime Movies", movieItems),
-                    ).filter { it.items.isNotEmpty() },
-                    isProviderHub = true,
-                    isLiveTmdb = true,
-                )
-            }
-            val popularDef = async { fetchAniListHub("POPULARITY_DESC", format = "TV", status = null) }
-            val trendingDef = async { fetchAniListHub("TRENDING_DESC", format = "TV", status = null) }
-            val moviesDef = async { fetchAniListHub("POPULARITY_DESC", format = "MOVIE", status = null) }
-            val popular = popularDef.await()
-            val trending = trendingDef.await()
-            val movies = moviesDef.await()
+            val entry = ANIME_PROVIDERS.firstOrNull { it.slug == animeSlug } ?: return@coroutineScope null
+            val platformEntries = fetchAniListPlatformIndex()
+            val seriesItems = filterAniListPlatformItems(platformEntries, entry.aniListSites, isMovie = false)
+            val movieItems = filterAniListPlatformItems(platformEntries, entry.aniListSites, isMovie = true)
+            val topRatedItems = filterAniListPlatformTopRated(platformEntries, entry.aniListSites)
             return@coroutineScope XperienceHubDetail(
                 id = "provider:$slug",
-                title = "$title Anime",
-                subtitle = "Anime catalog · Powered by AniList",
-                backdropUrl = popular.firstOrNull()?.banner ?: movies.firstOrNull()?.banner,
-                accentHex = accent,
+                title = "${entry.title} Anime",
+                subtitle = "Powered by AniList",
+                backdropUrl = seriesItems.firstOrNull()?.banner ?: movieItems.firstOrNull()?.banner,
+                accentHex = entry.accentHex,
                 rows = listOf(
-                    XperienceHubRow("Trending Anime Series", trending),
-                    XperienceHubRow("Popular Anime Series", popular),
-                    XperienceHubRow("Popular Anime Movies", movies),
+                    XperienceHubRow("${entry.title} Anime Series", seriesItems),
+                    XperienceHubRow("${entry.title} Anime Movies", movieItems),
+                    XperienceHubRow("Top Rated on ${entry.title}", topRatedItems),
                 ).filter { it.items.isNotEmpty() },
                 isProviderHub = true,
                 isLiveTmdb = false,
+                usesAniListOnly = true,
             )
         }
         if (slug.startsWith("tmdb:")) {
@@ -963,76 +1029,131 @@ object XperienceHubRepository {
             .distinctBy { it.id.lowercase() }
             .take(20)
 
-    private suspend fun mapAnimeItemsToAniListIds(
-        items: List<MetaPreview>,
+    internal fun filterAniListPlatformItems(
+        entries: List<AniListPlatformEntry>,
+        siteNames: List<String>,
         isMovie: Boolean,
-    ): List<MetaPreview> = coroutineScope {
-        val gate = Semaphore(4)
-        items.map { item ->
-            async {
-                gate.withPermit {
-                    if (VortexAnimeBackend.isAnilistId(item.id)) return@withPermit item
-                    val aniListId = resolveAniListIdForTitle(item.name, item.releaseInfo, isMovie)
-                        ?: return@withPermit null
-                    item.copy(id = "anilist:$aniListId")
-                }
-            }
-        }.awaitAll().filterNotNull().distinctBy { it.id.lowercase() }
+        limit: Int = 30,
+    ): List<MetaPreview> {
+        val wanted = siteNames.map { it.trim().lowercase() }.toSet()
+        return entries
+            .asSequence()
+            .filter { it.isMovie == isMovie && it.sitesLower.any { s -> s in wanted } }
+            .map { it.preview }
+            .distinctBy { it.id }
+            .take(limit)
+            .toList()
     }
 
-    private suspend fun resolveAniListIdForTitle(
-        title: String,
-        yearStr: String?,
-        isMovie: Boolean,
-    ): Int? {
-        val cleanTitle = title.trim()
-        if (cleanTitle.isEmpty()) return null
-        val format = if (isMovie) "MOVIE" else "TV"
-        val cacheKey = "$format|${cleanTitle.lowercase()}|${yearStr.orEmpty().take(4)}"
+    internal fun filterAniListPlatformTopRated(
+        entries: List<AniListPlatformEntry>,
+        siteNames: List<String>,
+        limit: Int = 20,
+    ): List<MetaPreview> {
+        val wanted = siteNames.map { it.trim().lowercase() }.toSet()
+        val matched = entries
+            .filter { it.score > 0 && it.sitesLower.any { s -> s in wanted } }
+            .distinctBy { it.preview.id }
+        if (matched.size < 6) return emptyList()
+        return matched.sortedByDescending { it.score }.take(limit).map { it.preview }
+    }
+
+    private suspend fun fetchAniListPlatformIndex(): List<AniListPlatformEntry> {
+        val hideAdult = ContentFilterSettings.isHidingAdultContent()
         kotlinx.atomicfu.locks.synchronized(cacheLock) {
-            if (aniListIdByTitleCache.containsKey(cacheKey)) return aniListIdByTitleCache[cacheKey]
+            aniListPlatformCache?.takeIf {
+                it.hideAdult == hideAdult &&
+                    it.storedAt.elapsedNow().inWholeMilliseconds < ANILIST_PLATFORM_CACHE_TTL_MS
+            }?.entries
+        }?.let { return it }
+
+        val requests = (1..4).map { page -> "TV" to page } + (1..3).map { page -> "MOVIE" to page }
+        val gate = Semaphore(3)
+        val loaded = coroutineScope {
+            requests.map { (format, page) ->
+                async {
+                    gate.withPermit {
+                        fetchAniListPlatformPage(format = format, page = page, hideAdult = hideAdult)
+                    }
+                }
+            }.awaitAll().flatten()
+        }.distinctBy { it.preview.id }
+
+        if (loaded.isNotEmpty()) {
+            kotlinx.atomicfu.locks.synchronized(cacheLock) {
+                aniListPlatformCache = AniListPlatformSnapshot(
+                    hideAdult = hideAdult,
+                    entries = loaded,
+                    storedAt = aniListPlatformClock.markNow(),
+                )
+            }
         }
-        val escapedTitle = cleanTitle.replace("\\", "\\\\").replace("\"", "\\\"")
-        val formatIn = if (isMovie) "[MOVIE]" else "[TV, TV_SHORT, ONA, OVA]"
-        val adultArg = if (ContentFilterSettings.isHidingAdultContent()) ", isAdult: false" else ""
+        return loaded
+    }
+
+    private suspend fun fetchAniListPlatformPage(
+        format: String,
+        page: Int,
+        hideAdult: Boolean,
+    ): List<AniListPlatformEntry> {
+        val adultArg = if (hideAdult) ", isAdult: false" else ""
         val gql = """
             query {
-              Page(page: 1, perPage: 5) {
-                media(type: ANIME, search: "$escapedTitle", format_in: $formatIn$adultArg, sort: [SEARCH_MATCH, POPULARITY_DESC]) {
+              Page(page: $page, perPage: 50) {
+                media(type: ANIME, sort: [POPULARITY_DESC], format: $format$adultArg) {
                   id
+                  format
                   seasonYear
-                  title { english romaji userPreferred }
+                  averageScore
+                  genres
+                  isAdult
+                  title { english userPreferred romaji }
+                  coverImage { large }
+                  bannerImage
+                  description(asHtml: false)
+                  externalLinks { site }
                 }
               }
             }
         """.trimIndent()
-        val root = VortexAnimeBackend.postAniList(gql, buildJsonObject {}) ?: return null
+        val root = VortexAnimeBackend.postAniList(gql, buildJsonObject {}) ?: return emptyList()
         val list = ((root["data"] as? JsonObject)?.get("Page") as? JsonObject)?.get("media") as? JsonArray
-            ?: return null
-        val targetYear = yearStr?.take(4)?.toIntOrNull()
-        val targetNorm = cleanTitle.lowercase().replace(Regex("[^a-z0-9]+"), " ").trim()
-        val candidates = list.mapNotNull { elem ->
+            ?: return emptyList()
+        return list.mapNotNull { elem ->
             val obj = elem as? JsonObject ?: return@mapNotNull null
+            if (hideAdult && (obj["isAdult"] as? JsonPrimitive)?.contentOrNull == "true") return@mapNotNull null
             val id = (obj["id"] as? JsonPrimitive)?.intOrNull ?: return@mapNotNull null
-            val year = (obj["seasonYear"] as? JsonPrimitive)?.intOrNull
-            val tObj = obj["title"] as? JsonObject
-            val names = listOfNotNull(tObj?.str("english"), tObj?.str("romaji"), tObj?.str("userPreferred"))
-                .map { it.lowercase().replace(Regex("[^a-z0-9]+"), " ").trim() }
-            Triple(id, year, names)
+            val titleObj = obj["title"] as? JsonObject
+            val name = titleObj?.str("english") ?: titleObj?.str("userPreferred") ?: titleObj?.str("romaji")
+                ?: return@mapNotNull null
+            val poster = (obj["coverImage"] as? JsonObject)?.str("large") ?: return@mapNotNull null
+            val rawScore = (obj["averageScore"] as? JsonPrimitive)?.intOrNull ?: 0
+            val scoreText = rawScore.takeIf { it > 0 }?.let { "${it / 10}.${it % 10}" }
+            val fmt = obj.str("format")?.uppercase()
+            val isMovie = fmt == "MOVIE"
+            val genres = (obj["genres"] as? JsonArray).orEmpty()
+                .mapNotNull { (it as? JsonPrimitive)?.contentOrNull?.trim()?.takeIf(String::isNotEmpty) }
+            val sites = (obj["externalLinks"] as? JsonArray).orEmpty()
+                .mapNotNull { (it as? JsonObject)?.str("site")?.lowercase() }
+                .toSet()
+            if (sites.isEmpty()) return@mapNotNull null
+            AniListPlatformEntry(
+                preview = MetaPreview(
+                    id = "anilist:$id",
+                    type = if (isMovie) "movie" else "series",
+                    name = name,
+                    poster = poster,
+                    banner = obj.str("bannerImage"),
+                    releaseInfo = (obj["seasonYear"] as? JsonPrimitive)?.intOrNull?.toString(),
+                    imdbRating = scoreText,
+                    genres = genres,
+                    description = obj.str("description"),
+                ),
+                sitesLower = sites,
+                isMovie = isMovie,
+                score = rawScore,
+            )
         }
-        val matchId = candidates.firstOrNull { (_, year, names) ->
-            targetNorm in names && (targetYear == null || year == null || kotlin.math.abs(year - targetYear) <= 1)
-        }?.first
-            ?: candidates.firstOrNull { (_, _, names) -> targetNorm in names }?.first
-            ?: candidates.firstOrNull { (_, year, names) ->
-                targetYear != null && year != null && kotlin.math.abs(year - targetYear) <= 1 &&
-                    names.any { it.contains(targetNorm) || targetNorm.contains(it) }
-            }?.first
-        kotlinx.atomicfu.locks.synchronized(cacheLock) {
-            if (aniListIdByTitleCache.size > 600) aniListIdByTitleCache.remove(aniListIdByTitleCache.keys.first())
-            aniListIdByTitleCache[cacheKey] = matchId
-        }
-        return matchId
     }
 
     private suspend fun fetchAniListHub(

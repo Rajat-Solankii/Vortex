@@ -401,6 +401,7 @@ object PlayerSettingsRepository {
         streamReuseLastLinkCacheHours = PlayerSettingsStorage.loadStreamReuseLastLinkCacheHours() ?: 24
         androidPlaybackEngine = PlayerSettingsStorage.loadAndroidPlaybackEngine()
             ?.let { runCatching { AndroidPlaybackEngine.valueOf(it) }.getOrNull() }
+            ?.takeUnless { it == AndroidPlaybackEngine.Libmpv }
             ?: AndroidPlaybackEngine.ExoPlayer
         autoSwitchPlaybackEngineOnError = PlayerSettingsStorage.loadAutoSwitchPlaybackEngineOnError() ?: true
         streamAutoPlayFallbackOnFailure = PlayerSettingsStorage.loadStreamAutoPlayFallbackOnFailure() ?: false
@@ -723,8 +724,9 @@ object PlayerSettingsRepository {
 
     fun setAndroidPlaybackEngine(engine: AndroidPlaybackEngine) {
         ensureLoaded()
-        if (androidPlaybackEngine == engine) return
-        androidPlaybackEngine = engine
+        val effective = if (engine == AndroidPlaybackEngine.Libmpv) AndroidPlaybackEngine.ExoPlayer else engine
+        if (androidPlaybackEngine == effective) return
+        androidPlaybackEngine = effective
         publish()
         PlayerSettingsStorage.saveAndroidPlaybackEngine(engine.name)
     }

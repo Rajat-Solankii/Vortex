@@ -37,6 +37,12 @@ internal val downloadHttpClient = OkHttpClient.Builder()
 
 internal class DownloadHttpException(val statusCode: Int) : IOException("Download failed: HTTP $statusCode")
 
+/** Permanent format, DRM, or invalid-response failure that should not be retried automatically. */
+internal class NonRetryableDownloadException(
+    message: String,
+    cause: Throwable? = null,
+) : IOException(message, cause)
+
 internal suspend fun transferAndroidDownload(
     item: DownloadItem,
     directory: File,
@@ -64,8 +70,26 @@ internal suspend fun transferAndroidDownload(
                     onProgress = onProgress,
                 )
             }
+            val runDash: suspend () -> File = {
+                transferDashDownload(
+                    item = item,
+                    directory = directory,
+                    workDirectory = workDirectory,
+                    client = client,
+                    registerCall = { call -> activeCalls.add(call) },
+                    unregisterCall = { call -> activeCalls.remove(call) },
+                    onHeaders = onHeaders,
+                    onProgress = onProgress,
+                )
+            }
             if (item.sourceUrl.isHlsDownloadUrl() || item.streamType.equals("hls", ignoreCase = true)) {
                 return@async runHls()
+            }
+            if (item.sourceUrl.isDashDownloadUrl() ||
+                item.streamType.equals("dash", ignoreCase = true) ||
+                item.streamType.equals("mpd", ignoreCase = true)
+            ) {
+                return@async runDash()
             }
             val partial = File(workDirectory, "${item.fileName}.part")
             var offset = partial.takeIf(File::isFile)?.length() ?: 0L
@@ -90,6 +114,7 @@ internal suspend fun transferAndroidDownload(
                 activeCalls.add(call)
                 ensureActive()
                 var hlsDetected = false
+                var dashDetected = false
                 try {
                     call.execute().use { response ->
                         if (response.code == 416 && offset > 0L && !restarted) {
@@ -100,6 +125,10 @@ internal suspend fun transferAndroidDownload(
                         if (!response.isSuccessful) throw DownloadHttpException(response.code)
                         if (response.isHlsPlaylistResponse()) {
                             hlsDetected = true
+                            return@use
+                        }
+                        if (response.isDashManifestResponse()) {
+                            dashDetected = true
                             return@use
                         }
                         val range = response.header("Content-Range")?.let(::parseDownloadContentRange)
@@ -116,29 +145,40 @@ internal suspend fun transferAndroidDownload(
                             ?: response.header("Last-Modified")
                         var downloaded = startingBytes
                         body.byteStream().use { input ->
-                            // Peek the start of fresh responses to catch disguised HLS playlists (.txt, no Content-Type)
-                            // and block pages (HTML served with HTTP 200) before saving them as a video file.
+                            // Peek the start of fresh responses to catch disguised HLS playlists (.txt, no Content-Type),
+                            // disguised DASH manifests (<MPD), and block pages (HTML served with HTTP 200).
                             var peekBytes: ByteArray? = null
                             var peekLength = 0
                             if (!resumed) {
-                                // Stop peeking on the first non-BOM/whitespace byte unless it starts with '#',
+                                // Stop peeking on the first non-BOM/whitespace byte unless it starts with '#' or '<',
                                 // so normal/throttled binary downloads flush bytes immediately without stalling.
-                                val peek = ByteArray(256)
+                                val peek = ByteArray(512)
                                 while (peekLength < peek.size) {
                                     ensureActive()
                                     val n = input.read(peek, peekLength, peek.size - peekLength)
                                     if (n == -1) break
                                     peekLength += n
                                     val prefix = String(peek, 0, peekLength, Charsets.UTF_8).trimStart('\uFEFF', ' ', '\t', '\r', '\n')
-                                    if (prefix.isNotEmpty() && (!prefix.startsWith('#') || prefix.length >= 7)) break
+                                    if (prefix.isNotEmpty()) {
+                                        val couldBeManifest = prefix.startsWith('#') || prefix.startsWith('<')
+                                        if (!couldBeManifest) break
+                                        if (prefix.startsWith("#EXTM3U") || prefix.contains("<MPD")) break
+                                        if (prefix.startsWith("<!doctype html", true) || prefix.startsWith("<html", true)) break
+                                    }
                                 }
                                 val headText = String(peek, 0, peekLength, Charsets.UTF_8).trimStart('\uFEFF', ' ', '\t', '\r', '\n')
                                 if (headText.startsWith("#EXTM3U")) {
                                     hlsDetected = true
                                     return@use
                                 }
-                                if ("text/html" in contentType || "application/xhtml" in contentType) {
-                                    throw IOException("Server returned a web page instead of a video. Try another server")
+                                if (headText.startsWith("<MPD") || (headText.startsWith("<?xml", true) && "<MPD" in headText)) {
+                                    dashDetected = true
+                                    return@use
+                                }
+                                if ("text/html" in contentType || "application/xhtml" in contentType ||
+                                    headText.startsWith("<!doctype html", true) || headText.startsWith("<html", true)
+                                ) {
+                                    throw NonRetryableDownloadException("Server returned a web page instead of a video. Try another server")
                                 }
                                 peekBytes = peek
                             }
@@ -162,7 +202,7 @@ internal suspend fun transferAndroidDownload(
                                 output.fd.sync()
                             }
                         }
-                        if (!hlsDetected) {
+                        if (!hlsDetected && !dashDetected) {
                             ensureActive()
                             if (totalBytes != null && downloaded != totalBytes) {
                                 throw IOException("Download ended before all bytes were received")
@@ -174,6 +214,7 @@ internal suspend fun transferAndroidDownload(
                     activeCalls.remove(call)
                 }
                 if (hlsDetected) return@async runHls()
+                if (dashDetected) return@async runDash()
             }
             @Suppress("UNREACHABLE_CODE")
             partial

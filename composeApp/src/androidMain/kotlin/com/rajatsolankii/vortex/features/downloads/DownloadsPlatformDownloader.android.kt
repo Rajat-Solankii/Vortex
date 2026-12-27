@@ -17,6 +17,7 @@ import java.net.URI
 
 internal actual object DownloadsPlatformDownloader {
     actual val supportsHlsDownloads: Boolean = true
+    actual val supportsDashDownloads: Boolean = true
 
     private var appContext: Context? = null
     private var downloadScheduler: AndroidDownloadScheduler? = null
