@@ -173,6 +173,16 @@ internal fun PlayerScreenRuntime.resetIdentityStateIfNeeded() {
         hasScannedTextTracksOnce = false
     }
 
+    // PlaybackKey changes on every server switch. Only reset failures on a different episode.
+    val episodeKey = Triple(activeVideoId ?: parentMetaId, activeSeasonNumber, activeEpisodeNumber)
+    if (failureHistoryEpisode != episodeKey) {
+        failureHistoryEpisode = episodeKey
+        triedAnimeUrls.clear()
+        failedAnimeMediaUrls.clear()
+        stalledAnimeUrls.clear()
+        triedVortexServers.clear()
+    }
+
     val videoIdentity = "$identity:$activeVideoId:$activeSeasonNumber:$activeEpisodeNumber"
     if (lastResetVideoIdentity != videoIdentity) {
         lastResetVideoIdentity = videoIdentity
@@ -181,7 +191,6 @@ internal fun PlayerScreenRuntime.resetIdentityStateIfNeeded() {
         pendingSeekScrobbleRestart = false
         hasSentCompletionScrobbleForCurrentItem = false
         currentTrackingMedia = null
-        triedAnimeUrls.clear()
         if (activeVortexEmbedUrl == null) {
             activeVortexEmbedUrl = args.stream?.externalUrl?.takeIf {
                 com.rajatsolankii.vortex.features.vortex.VortexMediaExtractor.isResolvableUrl(it)

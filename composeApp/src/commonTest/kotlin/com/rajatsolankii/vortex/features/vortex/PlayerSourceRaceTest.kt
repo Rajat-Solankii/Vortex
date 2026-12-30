@@ -64,7 +64,7 @@ class PlayerSourceRaceTest {
             } finally { active-- }
         }
         assertEquals(sources[4].url, winner?.embedUrl)
-        assertEquals(1_250L, currentTime)
+        assertEquals(450L, currentTime)
         assertEquals(3, peak)
         assertEquals(0, active)
     }
@@ -94,5 +94,39 @@ class PlayerSourceRaceTest {
         startup.cancel()
         advanceUntilIdle()
         assertEquals(0, active)
+    }
+
+    @Test
+    fun animeRecoverySkipsFailedAliasesAndCancelsSlowServers() = runTest {
+        val refused = "https://example.org/failed.m3u8"
+        var cancelled = false
+        val winner = raceAnimeBackups(listOf("slow", "alias", "healthy"), setOf(refused)) { source ->
+            when (source) {
+                "slow" -> try { awaitCancellation() } finally { cancelled = true }
+                "alias" -> VortexExtractedMedia(url = refused, embedUrl = source)
+                else -> {
+                    delay(80)
+                    VortexExtractedMedia(url = "https://example.org/good.m3u8", embedUrl = source)
+                }
+            }
+        }
+        assertEquals("healthy", winner?.embedUrl)
+        assertEquals(80L, currentTime)
+        assertTrue(cancelled)
+    }
+
+    @Test
+    fun animeRecoveryStopsWhenAllCandidatesHang() = runTest {
+        var inFlight = 0
+        var peak = 0
+        val result = raceAnimeBackups(List(20) { it.toString() }, emptySet()) {
+            inFlight++
+            peak = maxOf(peak, inFlight)
+            try { awaitCancellation() } finally { inFlight-- }
+        }
+        assertNull(result)
+        assertEquals(3, peak)
+        assertEquals(0, inFlight)
+        assertEquals(12_000L, currentTime)
     }
 }

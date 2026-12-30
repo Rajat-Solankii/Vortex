@@ -9,6 +9,8 @@ import com.rajatsolankii.vortex.features.debrid.DirectDebridPlayableResult
 import com.rajatsolankii.vortex.features.debrid.DirectDebridPlaybackResolver
 import com.rajatsolankii.vortex.features.streams.StreamAutoPlaySelector
 import com.rajatsolankii.vortex.features.streams.StreamItem
+import com.rajatsolankii.vortex.features.vortex.AnimeProviderOptimizer
+import com.rajatsolankii.vortex.features.vortex.raceAnimeBackups
 import com.rajatsolankii.vortex.features.vortex.VortexAnimeBackend
 import com.rajatsolankii.vortex.features.vortex.VortexBuiltinAddon
 import com.rajatsolankii.vortex.features.vortex.VortexExtractedMedia
@@ -234,7 +236,7 @@ internal suspend fun PlayerScreenRuntime.resolveVortexOrAnimeWithBackup(
 
     if (VortexAnimeBackend.isAnimeStreamUrl(requestedUrl)) {
         val spec = VortexAnimeBackend.parseStreamUrl(requestedUrl)
-        val direct = if (spec == null || spec.provider != "auto") {
+        val direct = if (preferRequestedFirst && spec?.provider != "auto") {
             VortexAnimeBackend.extractUrl(requestedUrl)
         } else {
             null
@@ -245,9 +247,10 @@ internal suspend fun PlayerScreenRuntime.resolveVortexOrAnimeWithBackup(
                 serverLabel = direct.displayNameOverride ?: requestedLabel,
             )
         }
-        triedAnimeUrls += requestedUrl
+        val attempted = preferRequestedFirst && spec?.provider != "auto"
+        if (attempted) triedAnimeUrls += requestedUrl
         if (spec != null) {
-            onStatusUpdate("Backup Anime Server...")
+            if (attempted) onStatusUpdate("Backup Anime Server...")
             val backup = VortexAnimeBackend.extractBestForTarget(
                 anilistId = spec.anilistId,
                 episode = spec.episode,
@@ -258,7 +261,7 @@ internal suspend fun PlayerScreenRuntime.resolveVortexOrAnimeWithBackup(
                 return VortexBackupResolution.Extracted(
                     media = backup,
                     serverLabel = backup.displayNameOverride ?: "Vortex Anime",
-                    switchedFromLabel = requestedLabel.takeIf { spec.provider != "auto" },
+                    switchedFromLabel = requestedLabel.takeIf { attempted },
                 )
             }
         }
@@ -410,6 +413,7 @@ internal fun PlayerScreenRuntime.retryCurrentServerExtraction() {
         val serverObj = VortexServers.serverFor(retryTargetUrl)
         if (serverObj != null) triedVortexServers.remove(serverObj)
         triedAnimeUrls.remove(retryTargetUrl)
+        stalledAnimeUrls.remove(retryTargetUrl)
         val stream = activeStream?.copy(url = retryTargetUrl) ?: StreamItem(
             name = activeStreamTitle.ifBlank { serverObj?.displayName ?: "Vortex Player" },
             title = activeStreamTitle.ifBlank { serverObj?.displayName ?: "Vortex Player" },
@@ -436,7 +440,10 @@ internal fun PlayerScreenRuntime.retryCurrentServerExtraction() {
  * [PlayerScreen], or falls back to the shielded in-player WebView embed player when direct
  * extraction cannot recover.
  */
-internal fun PlayerScreenRuntime.tryFallbackToNextVortexServerAfterError(message: String?): Boolean {
+internal fun PlayerScreenRuntime.tryFallbackToNextVortexServerAfterError(
+    message: String?,
+    recordFailure: Boolean = true,
+): Boolean {
     if (isLocalPlaybackUrl(activeSourceUrl)) return false
     val embedUrl = activeVortexEmbedUrl
         ?: activeStream?.externalUrl?.takeIf { VortexMediaExtractor.isResolvableUrl(it) }
@@ -448,25 +455,39 @@ internal fun PlayerScreenRuntime.tryFallbackToNextVortexServerAfterError(message
     }
     if (vortexExtractionJob?.isActive == true) return true
     if (VortexAnimeBackend.isAnimeStreamUrl(embedUrl)) {
-        triedAnimeUrls += embedUrl
+        if (recordFailure) {
+            triedAnimeUrls += embedUrl
+            VortexAnimeBackend.parseStreamUrl(embedUrl)?.takeUnless { it.provider == "auto" }?.let { spec ->
+                AnimeProviderOptimizer.recordOutcome(
+                    provider = spec.provider, anilistId = spec.anilistId, episode = spec.episode,
+                    audio = spec.audio, succeeded = false, durationMs = 0L,
+                )
+            }
+        } else {
+            // A stall only steps past the server for this episode recovery; it records no failure.
+            if (!stalledAnimeUrls.add(embedUrl)) return false
+        }
+        failedAnimeMediaUrls += activeSourceUrl
         VortexAnimeBackend.invalidateStream(embedUrl)
+        val excluded = triedAnimeUrls + stalledAnimeUrls
         val remaining = VortexAnimeBackend.fallbackCandidatesFor(embedUrl)
-            .filterNot { it in triedAnimeUrls }
+            .filterNot { it in excluded }
         if (remaining.isEmpty()) return false
+        val previousLabel = activeStreamTitle.ifBlank { VortexAnimeBackend.displayNameForStreamUrl(embedUrl) ?: "Current server" }
         errorMessage = null
         isExtractingStream = true
-        extractionServerLabel = remaining.firstOrNull()?.let(VortexAnimeBackend::displayNameForStreamUrl)
-            ?: "Vortex Anime Server"
+        extractionServerLabel = if (recordFailure) {
+            remaining.firstOrNull()?.let(VortexAnimeBackend::displayNameForStreamUrl) ?: "Vortex Anime Server"
+        } else {
+            "$previousLabel kept buffering — trying another server..."
+        }
         vortexExtractionJob = scope.launch {
-            var replacementMedia: VortexExtractedMedia? = null
-            for (candidateUrl in remaining) {
-                triedAnimeUrls += candidateUrl
-                extractionServerLabel = VortexAnimeBackend.displayNameForStreamUrl(candidateUrl)
-                    ?: "Vortex Anime Server"
-                val resolved = VortexAnimeBackend.extractUrl(candidateUrl)
-                if (resolved != null) {
-                    replacementMedia = resolved
-                    break
+            val replacementMedia = raceAnimeBackups(remaining, failedAnimeMediaUrls) { candidate ->
+                VortexAnimeBackend.extractUrl(candidate).also { media ->
+                    if (media == null || media.url in failedAnimeMediaUrls) {
+                        triedAnimeUrls += candidate
+                        if (media != null) VortexAnimeBackend.invalidateStream(candidate)
+                    }
                 }
             }
             if (replacementMedia != null) {

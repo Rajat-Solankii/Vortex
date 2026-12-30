@@ -121,6 +121,16 @@ class PlayerPortraitServerSelectionTest {
             triedVortexServers.add(VortexServer.SERVER2)
         }
 
+        runtime.resetIdentityStateIfNeeded()
+        runtime.triedVortexServers.addAll(listOf(VortexServer.SERVER1, VortexServer.SERVER2))
+        runtime.triedAnimeUrls += "vortexanime://yenime/155783/1/sub"
+        runtime.failedAnimeMediaUrls += "https://example.org/broken.m3u8"
+        runtime.activeSourceUrl = "https://example.org/other.m3u8"
+        runtime.resetIdentityStateIfNeeded()
+        assertEquals(1, runtime.triedAnimeUrls.size)
+        assertEquals(1, runtime.failedAnimeMediaUrls.size)
+        assertEquals(2, runtime.triedVortexServers.size)
+
         val next = runtime.nextBackupServerCandidate(servers)
         assertNotNull(next)
         assertEquals(VortexServer.VIDLINK.displayName, next.displayServerLabel())
@@ -129,5 +139,10 @@ class PlayerPortraitServerSelectionTest {
         assertEquals(server1Url, fallbackUrl)
         assertTrue(runtime.openWebPlayerFallback())
         assertEquals(server1Url, runtime.webFallbackEmbedUrl)
+        runtime.activeEpisodeNumber = 2
+        runtime.resetIdentityStateIfNeeded()
+        assertTrue(runtime.triedAnimeUrls.isEmpty())
+        assertTrue(runtime.failedAnimeMediaUrls.isEmpty())
+        assertTrue(runtime.triedVortexServers.isEmpty())
     }
 }

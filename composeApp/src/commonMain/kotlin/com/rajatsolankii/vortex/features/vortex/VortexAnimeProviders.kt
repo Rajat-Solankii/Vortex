@@ -53,7 +53,8 @@ internal data class AnimeServerDef(
         SLOW(4_800.0, 0.70),
     }
 
-    val isAutoEligible: Boolean get() = declaredLanguage == null
+    fun eligibleForAuto(preferDub: Boolean): Boolean =
+        declaredLanguage == null && (provider != "nxsha" || preferDub)
     fun descriptorUrl(anilistId: Int, episode: Int): String =
         "vortexanime://$provider/$anilistId/${episode.coerceAtLeast(1)}/$audio"
 }
@@ -75,6 +76,7 @@ internal object VortexAnimeServerRegistry {
         AnimeServerDef("anichan", "sub", "Vortex Anime Server 4", "AniChan CDN · Subtitled 1080p HLS + WebVTT", tier = AnimeServerDef.Tier.FAST),
         AnimeServerDef("anichan", "dub", "Vortex Anime Server 5", "AniChan CDN · English Dubbed HLS + WebVTT", tier = AnimeServerDef.Tier.FAST),
         AnimeServerDef("animeheaven", "sub", "Vortex Anime Server 6", "AnimeHeaven · Subtitled HD Direct MP4", streamType = "mp4", tier = AnimeServerDef.Tier.STANDARD, supportsMultiQuality = false, maxQualityHeight = 720),
+        AnimeServerDef("nxsha", "dub", "Vortex Anime Server 7", "Vortex Player 2 · Dub", tier = AnimeServerDef.Tier.FAST),
 
         // Yenime (direct JSON API -> unencrypted proxied 1080p HLS, sub + dub in 1 cached request)
         AnimeServerDef("yenime", "sub", "Yenime (Sub)", "Yenime · Subtitled 1080p HLS + WebVTT & OP/ED skip", tier = AnimeServerDef.Tier.FAST, supportsMultiQuality = false, maxQualityHeight = 1080),
@@ -202,6 +204,7 @@ internal object VortexAnimeServerRegistry {
         val spec = VortexAnimeBackend.parseStreamUrl(url) ?: return stream.name ?: stream.streamLabel
         return when (spec.provider) {
             "vortex2" -> "Vortex 1 · Multi"
+            "nxsha" -> "Vortex 7 · Dub"
             "anipm" -> "Ani.pm"
             "anichan" -> "AniChan"
             "animeheaven" -> "AnimeHeaven"
@@ -433,7 +436,7 @@ internal object AnimeProviderOptimizer {
         hideAdult: Boolean = com.rajatsolankii.vortex.features.settings.ContentFilterSettings.isHidingAdultContent(),
         preferHentaiPlay: Boolean = false,
     ): List<AnimeServerDef> {
-        val eligible = candidates.filter { it.isAutoEligible && (!hideAdult || !it.adultOnly) }
+        val eligible = candidates.filter { it.eligibleForAuto(preferDub) && (!hideAdult || !it.adultOnly) }
         val healthy = eligible.filterNot { isCooling(it.provider, anilistId, episode, it.audio, nowMs) }
             .ifEmpty { eligible }
         // Keep adult backup servers ahead for adult Hentai-category titles (when Hide adult content is OFF
@@ -442,25 +445,36 @@ internal object AnimeProviderOptimizer {
         // aliases from the same upstream (e.g. Miruro) never occupy adjacent fallback slots.
         val sorted = healthy.sortedWith(
             compareBy<AnimeServerDef>(
-                {
-                    when {
-                        preferHentaiPlay && !hideAdult && !preferDub && it.adultOnly -> 0
-                        it.provider == "vortex2" -> 1
-                        else -> 2
-                    }
-                },
-                {
-                    when {
-                        it.audio == "multi" -> 0
-                        preferDub && it.audio == "dub" -> 0
-                        !preferDub && it.audio == "sub" -> 0
-                        else -> 1
-                    }
-                },
+                { priorityBand(it, preferDub, hideAdult, preferHentaiPlay) },
+                { audioMatchBand(it, preferDub) },
                 { expectedWaitMs(it.provider) },
             ),
         )
-        return interleaveByBackendFamily(sorted)
+        // Interleave strictly within each (priority, audio) band so a Sub server never jumps
+        // ahead of a Dub/Multi server when Dub is selected.
+        return sorted
+            .groupBy { priorityBand(it, preferDub, hideAdult, preferHentaiPlay) * 10 + audioMatchBand(it, preferDub) }
+            .entries
+            .sortedBy { it.key }
+            .flatMap { (_, band) -> interleaveByBackendFamily(band) }
+    }
+
+    private fun priorityBand(
+        server: AnimeServerDef,
+        preferDub: Boolean,
+        hideAdult: Boolean,
+        preferHentaiPlay: Boolean,
+    ): Int = when {
+        preferHentaiPlay && !hideAdult && !preferDub && server.adultOnly -> 0
+        server.provider == "vortex2" -> 1
+        else -> 2
+    }
+
+    private fun audioMatchBand(server: AnimeServerDef, preferDub: Boolean): Int = when {
+        server.audio == "multi" -> 0
+        preferDub && server.audio == "dub" -> 0
+        !preferDub && server.audio == "sub" -> 0
+        else -> 1
     }
 
     internal fun interleaveByBackendFamily(ordered: List<AnimeServerDef>): List<AnimeServerDef> {

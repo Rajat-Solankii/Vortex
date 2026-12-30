@@ -11,6 +11,8 @@ import kotlinx.atomicfu.locks.synchronized
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.async
+import kotlinx.coroutines.sync.Mutex
+import kotlinx.coroutines.sync.withLock
 import kotlinx.coroutines.coroutineScope
 import kotlinx.coroutines.withContext
 import kotlinx.coroutines.withTimeoutOrNull
@@ -57,7 +59,6 @@ object VortexAnimeBackend {
 
     private const val MAX_LARGE_RESPONSE_BYTES = 4 * 1024 * 1024
     private const val STREAM_CACHE_TTL_MS = 10 * 60_000L
-    private const val PACKAGES_CACHE_TTL_MS = 15 * 60_000L
     private const val META_CACHE_TTL_MS = 30 * 60_000L
     private const val NETWORK_TIMEOUT_MS = 6_000L
     private const val ANIPM_TIMEOUT_MS = 4_500L
@@ -91,10 +92,6 @@ object VortexAnimeBackend {
         val outroEnd: Double? = null,
     )
 
-    private data class EpisodeAvailability(
-        val sub: Set<Int> = emptySet(),
-        val dub: Set<Int> = emptySet(),
-    )
 
     private data class CachedMetaSummary(
         val anilistId: Int,
@@ -105,10 +102,6 @@ object VortexAnimeBackend {
         val storedAt: TimeMark,
     )
 
-    private data class CachedAvailability(
-        val availability: EpisodeAvailability,
-        val storedAt: TimeMark,
-    )
 
     private data class CachedStream(
         val media: VortexExtractedMedia,
@@ -122,7 +115,6 @@ object VortexAnimeBackend {
 
     private val metaSummaryCache = LinkedHashMap<Int, CachedMetaSummary>()
     private val metaJsonCache = LinkedHashMap<Int, Pair<JsonObject, TimeMark>>()
-    private val availabilityCache = LinkedHashMap<Int, CachedAvailability>()
     private val streamCache = LinkedHashMap<String, CachedStream>()
     private val skipWindowsByKey = LinkedHashMap<String, AnimeSkipWindow>()
     private var aniChanSession: AniChanSession? = null
@@ -194,7 +186,7 @@ object VortexAnimeBackend {
         val provider = parts.getOrNull(0)?.lowercase() ?: return null
         val anilistId = parts.getOrNull(1)?.toIntOrNull()?.takeIf { it > 0 } ?: return null
         val episode = parts.getOrNull(2)?.toIntOrNull()?.coerceAtLeast(1) ?: 1
-        val audio = parts.getOrNull(3)?.lowercase()?.takeIf { it == "dub" || it == "sub" } ?: "sub"
+        val audio = parts.getOrNull(3)?.lowercase()?.takeIf { it == "dub" || it == "sub" || it == "multi" } ?: "sub"
         return AnimeStreamSpec(provider = provider, anilistId = anilistId, episode = episode, audio = audio)
     }
 
@@ -213,17 +205,21 @@ object VortexAnimeBackend {
     /** IMDb id plus TVDB-style season/episode for an AniList episode, as IntroDB expects. */
     data class IntroDbEpisodeRef(val imdbId: String, val season: Int, val episode: Int)
 
+    // Details, skip lookup and both mapped players share the same response.
+    private val mappingLocks = Array(16) { Mutex() }
     private val introDbRefCache = LinkedHashMap<Int, JsonObject>()
 
     /** ani.zip mappings for [anilistId], cached for the session. */
     private suspend fun aniZipCached(anilistId: Int): JsonObject? =
-        synchronized(lock) { introDbRefCache[anilistId] }
-            ?: fetchAniZip(anilistId)?.also { fetched ->
-                synchronized(lock) {
-                    if (introDbRefCache.size > 64) introDbRefCache.remove(introDbRefCache.keys.first())
-                    introDbRefCache[anilistId] = fetched
+        mappingLocks[anilistId.mod(mappingLocks.size)].withLock {
+            synchronized(lock) { introDbRefCache[anilistId] }
+                ?: fetchAniZip(anilistId)?.also { fetched ->
+                    synchronized(lock) {
+                        if (introDbRefCache.size >= 64) introDbRefCache.remove(introDbRefCache.keys.first())
+                        introDbRefCache[anilistId] = fetched
+                    }
                 }
-            }
+        }
 
     /**
      * Maps an AniList episode to IntroDB's IMDb numbering using ani.zip's mappings. Returns null
@@ -248,7 +244,7 @@ object VortexAnimeBackend {
         val preferHentai = includeAdult && cachedIsAdult(anilistId) == true && cachedIsHentai(anilistId) == true
         return VortexAnimeServerRegistry.visibleServers(hideAdult = !includeAdult, preferAdultFirst = preferHentai)
             .asSequence()
-            .filter { it.isAutoEligible }
+            .filter { it.eligibleForAuto(preferDub = false) }
             .map { it.descriptorUrl(anilistId, episode) }
             .let { sequenceOf(autoStreamUrl(anilistId, episode)) + it }
             .firstNotNullOfOrNull(::cachedStream)
@@ -287,7 +283,19 @@ object VortexAnimeBackend {
 
     fun invalidateStream(url: String?) {
         if (url.isNullOrBlank()) return
-        synchronized(lock) { streamCache.remove(url) }
+        val removed = synchronized(lock) { streamCache.remove(url) } ?: return
+        val spec = parseStreamUrl(url) ?: return
+        val player = when (spec.provider) {
+            "nxsha" -> VortexServer.SERVER1
+            "vortex2" -> VortexServer.SERVER2
+            else -> return
+        }
+        val mapping = synchronized(lock) { introDbRefCache[spec.anilistId] } ?: return
+        val target = mappedAnimeTarget(mapping, spec.episode) ?: return
+        val embed = player.embedUrl(target)
+        if (VortexMediaExtractor.cachedMediaFor(embed)?.url == removed.media.url) {
+            VortexMediaExtractor.invalidate(embed, removed.media.url)
+        }
     }
 
     private fun rememberStream(url: String, media: VortexExtractedMedia) {
@@ -533,7 +541,7 @@ object VortexAnimeBackend {
             val aniListDeferred = async { fetchAniListDetail(anilistId) }
             val konohaIndexDeferred = async { fetchKonohaIndex(anilistId) }
             val konohaEpsDeferred = async { fetchKonohaEpisodes(anilistId) }
-            val aniZipDeferred = async { fetchAniZip(anilistId) }
+            val aniZipDeferred = async { aniZipCached(anilistId) }
             MetaBundle(
                 aniList = aniListDeferred.await(),
                 konohaIndex = konohaIndexDeferred.await(),
@@ -785,14 +793,6 @@ object VortexAnimeBackend {
         val anilistId = target.anilistId
         val episode = target.episode
 
-        val availability = runCatching {
-            // Only used for a dub label, so it must not hold up the stream list.
-            withTimeoutOrNull(400L) { fetchAniPmAvailability(anilistId) }
-        }.getOrNull()
-
-        val dubConfirmed = availability != null && episode in availability.dub
-        val dubNote = if (dubConfirmed) "English Dub HLS" else "English Dub HLS (when available)"
-
         val hideAdultSetting = com.rajatsolankii.vortex.features.settings.ContentFilterSettings.isHidingAdultContent()
         if (!hideAdultSetting && (cachedIsAdult(anilistId) == null || cachedIsHentai(anilistId) == null)) {
             runCatching { withTimeoutOrNull(1_000L) { resolveAdultFlags(anilistId) } }
@@ -803,16 +803,10 @@ object VortexAnimeBackend {
         buildJsonObject {
             putJsonArray("streams") {
                 VortexAnimeServerRegistry.visibleServers(hideAdult = !includeAdult, preferAdultFirst = preferHentai).forEach { server ->
-                    val desc = if (server.audio == "dub" && (server.provider == "anipm" || server.provider == "anichan")) {
-                        val base = if (server.provider == "anipm") "Ani.pm Settlar" else "AniChan CDN"
-                        "$base · $dubNote"
-                    } else {
-                        server.description
-                    }
                     addJsonObject {
                         put("name", server.displayName)
                         put("title", server.displayName)
-                        put("description", desc)
+                        put("description", server.description)
                         put("url", server.descriptorUrl(anilistId, episode))
                         putJsonObject("behaviorHints") { put("bingeGroup", "vortexanime-${server.provider}-${server.audio}") }
                     }
@@ -986,7 +980,7 @@ object VortexAnimeBackend {
                 "anipm" -> resolveAniPm(spec.anilistId, spec.episode, spec.audio, url)
                 "anichan" -> resolveAniChan(spec.anilistId, spec.episode, spec.audio, url)
                 "animeheaven" -> resolveAnimeHeaven(spec.anilistId, spec.episode, url)
-                "vortex2" -> resolveVortexServer2(spec.anilistId, spec.episode)
+                "vortex2", "nxsha" -> resolveMappedPlayer(spec, url)
                 else -> VortexAnimeHttpProviders.resolve(spec, url)
             }
         } catch (cancelled: CancellationException) {
@@ -1010,17 +1004,21 @@ object VortexAnimeBackend {
         extracted
     }
 
-    /**
-     * Anime on Vortex movie Server 2 (multi-language): ani.zip maps the AniList episode to its
-     * TMDB id and season/episode, then the movie server's extractor does the rest.
-     */
-    private suspend fun resolveVortexServer2(anilistId: Int, episode: Int): VortexExtractedMedia? {
-        val root = aniZipCached(anilistId) ?: return null
+    private suspend fun resolveMappedPlayer(spec: AnimeStreamSpec, descriptor: String): VortexExtractedMedia? {
+        val root = aniZipCached(spec.anilistId) ?: return null
+        val target = mappedAnimeTarget(root, spec.episode) ?: return null
+        val player = if (spec.provider == "nxsha") VortexServer.SERVER1 else VortexServer.SERVER2
+        val media = VortexMediaExtractor.extract(player.embedUrl(target)) ?: return null
+        // Preserve the anime identity for resume, retries and subsequent episodes.
+        return media.copy(embedUrl = descriptor, displayNameOverride = displayNameForStreamUrl(descriptor))
+    }
+
+    internal fun mappedAnimeTarget(root: JsonObject, episode: Int): VortexEmbedTarget? {
         val mappings = root.obj("mappings") ?: return null
         val tmdbId = (mappings.str("themoviedb_id") ?: mappings.int("themoviedb_id")?.toString())
             ?.toIntOrNull()?.takeIf { it > 0 } ?: return null
         val isMovie = mappings.str("type").equals("MOVIE", ignoreCase = true)
-        val target = if (isMovie) {
+        return if (isMovie) {
             VortexEmbedTarget(tmdbId = tmdbId, isSeries = false)
         } else {
             val ep = root.obj("episodes")?.obj(episode.toString())
@@ -1031,47 +1029,15 @@ object VortexAnimeBackend {
                 episode = ep?.int("episodeNumber")?.takeIf { it > 0 } ?: episode,
             )
         }
-        val media = VortexMediaExtractor.extract(VortexServer.SERVER2.embedUrl(target)) ?: return null
-        return media.copy(displayNameOverride = "Vortex Anime Server 1 · Multi-Language")
     }
 
     suspend fun prewarm(anilistId: Int, episode: Int = 1): VortexExtractedMedia? =
         withTimeoutOrNull(ANIPM_TIMEOUT_MS) {
-            extractUrl("vortexanime://anipm/$anilistId/$episode/sub")
+            cachedBestStream(anilistId, episode)
+                ?: extractUrl("vortexanime://anipm/$anilistId/$episode/sub")
         }
 
     // ---- Provider 1: AniPm / Settlar ---------------------------------------------------
-
-    private suspend fun fetchAniPmAvailability(anilistId: Int): EpisodeAvailability? {
-        synchronized(lock) {
-            availabilityCache[anilistId]
-                ?.takeIf { it.storedAt.elapsedNow().inWholeMilliseconds < PACKAGES_CACHE_TTL_MS }
-                ?.availability
-        }?.let { return it }
-
-        val root = getJson(
-            url = "$ANIPM_BASE/api/anime/anipm-server/_packages?anilistId=$anilistId",
-            headers = aniPmHeaders(),
-        ) ?: return null
-
-        val episodes = root.obj("episodes") ?: return null
-        val sub = LinkedHashSet<Int>()
-        val dub = LinkedHashSet<Int>()
-        for ((key, value) in episodes) {
-            val epNum = key.toIntOrNull()?.takeIf { it > 0 } ?: continue
-            val entry = value as? JsonObject ?: continue
-            if (entry.bool("sub") == true) sub += epNum
-            if (entry.bool("dub") == true) dub += epNum
-        }
-        val result = EpisodeAvailability(sub = sub, dub = dub)
-        synchronized(lock) {
-            if (availabilityCache.size >= 48) {
-                availabilityCache.entries.firstOrNull()?.key?.let(availabilityCache::remove)
-            }
-            availabilityCache[anilistId] = CachedAvailability(result, clock.markNow())
-        }
-        return result
-    }
 
     private suspend fun resolveAniPm(
         anilistId: Int,
@@ -1532,7 +1498,7 @@ object VortexAnimeBackend {
                     val zRoot = if (sId == anchorId) {
                         anchorAniZip
                     } else {
-                        withTimeoutOrNull(2_500L) { fetchAniZip(sId) }
+                        withTimeoutOrNull(2_500L) { aniZipCached(sId) }
                     }
                     val nextAiring = sMedia.obj("nextAiringEpisode")?.int("episode")
                     val totalHint = sMedia.int("episodes")

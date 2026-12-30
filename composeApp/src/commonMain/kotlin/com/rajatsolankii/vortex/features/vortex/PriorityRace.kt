@@ -82,7 +82,7 @@ internal suspend fun racePlayerSources(
     val drained = CompletableDeferred<Unit>()
     repeat(minOf(3, sources.size)) { worker ->
         jobs += launch {
-            if (worker == 2 && withTimeoutOrNull(1_200L) { drained.await() } != null) return@launch
+            if (worker == 2 && withTimeoutOrNull(400L) { drained.await() } != null) return@launch
             for (source in queue) {
                 val media = attempt(source, false) ?: continue
                 results.trySend(media)
@@ -98,4 +98,35 @@ internal suspend fun racePlayerSources(
     val first = results.receiveCatching().getOrNull()
     jobs.forEach { it.cancel() }
     first
+}
+
+/** Bound recovery work and reject aliases of media that already failed in the player. */
+internal suspend fun raceAnimeBackups(
+    candidates: List<String>,
+    failedMedia: Set<String>,
+    resolve: suspend (String) -> VortexExtractedMedia?,
+): VortexExtractedMedia? = withTimeoutOrNull(12_000L) {
+    coroutineScope {
+        val queue = Channel<String>(Channel.UNLIMITED)
+        candidates.distinct().forEach { queue.trySend(it) }
+        queue.close()
+        val results = Channel<VortexExtractedMedia>(1)
+        val workers = List(minOf(3, candidates.size)) {
+            launch {
+                for (candidate in queue) {
+                    val media = withTimeoutOrNull(5_000L) { resolve(candidate) } ?: continue
+                    if (media.url.isBlank() || media.url in failedMedia) continue
+                    results.trySend(media)
+                    break
+                }
+            }
+        }
+        launch {
+            workers.joinAll()
+            results.close()
+        }
+        val winner = results.receiveCatching().getOrNull()
+        workers.forEach { it.cancel() }
+        winner
+    }
 }

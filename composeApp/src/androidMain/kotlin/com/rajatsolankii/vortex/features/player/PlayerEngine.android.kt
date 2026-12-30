@@ -1051,6 +1051,20 @@ private fun ExoPlayerSurface(
                     exoPlayer.playWhenReady = true
                 }
 
+                override fun reloadCurrentStream(positionMs: Long) {
+                    val retryItem = exoPlayer.currentMediaItem ?: run {
+                        retry()
+                        return
+                    }
+                    // Media3's prepare() is a no-op outside STATE_IDLE; rebuild the held item so a
+                    // silent STATE_BUFFERING stall actually reopens the stream at the same position.
+                    preserveAudioSelectionForReload("stallReload")
+                    exoPlayer.stop()
+                    exoPlayer.setPlaybackMediaItem(retryItem, positionMs.coerceAtLeast(0L))
+                    exoPlayer.prepare()
+                    exoPlayer.playWhenReady = true
+                }
+
                 override fun setPlaybackSpeed(speed: Float) {
                     exoPlayer.setPlaybackSpeed(speed)
                 }

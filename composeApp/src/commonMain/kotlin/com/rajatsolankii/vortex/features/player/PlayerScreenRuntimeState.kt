@@ -251,6 +251,11 @@ internal class PlayerScreenRuntime(
     )
     val triedVortexServers = mutableSetOf<com.rajatsolankii.vortex.features.vortex.VortexServer>()
     val triedAnimeUrls = mutableSetOf<String>()
+    val failedAnimeMediaUrls = mutableSetOf<String>()
+    val stalledAnimeUrls = mutableSetOf<String>()
+    var stallRetried by mutableStateOf(false)
+    var stallFailoverTriggered by mutableStateOf(false)
+    var failureHistoryEpisode: Triple<String?, Int?, Int?>? = null
     var vortexExtractionJob by mutableStateOf<Job?>(null)
     var isExtractingStream by mutableStateOf(
         com.rajatsolankii.vortex.features.vortex.VortexMediaExtractor.isResolvableUrl(sourceUrl),

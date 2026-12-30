@@ -78,6 +78,20 @@ internal fun stalledReopenPositionMs(
     return positionMs
 }
 
+internal const val STREAM_STALL_FAILOVER_MS = 20_000L
+
+internal fun shouldFailOverStalledPlayback(
+    allowFailover: Boolean,
+    isLoading: Boolean,
+    playWhenReady: Boolean,
+    elapsedMs: Long,
+    alreadyTriggered: Boolean,
+): Boolean = allowFailover &&
+    isLoading &&
+    playWhenReady &&
+    elapsedMs >= STREAM_STALL_FAILOVER_MS &&
+    !alreadyTriggered
+
 internal fun useVodCacheForSource(
     vodCacheEnabled: Boolean,
     youtubeChunked: Boolean,

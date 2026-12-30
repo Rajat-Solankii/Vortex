@@ -581,4 +581,27 @@ class VortexAnimeProvidersTest {
             VortexAnimeHttpProviders.extractWatchHentaiMediaUrl(whPlayerHtml),
         )
     }
+
+    @Test
+    fun dubServersAlwaysPrecedeSubServersWhenInterleaving() {
+        val candidates = listOf(
+            AnimeServerDef("bee", "dub", "Bee Dub", "d"),
+            AnimeServerDef("sun", "dub", "Sun Dub", "d"),
+            AnimeServerDef("kiwi", "dub", "Kiwi Dub", "d"),
+            AnimeServerDef("anizone", "sub", "AniZone Sub", "d"),
+            AnimeServerDef("nxsha", "dub", "NXShA Dub", "d"),
+        )
+        val ranked = AnimeProviderOptimizer.rankForAutoRace(
+            candidates = candidates,
+            anilistId = 151807,
+            episode = 3,
+            preferDub = true,
+            hideAdult = true,
+            preferHentaiPlay = false,
+            nowMs = 10_000L,
+        )
+        val lastDubIdx = ranked.indexOfLast { it.audio == "dub" }
+        val firstSubIdx = ranked.indexOfFirst { it.audio == "sub" }
+        assertTrue(lastDubIdx < firstSubIdx, "Expected all dub servers before sub, got: ${ranked.map { "${it.provider}/${it.audio}" }}")
+    }
 }

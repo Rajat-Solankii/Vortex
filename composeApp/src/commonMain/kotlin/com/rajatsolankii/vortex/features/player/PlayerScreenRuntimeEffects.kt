@@ -261,6 +261,8 @@ internal fun PlayerScreenRuntime.BindPlayerRuntimeEffects() {
         credentialRefreshJob = null
         credentialRefreshAttemptedSourceUrl = null
         initialLoadCompleted = false
+        stallRetried = false
+        stallFailoverTriggered = false
         lastProgressPersistEpochMs = 0L
         previousIsPlaying = false
         pendingSeekScrobbleRestart = false
@@ -300,6 +302,61 @@ internal fun PlayerScreenRuntime.BindPlayerRuntimeEffects() {
                     getString(Res.string.player_error_source_startup_timeout, startupTimeoutSeconds),
                 )
             }
+        }
+    }
+
+    // Two-stage stall watchdog for silent buffering hangs (no ExoPlayer error reported):
+    // 1) After 20s of buffering while wanting to play, rebuild and re-prepare the stream in place.
+    // 2) After another 20s still buffering, switch to another server without recording a hard failure.
+    LaunchedEffect(
+        playerController,
+        activePlaybackKey,
+        activeSourceUrl,
+        playbackSnapshot.isLoading,
+        shouldPlay,
+        isExtractingStream,
+        webFallbackEmbedUrl,
+        errorMessage,
+        stallRetried,
+        stallFailoverTriggered,
+    ) {
+        val allowFailover = !isLocalPlaybackUrl(activeSourceUrl) &&
+            !VortexMediaExtractor.isResolvableUrl(activeSourceUrl) &&
+            activeSourceUrl.isNotBlank() &&
+            !isExtractingStream &&
+            webFallbackEmbedUrl == null &&
+            errorMessage == null
+        if (!allowFailover || !playbackSnapshot.isLoading || !shouldPlay || stallFailoverTriggered) {
+            return@LaunchedEffect
+        }
+        val watchedSourceUrl = activeSourceUrl
+        val watchedPlaybackKey = activePlaybackKey
+        delay(STREAM_STALL_FAILOVER_MS)
+        if (activeSourceUrl != watchedSourceUrl || activePlaybackKey != watchedPlaybackKey) {
+            return@LaunchedEffect
+        }
+        val stillAllow = !isExtractingStream && webFallbackEmbedUrl == null && errorMessage == null
+        if (!shouldFailOverStalledPlayback(
+                allowFailover = stillAllow,
+                isLoading = playbackSnapshot.isLoading,
+                playWhenReady = shouldPlay,
+                elapsedMs = STREAM_STALL_FAILOVER_MS,
+                alreadyTriggered = stallFailoverTriggered,
+            )
+        ) {
+            return@LaunchedEffect
+        }
+        val positionMs = playbackSnapshot.positionMs.coerceAtLeast(0L)
+        val controller = playerController
+        if (!stallRetried && controller != null) {
+            stallRetried = true
+            controller.reloadCurrentStream(positionMs)
+            return@LaunchedEffect
+        }
+        stallFailoverTriggered = true
+        val stallMessage = "Still buffering after ${STREAM_STALL_FAILOVER_MS / 1_000L}s — switching server..."
+        if (!tryFallbackToNextVortexServerAfterError(stallMessage, recordFailure = false)) {
+            tryFallbackToNextSourceAfterError(stallMessage)
         }
     }
 

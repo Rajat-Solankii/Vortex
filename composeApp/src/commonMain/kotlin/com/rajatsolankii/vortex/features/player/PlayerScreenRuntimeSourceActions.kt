@@ -346,8 +346,10 @@ internal fun PlayerScreenRuntime.switchToSource(
         isExtractingStream = true
         extractionServerLabel = stream.streamLabel
         activeVortexEmbedUrl = pendingEmbedUrl
-        triedVortexServers.clear()
-        triedAnimeUrls.clear()
+        // A manual retry can revisit the selected source without forgetting other failures.
+        VortexServers.serverFor(pendingEmbedUrl)?.let(triedVortexServers::remove)
+        triedAnimeUrls.remove(pendingEmbedUrl)
+        stalledAnimeUrls.remove(pendingEmbedUrl)
         vortexExtractionJob = scope.launch {
             val resolution = try {
                 resolveVortexOrAnimeWithBackup(
@@ -490,6 +492,7 @@ internal fun PlayerScreenRuntime.switchToEpisodeStream(
         activeVortexEmbedUrl = pendingEmbedUrl
         triedVortexServers.clear()
         triedAnimeUrls.clear()
+        stalledAnimeUrls.clear()
         vortexExtractionJob = scope.launch {
             val epSuffix = episode.episode?.let { " · Ep $it" }.orEmpty()
             val resolution = try {
@@ -547,6 +550,7 @@ internal fun PlayerScreenRuntime.switchToEpisodeStream(
     activeVortexEmbedUrl = stream.externalUrl?.takeIf { VortexMediaExtractor.isResolvableUrl(it) }
     triedVortexServers.clear()
     triedAnimeUrls.clear()
+    stalledAnimeUrls.clear()
     val epVideoId = episode.id
     val resume = serverResumeMs?.let { EpisodeResume(positionMs = it, fraction = null) } ?: resolveEpisodeResume(epVideoId, episode)
     if (saveForReuse && playerSettingsUiState.streamReuseLastLinkEnabled) {

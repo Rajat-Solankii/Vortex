@@ -826,6 +826,15 @@ fun MetaDetailsScreen(
                         hasEpisodes = hasEpisodes,
                     )
                 }
+                if (isPrimaryPlayEnabled && !shufflePoolEmpty && upcomingRelease == null &&
+                    onPlay != null && (!hasEpisodes || seriesAction != null)
+                ) {
+                    LaunchedEffect(meta.id, primaryVideoId, seriesAction?.seasonNumber, seriesAction?.episodeNumber) {
+                        com.rajatsolankii.vortex.features.streams.PlaybackPrewarm.prewarmPlayback(
+                            meta.type, primaryVideoId, meta.id, seriesAction?.seasonNumber, seriesAction?.episodeNumber,
+                        )
+                    }
+                }
                 val releaseButtonLabel = when (upcomingRelease) {
                     is UpcomingRelease.On -> stringResource(Res.string.details_releases_on, upcomingRelease.displayDate)
                     UpcomingRelease.ComingSoon -> stringResource(Res.string.details_coming_soon)

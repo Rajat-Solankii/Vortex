@@ -1,5 +1,6 @@
 package com.rajatsolankii.vortex.features.streams
 
+import com.rajatsolankii.vortex.features.vortex.VortexBuiltinAddon
 import co.touchlab.kermit.Logger
 import com.rajatsolankii.vortex.core.build.AppFeaturePolicy
 import com.rajatsolankii.vortex.features.addons.AddonRepository
@@ -219,10 +220,16 @@ object StreamsRepository {
         )
         val installedAddonOrder = streamAddons.map { it.addonName }
         val initialGroups = StreamAutoPlaySelector.orderAddonStreams(streamAddons.map { addon ->
+            // Show known built-in choices immediately while the normal refresh runs.
+            val instant = if (manualSelection && addon.manifest.id == VortexBuiltinAddon.ADDON_ID) {
+                VortexBuiltinAddon.instantStreamsFor(type, videoId, parentMetaId, season, episode)
+            } else {
+                emptyList()
+            }
             AddonStreamGroup(
                 addonName = addon.addonName,
                 addonId = addon.addonId,
-                streams = emptyList(),
+                streams = instant,
                 isLoading = true,
             )
         } + pluginProviderGroups.map { providerGroup ->
